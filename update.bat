@@ -8,8 +8,8 @@ if /i not "%~1"=="--from-temp" (
 setlocal
 cd /d "%~2"
 title Update Athena AI
-set "REPO=https://github.com/Brad3n0/Athena.git"
-set "BRANCH=Athena-Ai"
+set "REPO=https://github.com/Brad3n0/Athena-Ai-2.0.git"
+set "BRANCH=main"
 
 where git >nul 2>nul
 if errorlevel 1 (

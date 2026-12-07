@@ -1,4 +1,4 @@
-# ✦ Athena AI
+# ✦ Athena AI 2.0
 
 ### An evolving AI that's private, offline, and running entirely on your PC.
 
@@ -153,3 +153,7 @@ launcher/      Athena.exe
 
 © 2026 Brad3n0. All rights reserved. You're welcome to download Athena and use her on your own PC, but please don't copy, re-upload or sell the code. See [LICENSE](LICENSE).
 
+
+## 2.0 development status
+
+This is a separate development repository. See [the 2.0 roadmap](docs/ATHENA-2.0.md). GameGuard, Echo and Studio starter modules are present but not yet integrated into the running app. Use a separate installation directory. Do not run the original and 2.0 simultaneously on the default port.
