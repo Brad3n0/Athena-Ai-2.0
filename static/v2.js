@@ -56,12 +56,28 @@ function renderProfiles(profiles) {
     root.append(el);
   }
 }
+let scannedFolders=null;
+function renderStorage(data){
+  if(!data)return;
+  const root=$('v2Storage');root.replaceChildren();
+  for(const vol of data.volumes||[]){
+    root.append(node('p',vol.label+' · '+(vol.free_gib==null?'unknown':vol.free_gib+' GiB free / '+vol.total_gib+' GiB')+(vol.low?' · low space':'')+' · '+vol.path));
+  }
+  if(data.folders&&Object.keys(data.folders).length)scannedFolders=data.folders;
+  if(scannedFolders)for(const [label,gb] of Object.entries(scannedFolders))root.append(node('p',label+': '+gb+' GiB (last scan)'));
+}
+$('v2ScanStorage').onclick=async()=>{
+  const b=$('v2ScanStorage');b.disabled=true;
+  try{renderStorage(await api('v2/storage?scan=true'));}catch(e){message(e.message);}finally{b.disabled=false;}
+};
 async function refresh() {
   if (refreshing || !dialog.open) return;
   refreshing=true;
   try {
     const [s,j,p]=await Promise.all([api('v2/status'),api('v2/jobs'),api('v2/profiles')]);
-    if (!setting && !guardDirty) {$('v2Protect').checked=s.protect;$('v2Discord').checked=s.discord_guard;$('v2Mode').value=s.mode||'auto';$('v2Games').value=(s.games||[]).join('\n');}
+    if (!setting && !guardDirty) {$('v2Protect').checked=s.protect;$('v2Discord').checked=s.discord_guard;$('v2Mode').value=s.mode||'auto';$('v2Games').value=(s.games||[]).join('\n');$('v2Reserve').value=s.storage?.reserve_gib||20;$('v2Cap').value=s.storage?.model_cap_gib||35;}
+    $('v2Adaptive').textContent=(s.adaptive?.profile||'assistant')+(s.adaptive?.foreground?' · '+s.adaptive.foreground:'');
+    renderStorage(s.storage);
     $('v2Counts').textContent='Nexus activity · '+(s.counts?.queued||0)+' queued · '+(s.counts?.running||0)+' running · '+(s.counts?.done||0)+' completed'+(s.voice_active?' · Voice active':'');
     const r=s.resources;
     $('v2Status').textContent=(r.gaming||r.voice_call||s.protect?'Protection active':'Background work available')+
@@ -105,11 +121,11 @@ $('v2Kind').onchange=fields;$('v2Format').onchange=fields;$('v2Repeat').onchange
 $('v2Refresh').onclick=refresh;
 async function setGuard(){
   setting=true;
-  try{await api('v2/guard','POST',{protect:$('v2Protect').checked,discord_guard:$('v2Discord').checked,mode:$('v2Mode').value,games:$('v2Games').value.split('\n').map(x=>x.trim()).filter(Boolean)});guardDirty=false;message('GameGuard preference saved.');}
+  try{await api('v2/guard','POST',{protect:$('v2Protect').checked,discord_guard:$('v2Discord').checked,mode:$('v2Mode').value,games:$('v2Games').value.split('\n').map(x=>x.trim()).filter(Boolean),disk_reserve:Number($('v2Reserve').value),model_cap:Number($('v2Cap').value)});guardDirty=false;message('GameGuard preference saved.');}
   catch(e){message(e.message);}
   finally{setting=false;await refresh();}
 }
-$('v2Protect').onchange=setGuard;$('v2Discord').onchange=setGuard;$('v2ApplyGuard').onclick=setGuard;$('v2Mode').onchange=()=>{guardDirty=true;};$('v2Games').oninput=()=>{guardDirty=true;};
+$('v2Protect').onchange=setGuard;$('v2Discord').onchange=setGuard;$('v2ApplyGuard').onclick=setGuard;$('v2ApplyStorage').onclick=setGuard;$('v2Reserve').oninput=()=>{guardDirty=true;};$('v2Cap').oninput=()=>{guardDirty=true;};$('v2Mode').onchange=()=>{guardDirty=true;};$('v2Games').oninput=()=>{guardDirty=true;};
 $('v2Form').onsubmit=async e=>{
   e.preventDefault();if(submitting)return;submitting=true;$('v2Submit').disabled=true;
   try{

@@ -21,7 +21,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import store, events, pcstatus, v2_policy
+from . import store, events, pcstatus, v2_policy, v2_adaptive, v2_storage
 from .v2_runtime import EchoQueue, GameGuard, Resources
 from .v2_studio import create_artifact
 
@@ -35,6 +35,8 @@ _protection_lock = threading.Lock()
 _protection_at = -100.0
 _protection_key = None
 _protection_result = (True, False)
+_adaptive = v2_adaptive.Transition()
+_app_context = {'profile':'assistant','foreground':'','idle_seconds':None}
 
 
 class ForegroundActivity:
@@ -64,7 +66,7 @@ def protection():
     manual = bool(settings.get("custom_v2_protect", False))
     mode = v2_policy.resource_mode(settings)
     discord_guard = bool(settings.get("custom_v2_discord_guard", True))
-    configured = sorted(v2_policy.game_names(settings.get("custom_v2_games", [])))
+    configured = sorted(v2_policy.game_names(settings.get("custom_v2_games", [])) | v2_adaptive.GAMES)
     key = (manual, mode, discord_guard, tuple(configured))
     with _protection_lock:
         now = time.monotonic()
@@ -85,9 +87,18 @@ def protection():
             except psutil.Error:
                 failed = True
         game, discord = v2_policy.process_protection(names, configured, discord_guard)
-        _protection_result = (manual or mode == "gaming" or fullscreen or game or failed, discord)
+        foreground, idle = v2_adaptive.observe()
+        candidate = v2_adaptive.classify(foreground, idle, manual or mode == 'gaming' or fullscreen or game or failed, discord)
+        profile = _adaptive.update(candidate, now)
+        _app_context.update(profile=profile, foreground=v2_policy.process_name(foreground), idle_seconds=idle)
+        _protection_result = (profile == 'gaming', profile == 'quiet' or discord)
         _protection_key, _protection_at = key, now
         return _protection_result
+
+def app_context():
+    protection()
+    return dict(_app_context)
+
 
 def voice_active():
     now = time.monotonic()
@@ -175,6 +186,8 @@ class GuardRequest(BaseModel):
     discord_guard: bool
     mode: Literal['auto','gaming','balanced'] = 'auto'
     games: list[str] = Field(default_factory=list)
+    disk_reserve: int = Field(default=20, ge=5, le=100)
+    model_cap: int = Field(default=35, ge=10, le=200)
 
 
 class Service:
@@ -227,6 +240,8 @@ class Service:
 
     def render(self, job, content):
         p = job["payload"]
+        if v2_storage.free_bytes(self.root) < 2 * v2_storage.GIB:
+            raise ValueError('StorageGuard: not enough free space for Studio output')
         spec = make_spec(p["title"], content, p["format"])
         file = create_artifact(self.root, job["id"] + "." + p["format"], spec)
         return {"message": "Document created", "file": file.name,
@@ -287,13 +302,16 @@ class Service:
         state = await asyncio.to_thread(sample)
         from . import reflect
         reflection = bool(getattr(reflect, "_running", None) and reflect._running.locked())
-        blocked = state.gaming or state.voice_call or bool(_foreground) or reflection or voice_active()
+        context = app_context()
+        productive = context['profile'] in ('productivity','developer')
+        low_disk = v2_storage.free_bytes(store.DATA_DIR) < 2 * v2_storage.GIB
+        blocked = state.gaming or state.voice_call or bool(_foreground) or reflection or voice_active() or productive or low_disk
         if due_ai and not blocked and time.monotonic() - self.gpu_at >= 30:
             gpu = await asyncio.to_thread(sample, True)
             self.gpu_at = time.monotonic()
             self.gpu_free = gpu.free_vram_gb
             self.gpu_protect = gpu.gaming
-        self.resources = Resources(gaming=state.gaming or bool(_foreground) or reflection or voice_active() or (due_ai and self.gpu_protect),
+        self.resources = Resources(gaming=state.gaming or bool(_foreground) or reflection or voice_active() or productive or low_disk or (due_ai and self.gpu_protect),
                                    voice_call=state.voice_call, cpu_percent=state.cpu_percent,
                                    ram_percent=state.ram_percent,
                                    free_vram_gb=None if blocked or not due_ai else self.gpu_free)
@@ -408,6 +426,7 @@ async def status():
     return {"resources": asdict(s.resources), "active": s.active,
             "mode": v2_policy.resource_mode(settings), "games": sorted(v2_policy.game_names(settings.get('custom_v2_games',[]))),
             "counts": s.queue.counts(), "voice_active": voice_active(),
+            "adaptive": app_context(), "storage": v2_storage.snapshot(store.ROOT,store.DATA_DIR,settings),
             "protect": bool(settings.get("custom_v2_protect", False)),
             "discord_guard": bool(settings.get("custom_v2_discord_guard", True)),
             "foreground": bool(_foreground), "note": "Discord protection detects the running desktop app, not call state."}
@@ -418,8 +437,17 @@ async def guard(req: GuardRequest):
     if len(req.games)>100 or any(len(x)>80 for x in req.games):
         raise HTTPException(400, "Too many or too long executable names")
     store.update_settings({"custom_v2_protect": req.protect, "custom_v2_discord_guard": req.discord_guard,
-                           "custom_v2_mode":req.mode, "custom_v2_games":sorted(v2_policy.game_names(req.games))})
+                           "custom_v2_mode":req.mode, "custom_v2_games":sorted(v2_policy.game_names(req.games)),
+                           "custom_v2_disk_reserve":req.disk_reserve,"custom_v2_model_cap":req.model_cap})
     return {"ok": True}
+
+
+@router.get('/storage')
+async def storage(scan: bool = False):
+    game,discord=await asyncio.to_thread(protection)
+    if scan and (game or discord or _foreground or background_busy() or voice_active()):
+        raise HTTPException(409,'Storage scan waits until gaming and active AI work are finished')
+    return await asyncio.to_thread(v2_storage.snapshot,store.ROOT,store.DATA_DIR,store.get_settings(),scan)
 
 
 class ProfileAction(BaseModel):

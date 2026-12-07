@@ -818,6 +818,16 @@
       <label>Protect these running game executables (one per line)<textarea id="v2Games" rows="3" placeholder="Game.exe"></textarea></label>
       <button class="ghost" type="button" id="v2ApplyGuard">Save performance policy</button>
       <p class="v2-note" id="v2Counts"></p>
+      <h3>Athena Adaptive</h3>
+      <p id="v2Adaptive" class="v2-note">Checking application context…</p>
+      <p class="v2-note">Automatically protects known games and Discord, prioritizes Office/developer work, and resumes background work when resources allow. Only local process names and idle time are used.</p>
+      <h3>StorageGuard</h3>
+      <label>Free disk reserve (GiB)<input id="v2Reserve" type="number" min="5" max="100" value="20"></label>
+      <label>Built-in brain storage budget (GiB)<input id="v2Cap" type="number" min="10" max="200" value="35"></label>
+      <button class="ghost" type="button" id="v2ApplyStorage">Save storage limits</button>
+      <div id="v2Storage"></div>
+      <button class="ghost" type="button" id="v2ScanStorage">Measure Athena folders</button>
+      <p class="v2-note">No automatic file deletion. Limits apply to built-in downloads and backup admission, not external Ollama downloads or every optional add-on.</p>
       <label class="check"><input type="checkbox" id="v2Protect"> Protect gaming or calls now</label>
       <label class="check"><input type="checkbox" id="v2Discord" checked> Defer demanding jobs whenever Discord is open</label>
       <p class="v2-note">Fullscreen detection and manual protection defer new demanding Echo jobs. Discord detection is conservative, not actual call detection. Reminders can still run. Existing foreground AI may use the GPU.</p>

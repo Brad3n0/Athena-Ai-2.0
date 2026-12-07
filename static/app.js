@@ -174,6 +174,7 @@ async function refreshStatus() {
   }
   if (!state.pcReachable) { showUnreachable(); return; }
   document.documentElement.dataset.gameguard = state.status.gameguard?.protected ? 'on' : 'off';
+  document.documentElement.dataset.adaptive = state.status.gameguard?.profile || 'assistant';
   const el = $('#status');
   const eng = state.status.engine || {};
   const own = eng.mode === 'builtin';
@@ -278,6 +279,11 @@ const modelNames = () => state.models.map((m) => m.name);
 function pickDefaultModel(mode) {
   const names = modelNames();
   const chosen = state.settings.models?.[mode];
+  // During protection prefer a compact installed voice/general model, never switch a pinned chat or download automatically.
+  if (state.status.gameguard?.protected && ['voice','assistant'].includes(mode)) {
+    const compact = state.models.filter(m=>m.size>0 && m.size<=4e9 && !/embed/i.test(m.name)).sort((a,b)=>b.size-a.size);
+    if (compact.length) return compact[0].name;
+  }
   if (chosen && names.includes(chosen)) return chosen;
   // Mind: prefer compact installed models for everyday and voice use; explicit choices still win.
   const cap = mode === 'voice' ? 4e9 : 8e9;
@@ -1608,7 +1614,8 @@ async function sendMessage(text, { voice = false, display = null, research = fal
   let route = null;
   if (autoOn() && !voice && !state.compare && !research) {
     route = routeMessage(text, state.chat);
-    model = (route === 'assistant' ? currentModel() : pickDefaultModel(route)) || model;
+    if (route === 'assistant' && state.status.gameguard?.profile === 'developer' && /\b(this|it|file|project|fix|build|review)\b/i.test(text)) route='code';
+    model = (route === 'assistant' ? (state.status.gameguard?.protected ? pickDefaultModel('assistant') : currentModel()) : pickDefaultModel(route)) || model;
   }
   // A new picture, or a follow-up right after one ("what's the answer?"), goes to a model that can see it.
   const newImage = state.attachments.some((a) => a.kind === 'image');

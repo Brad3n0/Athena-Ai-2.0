@@ -171,8 +171,10 @@ def _log(text: str) -> None:
 
 def _download(client: httpx.Client, url: str, dest: Path, what: str) -> None:
     """Download with progress and resume (a dropped connection carries on where it stopped)."""
+    from . import v2_storage
     part = dest.with_name(dest.name + ".part")
     dest.parent.mkdir(parents=True, exist_ok=True)
+    brain_root = BRAIN_DIR if dest.is_relative_to(BRAIN_DIR) else None
     for attempt in range(6):
         have = part.stat().st_size if part.exists() else 0
         headers = {"Range": f"bytes={have}-"} if have else {}
@@ -185,9 +187,29 @@ def _download(client: httpx.Client, url: str, dest: Path, what: str) -> None:
                 if r.status_code == 200:
                     have = 0
                 total = have + int(r.headers.get("content-length") or 0)
+                try:
+                    # Existing partial bytes already count toward disk and brain usage.
+                    disk_settings = store.get_settings()
+                    initial_used = v2_storage.directory_bytes(brain_root) if brain_root is not None else 0
+                    existing = part.stat().st_size if part.exists() else 0
+                    projected = max(0,initial_used-existing+have)
+                    v2_storage.check_download(dest, max(0,total-have),store.get_settings(),brain_root,projected)
+                except OSError as exc:
+                    raise EngineError(str(exc)) from exc
+                start_have=have
+                checkpoint=have
                 _set(what=what, done=have, total=total)
                 with part.open("ab" if have else "wb") as f:
                     for chunk in r.iter_bytes(1 << 20):
+                        if brain_root is not None and projected+have-start_have+len(chunk)>v2_storage.model_cap(disk_settings)*v2_storage.GIB:
+                            raise EngineError('StorageGuard: built-in brain storage budget exceeded')
+                        if have==start_have or have-checkpoint>=64*1024**2:
+                            try:
+                                disk_settings=store.get_settings()
+                                v2_storage.check_download(dest,max(len(chunk),total-have),store.get_settings(),brain_root,projected+have-start_have)
+                            except OSError as exc:
+                                raise EngineError(str(exc)) from exc
+                            checkpoint=have
                         f.write(chunk)
                         have += len(chunk)
                         _set(done=have)
@@ -210,6 +232,17 @@ def _engine_asset() -> str:
 
 
 def _unpack(archive: Path, dest: Path) -> None:
+    from . import v2_storage
+    if archive.name.endswith(".tar.gz"):
+        with tarfile.open(archive) as t:
+            incoming=sum(x.size for x in t.getmembers() if x.isfile())
+    else:
+        with zipfile.ZipFile(archive) as z:
+            incoming=sum(x.file_size for x in z.infolist())
+    try:
+        v2_storage.check_download(dest,incoming,store.get_settings())
+    except OSError as exc:
+        raise EngineError(str(exc)) from exc
     if archive.name.endswith(".tar.gz"):
         with tarfile.open(archive) as t:
             if hasattr(tarfile, "data_filter"):

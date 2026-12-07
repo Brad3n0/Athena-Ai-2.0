@@ -1555,7 +1555,7 @@ async def status():
     from . import engine
 
     game, discord = await run_in_threadpool(v2_service.protection)
-    info["gameguard"] = {"protected": game or discord, "gaming": game, "discord": discord}
+    info["gameguard"] = {"protected": game or discord, "gaming": game, "discord": discord, **v2_service.app_context()}
     info["engine"] = {**engine.status(), "in_use": OLLAMA == engine.SHIM_URL}
     try:
         resp = await client.get(f"{OLLAMA}/api/version", timeout=3)

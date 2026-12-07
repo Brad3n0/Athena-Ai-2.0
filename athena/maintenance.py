@@ -36,7 +36,9 @@ def list_backups() -> list[dict[str, Any]]:
 
 
 def make_backup(kind: str = "daily") -> dict[str, Any]:
+    from . import v2_storage
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    v2_storage.check_download(BACKUP_DIR,v2_storage.directory_bytes(store.DATA_DIR),store.get_settings())
     data = exporter.make_backup()
     name = f"athena-{kind}-{datetime.now():%Y-%m-%d_%H%M}.zip"
     tmp = BACKUP_DIR / (name + ".tmp")
