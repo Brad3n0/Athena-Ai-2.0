@@ -14,9 +14,35 @@ async function api(path, method = 'GET', data) {
   return response.json();
 }
 const message = text => {$('v2Message').textContent = text;};
+const tabs=[...dialog.querySelectorAll('[data-v2-tab]')];
+function selectTab(tab, focus=false){
+  if(!tab)return;
+  for(const t of tabs){
+    const active=t===tab;
+    t.setAttribute('aria-selected',String(active));
+    t.tabIndex=active?0:-1;
+    $(t.dataset.v2Tab).hidden=!active;
+  }
+  if(focus)tab.focus({preventScroll:true});
+}
+tabs.forEach((tab,i)=>{
+  tab.onclick=()=>selectTab(tab);
+  tab.onkeydown=e=>{
+    const next=e.key==='ArrowRight'?(i+1)%tabs.length:e.key==='ArrowLeft'?(i+tabs.length-1)%tabs.length:e.key==='Home'?0:e.key==='End'?tabs.length-1:null;
+    if(next!==null){e.preventDefault();selectTab(tabs[next],true);}
+  };
+});
+// Keep unchanged lists in place so polling never collapses open details or moves focus.
+const signatures=new Map();
+function changed(root, data){
+  const signature=JSON.stringify(data);
+  if(signatures.get(root.id)===signature || root.contains(document.activeElement))return false;
+  signatures.set(root.id,signature);
+  return true;
+}
 function node(tag, text) {const el=document.createElement(tag);el.textContent=text;return el;}
 function renderJobs(jobs) {
-  const root=$('v2Jobs');root.replaceChildren();
+  const root=$('v2Jobs');if(!changed(root,jobs))return;root.replaceChildren();
   if (!jobs.length) root.append(node('p','No Echo tasks yet.'));
   for (const job of [...jobs].reverse()) {
     const el=document.createElement('article');el.className='v2-job';
@@ -34,13 +60,15 @@ function renderJobs(jobs) {
   }
 }
 function renderProfiles(profiles) {
-  const root=$('v2Profiles');root.replaceChildren();
+  const root=$('v2Profiles');if(!changed(root,profiles))return;
+  const expanded=new Set([...root.querySelectorAll('article[data-echo-id] details[open]')].map(el=>el.closest('article').dataset.echoId));
+  root.replaceChildren();
   if (!profiles.length) root.append(node('p','No persistent Echoes yet.'));
   for(const p of profiles){
-    const el=document.createElement('article');el.className='v2-job';
+    const el=document.createElement('article');el.className='v2-job';el.dataset.echoId=p.id;
     el.append(node('strong',p.payload.title),node('p',(p.enabled?'Active':'Paused')+' · every '+(p.interval_seconds/60)+' min · '+(p.last_status||'Not started')));
     el.append(node('p',p.enabled?'Next eligible: '+new Date(p.next_due*1000).toLocaleString():'No scheduled runs while paused.'));
-    const details=document.createElement('details');details.append(node('summary','Instructions & memory'),node('pre',p.payload.text));
+    const details=document.createElement('details');details.open=expanded.has(p.id);details.append(node('summary','Instructions & memory'),node('pre',p.payload.text));
     details.append(node('pre',p.memory||'No saved memory'));el.append(details);
     const act=(label,action)=>{
       const b=node('button',label);b.type='button';b.className='ghost';
@@ -59,11 +87,13 @@ function renderProfiles(profiles) {
 let scannedFolders=null;
 function renderStorage(data){
   if(!data)return;
-  const root=$('v2Storage');root.replaceChildren();
+  const root=$('v2Storage');
+  if(data.folders&&Object.keys(data.folders).length)scannedFolders=data.folders;
+  if(!changed(root,[data.volumes,scannedFolders]))return;
+  root.replaceChildren();
   for(const vol of data.volumes||[]){
     root.append(node('p',vol.label+' · '+(vol.free_gib==null?'unknown':vol.free_gib+' GiB free / '+vol.total_gib+' GiB')+(vol.low?' · low space':'')+' · '+vol.path));
   }
-  if(data.folders&&Object.keys(data.folders).length)scannedFolders=data.folders;
   if(scannedFolders)for(const [label,gb] of Object.entries(scannedFolders))root.append(node('p',label+': '+gb+' GiB (last scan)'));
 }
 $('v2ScanStorage').onclick=async()=>{
@@ -75,7 +105,8 @@ async function refresh() {
   refreshing=true;
   try {
     const [s,j,p]=await Promise.all([api('v2/status'),api('v2/jobs'),api('v2/profiles')]);
-    if (!setting && !guardDirty) {$('v2Protect').checked=s.protect;$('v2Discord').checked=s.discord_guard;$('v2Mode').value=s.mode||'auto';$('v2Games').value=(s.games||[]).join('\n');$('v2Reserve').value=s.storage?.reserve_gib||20;$('v2Cap').value=s.storage?.model_cap_gib||35;}
+    if(!dialog.open)return;
+    if (!setting && !guardDirty && !['v2Games','v2Mode','v2Reserve','v2Cap','v2Protect','v2Discord'].includes(document.activeElement?.id)) {$('v2Protect').checked=s.protect;$('v2Discord').checked=s.discord_guard;$('v2Mode').value=s.mode||'auto';$('v2Games').value=(s.games||[]).join('\n');$('v2Reserve').value=s.storage?.reserve_gib||20;$('v2Cap').value=s.storage?.model_cap_gib||35;}
     $('v2Adaptive').textContent=(s.adaptive?.profile||'assistant')+(s.adaptive?.foreground?' · '+s.adaptive.foreground:'');
     renderStorage(s.storage);
     $('v2Counts').textContent='Nexus activity · '+(s.counts?.queued||0)+' queued · '+(s.counts?.running||0)+' running · '+(s.counts?.done||0)+' completed'+(s.voice_active?' · Voice active':'');
@@ -114,7 +145,7 @@ function fields() {
     'Paste paragraphs; use # headings if desired. Output is a basic editable document.';
   if(kind==='draft' && !$('v2Model').options.length) models().catch(e=>message(e.message));
 }
-$('openV2').onclick=()=>{if(dialog.open)return;guardDirty=false;$('v2Model').replaceChildren();dialog.showModal();fields();refresh();timer=setInterval(refresh,10000);};
+$('openV2').onclick=()=>{if(dialog.open)return;guardDirty=false;$('v2Model').replaceChildren();dialog.showModal();fields();refresh();timer=setInterval(()=>{if(!document.hidden)refresh();},10000);};
 $('v2Close').onclick=()=>dialog.close();
 dialog.addEventListener('close',()=>{clearInterval(timer);timer=null;});
 $('v2Kind').onchange=fields;$('v2Format').onchange=fields;$('v2Repeat').onchange=fields;
@@ -136,7 +167,7 @@ $('v2Form').onsubmit=async e=>{
       delay_minutes:Number($('v2Delay').value),repeat_minutes:Number($('v2Repeat').value),
       memory:$('v2Repeat').value==='0'?'':$('v2Memory').value});
     message(result.profile?'Persistent Echo created. GameGuard controls its runs.':'Task saved to Echo. GameGuard will admit it when appropriate.');
-    $('v2Text').value='';await refresh();
+    $('v2Text').value='';selectTab($('v2TabEcho'));await refresh();
   }catch(e){message(e.message);}
   finally{submitting=false;$('v2Submit').disabled=false;}
 };

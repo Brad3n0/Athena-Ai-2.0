@@ -811,16 +811,30 @@
 <dialog class="settings" id="v2Workspace">
   <div class="settings-inner">
     <header><h2>Athena Echo &amp; Studio</h2><button class="icon-btn" id="v2Close" aria-label="Close">✕</button></header>
-    <section class="v2-panel">
-      <h3>GameGuard</h3>
+    <div class="v2-summary">
       <p id="v2Status" role="status">Checking resources…</p>
+      <p class="v2-note" id="v2Counts"></p>
+      <p id="v2Adaptive" class="v2-note">Checking application context…</p>
+    </div>
+    <nav class="v2-tabs" role="tablist" aria-label="Athena workbench">
+      <button type="button" role="tab" id="v2TabPerformance" aria-controls="v2Performance" aria-selected="true" data-v2-tab="v2Performance">GameGuard</button>
+      <button type="button" role="tab" id="v2TabStorage" aria-controls="v2StoragePanel" aria-selected="false" tabindex="-1" data-v2-tab="v2StoragePanel">Storage</button>
+      <button type="button" role="tab" id="v2TabStudio" aria-controls="v2StudioPanel" aria-selected="false" tabindex="-1" data-v2-tab="v2StudioPanel">Studio</button>
+      <button type="button" role="tab" id="v2TabEcho" aria-controls="v2EchoPanel" aria-selected="false" tabindex="-1" data-v2-tab="v2EchoPanel">Echoes</button>
+    </nav>
+    <p id="v2Message" role="status" class="v2-message"></p>
+    <section class="v2-panel" id="v2Performance" role="tabpanel" aria-labelledby="v2TabPerformance">
+      <h3>GameGuard</h3>
       <label>Performance policy<select id="v2Mode"><option value="auto">Auto · low-resource default</option><option value="gaming">Gaming priority · defer demanding background work</option><option value="balanced">Balanced · respect model keep-alive</option></select></label>
       <label>Protect these running game executables (one per line)<textarea id="v2Games" rows="3" placeholder="Game.exe"></textarea></label>
       <button class="ghost" type="button" id="v2ApplyGuard">Save performance policy</button>
-      <p class="v2-note" id="v2Counts"></p>
       <h3>Athena Adaptive</h3>
-      <p id="v2Adaptive" class="v2-note">Checking application context…</p>
       <p class="v2-note">Automatically protects known games and Discord, prioritizes Office/developer work, and resumes background work when resources allow. Only local process names and idle time are used.</p>
+      <label class="check"><input type="checkbox" id="v2Protect"> Protect gaming or calls now</label>
+      <label class="check"><input type="checkbox" id="v2Discord" checked> Defer demanding jobs whenever Discord is open</label>
+      <p class="v2-note">Fullscreen detection and manual protection defer new demanding Echo jobs. Discord detection is conservative, not actual call detection. Reminders can still run. Existing foreground AI may use the GPU.</p>
+    </section>
+    <section class="v2-panel" id="v2StoragePanel" role="tabpanel" aria-labelledby="v2TabStorage" hidden>
       <h3>StorageGuard</h3>
       <label>Free disk reserve (GiB)<input id="v2Reserve" type="number" min="5" max="100" value="20"></label>
       <label>Built-in brain storage budget (GiB)<input id="v2Cap" type="number" min="10" max="200" value="35"></label>
@@ -828,9 +842,8 @@
       <div id="v2Storage"></div>
       <button class="ghost" type="button" id="v2ScanStorage">Measure Athena folders</button>
       <p class="v2-note">No automatic file deletion. Limits apply to built-in downloads and backup admission, not external Ollama downloads or every optional add-on.</p>
-      <label class="check"><input type="checkbox" id="v2Protect"> Protect gaming or calls now</label>
-      <label class="check"><input type="checkbox" id="v2Discord" checked> Defer demanding jobs whenever Discord is open</label>
-      <p class="v2-note">Fullscreen detection and manual protection defer new demanding Echo jobs. Discord detection is conservative, not actual call detection. Reminders can still run. Existing foreground AI may use the GPU.</p>
+    </section>
+    <section class="v2-panel" id="v2StudioPanel" role="tabpanel" aria-labelledby="v2TabStudio" hidden>
       <h3>New Echo task / Studio document</h3>
       <form id="v2Form">
         <label>Task type<select id="v2Kind"><option value="studio">Create document from my text</option><option value="draft">AI draft (local model)</option><option value="reminder">Reminder</option><option value="system">Lightweight PC health report</option><option value="research">Public web search (read-only)</option></select></label>
@@ -846,7 +859,8 @@
         <label id="v2MemoryLabel" hidden>Echo memory / preferences<textarea id="v2Memory" rows="3" maxlength="2000" placeholder="Context to remember for future runs"></textarea></label>
         <button class="primary" type="submit" id="v2Submit">Queue task</button>
       </form>
-      <p id="v2Message" role="status"></p>
+    </section>
+    <section class="v2-panel" id="v2EchoPanel" role="tabpanel" aria-labelledby="v2TabEcho" hidden>
       <h3>Your Echoes</h3>
       <p class="v2-note">Persistent agents run one scheduled occurrence at a time, keep their own instructions and optional memory, and wait for GameGuard. Research Echoes search only the exact public query you approve; system Echoes sample CPU and RAM. No general command execution. Pausing or deleting stops future occurrences, not a task already running.</p>
       <div id="v2Profiles"></div>

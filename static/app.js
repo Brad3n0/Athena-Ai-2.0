@@ -456,6 +456,7 @@ function rememberModeChat() {
 const MODE_ORDER = ['assistant', 'code', 'study'];
 function animateSwap(dir = 'up') {
   messagesEl.classList.remove('swap-left', 'swap-right', 'swap-up');
+  if(motionOff() || state.status.gameguard?.protected)return;
   void messagesEl.offsetWidth; // restart the animation
   messagesEl.classList.add(`swap-${dir}`);
   clearTimeout(animateSwap.t);
@@ -1099,7 +1100,12 @@ function renderMessages() {
   if (!state.chat.messages.length) { renderWelcome(); return; }
   const thread = document.createElement('div');
   thread.className = 'thread';
-  state.chat.messages.forEach((m, i) => thread.append(messageEl(m, i)));
+  state.chat.messages.forEach((m, i) => {
+    const el=messageEl(m,i);
+    // Rebuilding a thread must not reanimate every historical message.
+    if(i<state.chat.messages.length-1)el.classList.add('history-msg');
+    thread.append(el);
+  });
   messagesEl.innerHTML = '';
   messagesEl.append(thread);
   markLast();

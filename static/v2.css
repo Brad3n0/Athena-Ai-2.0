@@ -12,3 +12,29 @@
 #v2Workspace .v2-job p {font-size:12px;color:var(--text-2);}
 #v2Workspace .v2-result {white-space:pre-wrap; overflow-wrap:anywhere; max-height:260px; overflow:auto;}
 #v2Workspace [hidden] {display:none!important;}
+
+/* Fixed shell + independent scrolling panels: no vertical jump between workbench tools. */
+#v2Workspace {height:min(760px,calc(100dvh - 40px));max-height:calc(100dvh - 40px);}
+#v2Workspace .settings-inner {height:100%;overflow:hidden;}
+#v2Workspace header {flex:none;}
+#v2Workspace .v2-summary {padding:10px 20px 6px;flex:none;border-bottom:1px solid var(--border);}
+#v2Workspace .v2-summary p {margin:3px 0;overflow-wrap:anywhere;}
+#v2Workspace .v2-tabs {display:flex;gap:5px;padding:9px 14px;flex:none;overflow-x:auto;scrollbar-width:thin;border-bottom:1px solid var(--border);}
+#v2Workspace .v2-tabs button {flex:1 0 auto;padding:8px 12px;border:1px solid transparent;border-radius:9px;white-space:nowrap;color:var(--text-2);transition:background-color 150ms ease,color 150ms ease,border-color 150ms ease;}
+#v2Workspace .v2-tabs button[aria-selected="true"] {background:var(--bg-input);border-color:rgba(var(--accent-rgb),.45);color:var(--accent);}
+#v2Workspace .v2-tabs button:hover {background:var(--bg-hover);}
+#v2Workspace .v2-tabs button:focus-visible {outline:2px solid var(--accent);outline-offset:-2px;}
+#v2Workspace .v2-message {margin:0;padding:0 20px;min-height:0;max-height:4em;overflow:auto;color:var(--accent);font-size:13px;}
+#v2Workspace .v2-message:not(:empty) {padding-top:8px;padding-bottom:4px;}
+#v2Workspace .v2-panel {flex:1 1 0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;}
+#v2Workspace .v2-panel:not([hidden]) {animation:v2-enter 180ms cubic-bezier(.2,.75,.25,1) both;}
+#v2Workspace .v2-panel h3:first-child {margin-top:0;}
+@keyframes v2-enter {from {opacity:0;transform:translateY(5px);} to {opacity:1;transform:none;}}
+@media(max-width:600px) {
+  #v2Workspace {width:calc(100vw - 16px);height:calc(100dvh - 16px);max-height:calc(100dvh - 16px);}
+  #v2Workspace .v2-summary {padding:7px 12px;}
+  #v2Workspace .v2-tabs {padding:7px 8px;}
+  #v2Workspace .v2-panel {padding:12px;}
+}
+:root[data-gameguard="on"] #v2Workspace *, :root[data-motion="reduce"] #v2Workspace * {animation:none!important;transition:none!important;}
+@media(prefers-reduced-motion:reduce){#v2Workspace *{animation:none!important;transition:none!important;}}

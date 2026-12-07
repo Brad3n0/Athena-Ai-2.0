@@ -43,3 +43,6 @@ Foreground executable and Windows idle-time classification with immediate gaming
 
 ## Unified Windows installer
 `start.bat` now invokes a single environment-local setup script, with voice included and dependency fingerprints to avoid repeated installs. Core and voice stages are separately stamped after successful installation. The existing voice installer remains a repair path. Python 3.10+ is a prerequisite; chat-model setup happens inside Athena. Wake listening remains opt-in and GameGuard defaults remain unchanged. Optional custom voice cloning and external image generation remain separate. Windows installation smoke testing is pending.
+
+## Interface transition polish
+Echo & Studio now uses a stable, independently scrolling tabbed workbench (GameGuard, Storage, Studio, Echoes), with keyboard navigation and preserved form values. Unchanged polled lists are not rebuilt; expanded Echo details are retained. Submitting a task opens Echo history. Chat history no longer reanimates each old message; transitions are shorter and disabled during GameGuard protection and reduced-motion settings. Original theme and layout retained. Browser/Windows visual testing remains pending.

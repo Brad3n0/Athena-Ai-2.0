@@ -1413,3 +1413,25 @@ body.canvas-on #canvasBtn, body.pdf-on #pdfBtn { color: var(--accent); border-co
 .engine-update { margin: 10px 0 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; display: flex; flex-direction: column; gap: 8px; }
 .engine-update-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .engine-update .spin { display: inline-block; vertical-align: -2px; }
+
+/* 2.0 transition polish: short compositor-friendly motion, no animated backdrop blur. */
+#messages .history-msg {animation:none;}
+#messages.swap-right > *,#messages.swap-left > *,#messages.swap-up > * {animation-duration:220ms;animation-timing-function:cubic-bezier(.2,.75,.25,1);}
+.mode-switch button,.side-link,.top-pill,.icon-btn {transition:background-color 150ms ease,color 150ms ease,border-color 150ms ease;}
+dialog {transition:opacity 180ms ease,transform 200ms cubic-bezier(.2,.75,.25,1),overlay 200ms allow-discrete,display 200ms allow-discrete;}
+dialog::backdrop {transition:background-color 180ms ease,overlay 200ms allow-discrete,display 200ms allow-discrete;}
+.voice-overlay {transition:opacity 180ms ease,display 180ms allow-discrete;}
+.voice-overlay:not([hidden]) {opacity:1;animation:none;}
+.voice-overlay[hidden] {opacity:0;pointer-events:none;}
+@starting-style {.voice-overlay:not([hidden]) {opacity:0;}}
+.voice-overlay:not([hidden]) .orb-canvas {animation-duration:260ms;}
+:root[data-gameguard="on"] dialog,:root[data-gameguard="on"] dialog::backdrop,
+:root[data-gameguard="on"] .voice-overlay,:root[data-gameguard="on"] .voice-overlay .orb-canvas,
+:root[data-gameguard="on"] #messages[class*="swap-"] > *,
+:root[data-gameguard="on"] .msg,:root[data-gameguard="on"] .welcome,
+:root[data-gameguard="on"] .canvas,:root[data-gameguard="on"] .drawer,:root[data-gameguard="on"] .pdfview,
+:root[data-gameguard="on"] .sidebar {animation:none!important;transition:none!important;}
+@media(prefers-reduced-motion:reduce){
+  dialog,dialog::backdrop,.voice-overlay,.voice-overlay .orb-canvas,.sidebar,.canvas,.drawer,.pdfview,
+  .mode-switch button,.side-link,.top-pill,.icon-btn {animation:none!important;transition:none!important;}
+}
