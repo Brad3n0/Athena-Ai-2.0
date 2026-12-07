@@ -33,18 +33,41 @@ function renderJobs(jobs) {
     root.append(el);
   }
 }
+function renderProfiles(profiles) {
+  const root=$('v2Profiles');root.replaceChildren();
+  if (!profiles.length) root.append(node('p','No persistent Echoes yet.'));
+  for(const p of profiles){
+    const el=document.createElement('article');el.className='v2-job';
+    el.append(node('strong',p.payload.title),node('p',(p.enabled?'Active':'Paused')+' · every '+(p.interval_seconds/60)+' min · '+(p.last_status||'Not started')));
+    el.append(node('p',p.enabled?'Next eligible: '+new Date(p.next_due*1000).toLocaleString():'No scheduled runs while paused.'));
+    const details=document.createElement('details');details.append(node('summary','Instructions & memory'),node('pre',p.payload.text));
+    details.append(node('pre',p.memory||'No saved memory'));el.append(details);
+    const act=(label,action)=>{
+      const b=node('button',label);b.type='button';b.className='ghost';
+      b.onclick=async()=>{
+        let memory='';
+        if(action==='delete'&&!confirm('Delete this Echo? Existing results remain in history.'))return;
+        if(action==='memory'){memory=prompt('Edit saved Echo context (max 2000 characters)',p.memory);if(memory===null)return;if(memory.length>2000){message('Memory is too long.');return;}}
+        try{await api('v2/profiles/'+p.id,'POST',{action,memory});message('Echo updated.');await refresh();}catch(e){message(e.message);}
+      };
+      el.append(b);
+    };
+    act(p.enabled?'Pause':'Resume',p.enabled?'pause':'resume');act('Run now','run_now');act('Edit memory','memory');act('Delete','delete');
+    root.append(el);
+  }
+}
 async function refresh() {
   if (refreshing || !dialog.open) return;
   refreshing=true;
   try {
-    const [s,j]=await Promise.all([api('v2/status'),api('v2/jobs')]);
+    const [s,j,p]=await Promise.all([api('v2/status'),api('v2/jobs'),api('v2/profiles')]);
     if (!setting) {$('v2Protect').checked=s.protect;$('v2Discord').checked=s.discord_guard;}
     const r=s.resources;
     $('v2Status').textContent=(r.gaming||r.voice_call||s.protect?'Protection active':'Background work available')+
       ' · CPU '+Math.round(r.cpu_percent)+'% · RAM '+Math.round(r.ram_percent)+'%'+
       (r.free_vram_gb==null?' · VRAM not measured':' · Free VRAM '+r.free_vram_gb.toFixed(1)+' GB')+
       (s.active?' · Echo working':' · Echo idle');
-    renderJobs(j.jobs);
+    renderJobs(j.jobs);renderProfiles(p.profiles);
   } catch(e) {message(e.message);}
   finally {refreshing=false;}
 }
@@ -60,6 +83,8 @@ async function models() {
 function fields() {
   const kind=$('v2Kind').value, format=$('v2Format');
   $('v2ModelLabel').hidden=kind!=='draft';
+  $('v2MemoryLabel').hidden=$('v2Repeat').value==='0';
+  $('v2Submit').textContent=$('v2Repeat').value==='0'?'Queue task':'Create Echo';
   $('v2FormatLabel').hidden=kind==='reminder';
   format.querySelector('[value="text"]').disabled=kind==='studio';
   if(kind==='studio' && format.value==='text') format.value='docx';
@@ -73,7 +98,7 @@ function fields() {
 $('openV2').onclick=()=>{if(dialog.open)return;$('v2Model').replaceChildren();dialog.showModal();fields();refresh();timer=setInterval(refresh,10000);};
 $('v2Close').onclick=()=>dialog.close();
 dialog.addEventListener('close',()=>{clearInterval(timer);timer=null;});
-$('v2Kind').onchange=fields;$('v2Format').onchange=fields;
+$('v2Kind').onchange=fields;$('v2Format').onchange=fields;$('v2Repeat').onchange=fields;
 $('v2Refresh').onclick=refresh;
 async function setGuard(){
   setting=true;
@@ -87,10 +112,11 @@ $('v2Form').onsubmit=async e=>{
   try{
     const kind=$('v2Kind').value;
     if(kind==='draft'&&!$('v2Model').value)throw new Error('Install a small local chat model first.');
-    await api('v2/jobs','POST',{kind,title:$('v2Title').value,text:$('v2Text').value,
+    const result=await api('v2/jobs','POST',{kind,title:$('v2Title').value,text:$('v2Text').value,
       format:kind==='reminder'?'text':$('v2Format').value,model:kind==='draft'?$('v2Model').value:'',
-      delay_minutes:Number($('v2Delay').value)});
-    message('Task saved to Echo. GameGuard will admit it when appropriate.');
+      delay_minutes:Number($('v2Delay').value),repeat_minutes:Number($('v2Repeat').value),
+      memory:$('v2Repeat').value==='0'?'':$('v2Memory').value});
+    message(result.profile?'Persistent Echo created. GameGuard controls its runs.':'Task saved to Echo. GameGuard will admit it when appropriate.');
     $('v2Text').value='';await refresh();
   }catch(e){message(e.message);}
   finally{submitting=false;$('v2Submit').disabled=false;}

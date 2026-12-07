@@ -163,3 +163,6 @@ Open **Echo & Studio** in the sidebar. Create a basic Word, PowerPoint, Excel or
 
 ### Voice & GameGuard
 Voice keeps the existing offline Whisper/Kokoro voices, voice controls and barge-in. Settings → Voice has options for keeping hands-free recognition active during GameGuard protection (off by default) and quiet alerts (on by default). Wake recognition uses a two-thread CPU worker and requires an explicit greeting when protected. Manual voice chat remains available and reserves foreground priority over new Echo AI work. Hardware and microphone behavior still need Windows testing.
+
+### Persistent Echoes
+In Echo & Studio, choose a repeating interval to create a named Echo with its own instructions and editable memory. Each Echo can schedule reminders, document generation or local-model drafts; it retains the previous plain-text result as bounded context for future drafts. Pause, resume, run now, edit memory or delete a profile. The scheduler coalesces missed intervals and prevents overlapping occurrences. GameGuard still admits only one eligible job at a time. This is a local persistent-agent preview, not cloud-hosted or unrestricted tool execution. The PC and Athena service must be running. Tests are included but not yet run on Windows.

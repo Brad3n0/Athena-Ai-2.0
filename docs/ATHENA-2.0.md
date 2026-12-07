@@ -31,3 +31,6 @@ Echo & Studio is now accessible from the original sidebar. Queue quiet reminders
 
 ## Voice integration preview
 Existing voice features retained. Added optional protected wake listening, quiet alerts/reminders, automatic briefing deferral, suppression of background model prewarm during protection, and expiring voice-session leases to defer demanding Echo jobs while conversation is open. No real-time voice-to-voice model or Discord call-state detection yet. Local speech recognition and synthesis still require their existing add-ons. Full replies may use significant GPU/CPU; no FPS claim until benchmarked.
+
+## Persistent Echo profiles
+Added named repeating profiles stored in the existing SQLite database, editable memory, bounded previous draft context, pause/resume/run-now/delete and a profile dashboard. At most 30 profiles, one outstanding occurrence per profile, up to 100 pending jobs total, and one job executing globally. Failed/review occurrences pause future work until the user resumes explicitly. Missed intervals coalesce rather than catch up in a burst. Pause/delete cancels queued occurrences, but not an in-flight job. Echo remains scoped to local drafts, reminders, and document rendering; connected services, proactive research and generalized tool execution are not implemented in this release.

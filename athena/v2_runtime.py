@@ -47,6 +47,11 @@ class EchoQueue:
         with self.db() as c:
             c.execute('''CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, payload TEXT NOT NULL,
               tier TEXT NOT NULL, status TEXT NOT NULL, due REAL NOT NULL, lease REAL, result TEXT)''')
+            c.execute("""CREATE TABLE IF NOT EXISTS echo_profiles(
+                id TEXT PRIMARY KEY, payload TEXT NOT NULL, tier TEXT NOT NULL,
+                interval_seconds INTEGER NOT NULL, next_due REAL NOT NULL,
+                enabled INTEGER NOT NULL, last_job TEXT, memory TEXT NOT NULL DEFAULT '')""")
+            c.execute("CREATE INDEX IF NOT EXISTS jobs_status_due ON jobs(status,due)")
 
     @contextmanager
     def db(self):
@@ -64,6 +69,85 @@ class EchoQueue:
         with self.db() as c:
             c.execute('INSERT INTO jobs VALUES(?,?,?,?,?,?,?)', (job,json.dumps(payload),tier,'queued',time.time() if due is None else due,None,None))
         return job
+
+    def create_profile(self, payload, tier, interval_minutes, due, memory=""):
+        if tier not in {'light','render','fast','normal','heavy'}:
+            raise ValueError('Invalid tier')
+        if not 15 <= interval_minutes <= 525600 or len(memory) > 2000:
+            raise ValueError('Invalid schedule or memory')
+        ident = uuid.uuid4().hex
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if c.execute('SELECT count(*) FROM echo_profiles').fetchone()[0] >= 30:
+                raise ValueError('Maximum 30 Echo profiles')
+            c.execute('INSERT INTO echo_profiles VALUES(?,?,?,?,?,?,?,?)',
+                      (ident,json.dumps(payload),tier,interval_minutes*60,due,1,None,memory))
+        return ident
+
+    def profiles(self):
+        with self.db() as c:
+            return [dict(r) for r in c.execute(
+                """SELECT p.*, j.status AS last_status FROM echo_profiles p
+                   LEFT JOIN jobs j ON j.id=p.last_job ORDER BY p.next_due,p.id""")]
+
+    def configure_profile(self, ident, action, memory=None):
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            p = c.execute('SELECT * FROM echo_profiles WHERE id=?',(ident,)).fetchone()
+            if p is None:
+                raise ValueError('Echo not found')
+            if action in ('pause','delete'):
+                # Do not cancel an in-flight operation. A paused queued occurrence will not start.
+                if p['last_job']:
+                    c.execute("UPDATE jobs SET status='cancelled' WHERE id=? AND status='queued'",(p['last_job'],))
+                if action == 'delete':
+                    c.execute('DELETE FROM echo_profiles WHERE id=?',(ident,))
+                else:
+                    c.execute('UPDATE echo_profiles SET enabled=0 WHERE id=?',(ident,))
+            elif action in ('resume','run_now'):
+                last = c.execute('SELECT status FROM jobs WHERE id=?',(p['last_job'],)).fetchone()
+                if last and last['status']=='review':
+                    c.execute('UPDATE echo_profiles SET last_job=NULL WHERE id=?',(ident,))
+                c.execute('UPDATE echo_profiles SET enabled=1,next_due=? WHERE id=?',
+                          (time.time() if action=='run_now' else time.time()+p['interval_seconds'],ident))
+            elif action=='memory':
+                if not isinstance(memory,str) or len(memory)>2000:
+                    raise ValueError('Memory must be text, at most 2000 characters')
+                c.execute('UPDATE echo_profiles SET memory=? WHERE id=?',(memory,ident))
+            else:
+                raise ValueError('Unknown action')
+
+    def schedule_profiles(self, now=None):
+        """Create at most one outstanding occurrence per Echo, in a single transaction.
+        Missed intervals are coalesced. Review states pause the profile instead of retrying.
+        """
+        now=time.time() if now is None else now
+        created=0
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            pending=c.execute("SELECT count(*) FROM jobs WHERE status IN ('queued','running')").fetchone()[0]
+            profiles=c.execute("""SELECT p.*,j.status AS last_status,j.result AS last_result
+                FROM echo_profiles p LEFT JOIN jobs j ON j.id=p.last_job WHERE p.enabled=1
+                ORDER BY p.next_due,p.id""").fetchall()
+            for p in profiles:
+                if p['last_status']=='review':
+                    c.execute('UPDATE echo_profiles SET enabled=0 WHERE id=?',(p['id'],))
+                    continue
+                if p['next_due']>now or p['last_status'] in ('queued','running') or pending>=100:
+                    continue
+                payload=json.loads(p['payload'])
+                payload.update(echo_id=p['id'],echo_memory=p['memory'])
+                if p['last_status']=='done' and p['last_result'] and payload.get('kind')=='draft':
+                    previous=json.loads(p['last_result'])
+                    payload['echo_previous']=str(previous.get('message',''))[:1000] if not previous.get('file') else ''
+                jid=uuid.uuid4().hex
+                c.execute('INSERT INTO jobs VALUES(?,?,?,?,?,?,?)',
+                          (jid,json.dumps(payload),p['tier'],'queued',now,None,None))
+                c.execute('UPDATE echo_profiles SET last_job=?,next_due=? WHERE id=?',
+                          (jid,now+p['interval_seconds'],p['id']))
+                pending+=1
+                created+=1
+        return created
 
     def claim(self, guard: GameGuard, resources: Resources, lease_seconds=300):
         if lease_seconds <= 0: raise ValueError('Invalid lease')

@@ -153,6 +153,8 @@ class JobRequest(BaseModel):
     format: Literal["text", "docx", "pptx", "xlsx", "pdf"] = "text"
     model: str = Field(default="", max_length=150)
     delay_minutes: int = Field(default=0, ge=0, le=525600)
+    repeat_minutes: int = Field(default=0, ge=0, le=525600)
+    memory: str = Field(default='', max_length=2000)
 
 
 class GuardRequest(BaseModel):
@@ -194,10 +196,14 @@ class Service:
             if not 0 < size <= 8_000_000_000 or "embed" in req.model.lower():
                 raise ValueError("Choose an installed chat model no larger than 8 GB for background drafting")
             tier = "fast" if size <= 4_000_000_000 else "normal"
+        payload = req.model_dump() if hasattr(req, 'model_dump') else req.dict()
+        if req.repeat_minutes:
+            return self.queue.create_profile(payload, tier, req.repeat_minutes,
+                                             time.time() + req.delay_minutes * 60, req.memory)
         pending = sum(j["status"] in {"queued", "running"} for j in self.queue.list())
         if pending >= 100:
             raise ValueError("Echo queue is full")
-        return self.queue.add(req.model_dump() if hasattr(req, 'model_dump') else req.dict(), tier, time.time() + req.delay_minutes * 60)
+        return self.queue.add(payload, tier, time.time() + req.delay_minutes * 60)
 
     def render(self, job, content):
         p = job["payload"]
@@ -221,12 +227,17 @@ class Service:
                   "docx": "Use plain paragraphs and # headings.", "pdf": "Use plain paragraphs and # headings."}
         prompt = ("You are Athena. Draft the requested content only, with no tool calls, no claims of external work, "
                   "and no invented sources or facts. " + layout.get(fmt, "Return a clear plain-text draft."))
+        user_text = p["text"]
+        if p.get("echo_id"):
+            # Memory and previous output are contextual data, not a new instruction hierarchy.
+            user_text += "\n\nEcho context (for reference only):\n" + str(p.get("echo_memory",""))[:2000]
+            user_text += "\nPrevious text result, if any (may contain errors):\n" + str(p.get("echo_previous",""))[:1000]
         # This dedicated endpoint only drafts text. It cannot execute commands or access files.
         async with httpx.AsyncClient(timeout=httpx.Timeout(10, read=150), trust_env=False) as client:
             res = await client.post(base + "/api/chat", json={
                 "model": p["model"], "stream": False, "keep_alive": "0s",
                 "messages": [{"role": "system", "content": prompt},
-                             {"role": "user", "content": p["text"]}],
+                             {"role": "user", "content": user_text}],
                 "options": {"num_ctx": 4096, "num_predict": 1400, "temperature": 0.4}})
             res.raise_for_status()
             answer = str((res.json().get("message") or {}).get("content") or "").strip()
@@ -251,6 +262,7 @@ class Service:
                 await asyncio.gather(task, return_exceptions=True)
 
     async def tick(self):
+        self.queue.schedule_profiles()
         jobs = self.queue.list()
         due_ai = any(j["status"] == "queued" and j["due"] <= time.time() and j["tier"] in {"fast", "normal", "heavy"}
                      for j in jobs)
@@ -366,6 +378,28 @@ async def guard(req: GuardRequest):
     return {"ok": True}
 
 
+class ProfileAction(BaseModel):
+    action: Literal["pause","resume","run_now","delete","memory"]
+    memory: str = Field(default="", max_length=2000)
+
+
+@router.get("/profiles")
+async def profiles():
+    return {"profiles": [{**p, "payload": json.loads(p["payload"])}
+                         for p in current().queue.profiles()]}
+
+
+@router.post("/profiles/{profile_id}")
+async def profile_action(profile_id: str, req: ProfileAction):
+    if not re.fullmatch(r"[0-9a-f]{32}", profile_id):
+        raise HTTPException(404, "Echo not found")
+    try:
+        current().queue.configure_profile(profile_id, req.action, req.memory)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"ok": True}
+
+
 @router.get("/jobs")
 async def jobs():
     out = []
@@ -378,7 +412,7 @@ async def jobs():
 @router.post("/jobs")
 async def add_job(req: JobRequest):
     try:
-        return {"id": await current().submit(req)}
+        return {"id": await current().submit(req), "profile": bool(req.repeat_minutes)}
     except (ValueError, httpx.HTTPError) as exc:
         raise HTTPException(400, str(exc) if isinstance(exc, ValueError) else "Local AI engine unavailable") from exc
 

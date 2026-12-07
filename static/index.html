@@ -826,9 +826,16 @@
         <label>Content or request<textarea id="v2Text" rows="7" maxlength="24000" required placeholder="Paste content, describe a draft, or enter a reminder."></textarea></label>
         <p class="v2-note" id="v2Hint"></p>
         <label>Delay in minutes<input id="v2Delay" type="number" min="0" max="525600" value="0" required></label>
+        <label>Repeat as a persistent Echo<select id="v2Repeat">
+          <option value="0">One-time task</option><option value="60">Every hour</option><option value="1440">Every 24 hours</option><option value="10080">Every 7 days</option>
+        </select></label>
+        <label id="v2MemoryLabel" hidden>Echo memory / preferences<textarea id="v2Memory" rows="3" maxlength="2000" placeholder="Context to remember for future runs"></textarea></label>
         <button class="primary" type="submit" id="v2Submit">Queue task</button>
       </form>
       <p id="v2Message" role="status"></p>
+      <h3>Your Echoes</h3>
+      <p class="v2-note">Persistent agents run one scheduled occurrence at a time, keep their own instructions and optional memory, and wait for GameGuard. They cannot use external tools yet. Pausing or deleting stops future occurrences, not a task already running.</p>
+      <div id="v2Profiles"></div>
       <h3>Echo history</h3>
       <button class="side-link" id="v2Refresh">Refresh</button>
       <div id="v2Jobs"></div>
