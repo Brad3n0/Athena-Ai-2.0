@@ -1575,7 +1575,7 @@ dialog::backdrop {transition:background-color 180ms ease,overlay 200ms allow-dis
 :root[data-layout="unified"] #shotBtn::after {content:"Show Athena your screen";}
 :root[data-layout="unified"] .composer-tools-menu>.think-btn {width:100%;justify-content:flex-start;}
 :root[data-layout="unified"] .composer-tools-menu .research-btn .lbl {display:inline;}
-:root[data-layout="unified"] .unified-compose-menu:has(.research-btn.active)>.unified-toggle {color:var(--accent);}
+:root[data-layout="unified"] .unified-compose-menu:has(.research-btn.on)>.unified-toggle {color:var(--accent);}
 :root[data-layout="unified"] #unifiedHomeActions {display:none;}
 :root[data-layout="unified"] .main:has(#messages > .welcome):not(:has(.setup-card)) #unifiedHomeActions {display:block;}
 :root[data-layout="unified"] .unified-home-actions {display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:16px auto 0;max-width:780px;}
