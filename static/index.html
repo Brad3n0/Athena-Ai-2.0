@@ -278,6 +278,14 @@
         <label>Your birthday <span class="muted small">(Athena will celebrate with you)</span> <input type="date" id="setBirthday" /></label>
         <h3>Personality</h3>
         <label>Who she is <select id="setPersona"></select></label>
+        <label>Companion conversation style
+          <select data-setting="custom_v2_companion_tone">
+            <option value="candid" selected>Candid — frank, expressive and direct</option>
+            <option value="playful">Playful — extra banter and sarcasm</option>
+            <option value="relaxed">Relaxed — casual and easygoing</option>
+          </select>
+          <span class="muted small">Only affects Companion chat and voice. PC permissions and model limits are unchanged.</span>
+        </label>
         <label>Voice for this personality <select id="setPersonaVoice"><option value="">Same as usual (Settings → Voice)</option></select></label>
         <details class="persona-editor" id="personaEditor">
           <summary>Create your own personality</summary>

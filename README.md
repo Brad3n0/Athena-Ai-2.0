@@ -178,3 +178,6 @@ Run `start.bat` once after installing Python 3.10+ (3.12 recommended). It instal
 
 ### Assistant chat polish
 Assistant mode uses a dedicated direct, context-aware response policy and readable Markdown, source cards from real tool results, contextual follow-up suggestions and batched streaming. Companion retains its personality. No extra inference for formatting and suggestions.
+
+### Companion personality
+Choose Candid, Playful or Relaxed in Settings → Personality. Companion supports frank discussion, natural humor and user-directed banter. Assistant remains separate, and PC action approvals remain unchanged.

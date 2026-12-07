@@ -49,3 +49,6 @@ Echo & Studio now uses a stable, independently scrolling tabbed workbench (GameG
 
 ## Assistant chat quality
 The built-in Assistant persona gets a dedicated response-quality policy in Assistant chat mode, without changing Companion's persona prompt. New replies retain their presentation flag. Readable Markdown, visible action buttons, contextual follow-up chips and actual web tool sources are rendered locally; search results are distinguished from fetched pages. Streaming coalesces to at most 20 Hz (10 Hz while protected), and protected automatic title/learning calls are skipped. No extra inference for the new formatting, sources or suggestions. Quality depends on the local model. Windows UI and model evaluation remain pending.
+
+## Companion personality
+Companion has a candid conversational default with configurable playful and relaxed tones, natural humor, mature-topic discussion and user-led banter. Tone affects Companion chat and voice only; Assistant quality policy and existing tool authorization are unchanged. This is a personality prompt, not a guarantee that any model will obey every request. No extra model calls are required. Model behavior and Windows settings still need live testing.
