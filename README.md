@@ -187,3 +187,6 @@ Assistant mode can optionally use lightweight cards, bar comparisons, tables, ch
 
 ### Visual effects
 Choose Minimal, Subtle (default) or Immersive in Settings → Appearance. Subtle uses static CSS stars and restrained accents; Immersive retains the original animated sky and seasonal effects. Themes, accent colors and other appearance preferences are preserved. GameGuard reduces effects and the animated sky stops while unfocused or protected.
+
+### Athena Unified
+The default layout groups document and project actions in Workspace, opens Echo directly, keeps Athena's Brain and Settings nearby, and puts advanced chat controls in a single Tools menu. The home composer is centered; ongoing chats retain their scrollable conversation. Settings → Appearance → Layout switches back to Classic. All menu entries reuse existing handlers and permissions; no additional model inference or new automatic task execution is introduced.

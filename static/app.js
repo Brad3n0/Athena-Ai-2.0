@@ -163,6 +163,8 @@ function applyTheme() {
   document.documentElement.dataset.motion = motionOff() ? 'reduce' : 'full';
   const effects=state.settings.custom_v2_visual_effects;
   document.documentElement.dataset.effects=['minimal','subtle','immersive'].includes(effects)?effects:'subtle';
+  document.documentElement.dataset.layout=state.settings.custom_v2_layout==='classic'?'classic':'unified';
+  closeUnifiedMenus();
   document.documentElement.dataset.richUi=state.settings.custom_v2_rich_ui===false?'off':'on';
 }
 /** "Reduce animations" in Settings, or the same choice in Windows. */
@@ -429,7 +431,8 @@ document.addEventListener('click', (e) => { if (!e.target.closest('.model-picker
 // -------------------------------------------------------------- mode
 function setMode(mode, { keepModel = false } = {}) {
   state.mode = mode;
-  $$('#modeSwitch button').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+  $('#unifiedModeLabel').textContent=({assistant:'Assistant',code:'Code',study:'Study'})[mode]||'Assistant';
+  $('#modeSwitch button').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
   if (state.chat) {
     state.chat.mode = mode;
     if (!keepModel) state.chat.model = pickDefaultModel(mode);
@@ -440,7 +443,7 @@ function setMode(mode, { keepModel = false } = {}) {
 }
 $('#modeSwitch').onclick = (e) => {
   const b = e.target.closest('[data-mode]');
-  if (b) switchMode(b.dataset.mode).then(() => { $('#input').focus(); preloadCurrentModel(); });
+  if (b) { closeUnifiedMenus(); switchMode(b.dataset.mode).then(() => { $('#input').focus(); preloadCurrentModel(); }); }
 };
 
 // Each mode keeps its own chat: switching to Study shows your study chat (or a fresh one),
@@ -671,6 +674,45 @@ function newChat() {
 }
 $('#newChat').onclick = newChat;
 $('#newChatTop').onclick = newChat;
+// Unified navigation delegates to the original working handlers; no new AI calls.
+function closeUnifiedMenus(except=null){
+  document.querySelectorAll('.unified-menu-wrap[data-open="true"]').forEach(w=>{
+    if(w===except)return;
+    w.dataset.open='false';
+    w.querySelector('.unified-toggle')?.setAttribute('aria-expanded','false');
+  });
+}
+document.addEventListener('click',e=>{
+  const toggle=e.target.closest('.unified-toggle');
+  if(toggle){
+    const w=toggle.closest('.unified-menu-wrap'),open=w.dataset.open!=='true';
+    closeUnifiedMenus(w);w.dataset.open=String(open);toggle.setAttribute('aria-expanded',String(open));return;
+  }
+  const b=e.target.closest('[data-unified-target],[data-unified-v2],[data-unified-settings],[data-unified-prompt],[data-unified-mode]');
+  if(b){
+    closeUnifiedMenus();
+    if(b.closest('.sidebar')&&isNarrow())toggleSidebar(false);
+    if(b.dataset.unifiedTarget){document.getElementById(b.dataset.unifiedTarget)?.click();return;}
+    if(b.dataset.unifiedV2){
+      $('#openV2').click();
+      document.getElementById(b.dataset.unifiedV2)?.click();
+      if(b.dataset.unifiedKind){const k=$('#v2Kind');k.value=b.dataset.unifiedKind;k.dispatchEvent(new Event('change',{bubbles:true}));}
+      return;
+    }
+    if(b.dataset.unifiedSettings){openSettings(b.dataset.unifiedSettings);return;}
+    if(b.dataset.unifiedMode){switchMode(b.dataset.unifiedMode).then(()=>$('#input').focus());return;}
+    const input=$('#input');
+    if(input.value.trim()){input.value += '\n'+b.dataset.unifiedPrompt;}else input.value=b.dataset.unifiedPrompt;
+    input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();return;
+  }
+  if(!e.target.closest('.unified-menu-wrap'))closeUnifiedMenus();
+  else if(e.target.closest('#folderBtn,#shotBtn,#researchBtn'))closeUnifiedMenus();
+});
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape')return;
+  const w=document.querySelector('.unified-menu-wrap[data-open="true"]');
+  if(w){e.preventDefault();closeUnifiedMenus();w.querySelector('.unified-toggle')?.focus();}
+});
 $('#canvasBtn').onclick = () => (canvasOpen() ? closeCanvas() : openCanvas());
 $('#pdfBtn').onclick = () => togglePdfView();
 
@@ -752,7 +794,9 @@ function renderWelcome() {
   }
   const proj = state.projects?.find((p) => p.id === state.chat?.project_id);
   const projTag = proj ? `<div class="proj-tag">${escapeHtml(proj.icon || '📁')} ${escapeHtml(proj.name)}</div>` : '';
+  const shortcuts = !body && state.mode==='assistant' ? '<div class="unified-only unified-home-actions"><button type="button" data-unified-target="canvasBtn">Write</button><button type="button" data-unified-v2="v2TabStudio" data-unified-kind="studio">Create a document</button><button type="button" data-unified-target="researchBtn">Research</button><button type="button" data-unified-mode="code">Code</button></div>' : '';
   messagesEl.innerHTML = `<div class="welcome">${logoSvg()}<h1>${heading}</h1>${projTag}${sub}${line}${body}</div>`;
+  const homeActions=$('#unifiedHomeActions');if(homeActions)homeActions.innerHTML=shortcuts;
   if (bday) celebrateOnce();
   $('#goModels')?.addEventListener('click', () => openSettings('models'));
 }
@@ -1104,6 +1148,7 @@ async function copyText(text) {
 function renderMessages() {
   requestAnimationFrame(() => updateJumpBtn?.());
   if (!state.chat.messages.length) { renderWelcome(); return; }
+  const homeActions=$('#unifiedHomeActions');if(homeActions)homeActions.replaceChildren();
   const thread = document.createElement('div');
   thread.className = 'thread';
   state.chat.messages.forEach((m, i) => {

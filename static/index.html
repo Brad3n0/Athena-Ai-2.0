@@ -38,6 +38,11 @@
       <input id="searchChats" placeholder="Search chats &amp; messages" />
     </div>
 
+    <nav class="unified-only unified-navigation" aria-label="Athena features">
+      <div class="unified-menu-wrap unified-side-menu"><button type="button" class="unified-toggle" id="unifiedWorkspaceToggle" aria-expanded="false" aria-controls="unifiedWorkspace"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10H3z"/></svg><span>Workspace</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button><div class="unified-menu" id="unifiedWorkspace"><button type="button" class="unified-option" data-unified-v2="v2TabStudio" data-unified-kind="studio">Studio · Word, PowerPoint, Excel, PDF</button><button type="button" class="unified-option" data-unified-target="canvasBtn">Writing canvas · Mortalize &amp; Oracle</button><button type="button" class="unified-option" data-unified-target="pdfBtn">PDF viewer</button><button type="button" class="unified-option" data-unified-target="folderBtn">Open code project folder</button><button type="button" class="unified-option" data-unified-target="openSaved">Saved replies</button><button type="button" class="unified-option" data-unified-target="openDecks">Flashcard decks</button><button type="button" class="unified-option" data-unified-target="openGuide">Athena guide</button></div></div>
+      <button type="button" class="side-link" data-unified-v2="v2TabEcho"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="6" transform="rotate(-30 12 12)"/></svg><span>Echo</span></button>
+      <button type="button" class="side-link" data-unified-target="openBrain"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/><path d="M12 4v5.5M12 14.5V20M4 12h5.5M14.5 12H20"/></svg><span>Athena's Brain</span></button>
+    </nav>
     <div class="projects" id="projectList"></div>
     <nav class="chat-list" id="chatList"></nav>
 
@@ -88,7 +93,9 @@
         </button>
         <div class="model-menu" id="modelMenu" hidden></div>
       </div>
-      <div class="mode-switch" id="modeSwitch" role="tablist">
+      <div class="unified-menu-wrap unified-mode-wrap">
+        <button type="button" id="unifiedModeToggle" class="unified-toggle unified-only" aria-expanded="false" aria-controls="modeSwitch"><span id="unifiedModeLabel">Assistant</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+        <div class="mode-switch" id="modeSwitch" role="tablist" aria-label="Chat mode">
         <button data-mode="assistant" class="active" role="tab">
           <svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Assistant
         </button>
@@ -99,7 +106,9 @@
           <svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5M8 7h8M8 11h6"/></svg>Study
         </button>
       </div>
+      </div>
       <div class="spacer"></div>
+      <button class="unified-only top-pill" type="button" data-unified-v2="v2TabPerformance" title="GameGuard and performance"><svg viewBox="0 0 24 24"><path d="m12 3 8 3v7c0 4-4 7-8 9-4-2-8-5-8-9V6zM8 12l3 3 5-6"/></svg><span>Performance</span></button>
       <button class="top-pill" id="canvasBtn" title="Writing canvas: write and edit documents with Athena">
         <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><span>Write</span>
       </button>
@@ -141,6 +150,10 @@
             <input type="file" id="fileInput" multiple hidden />
             <svg viewBox="0 0 24 24"><path d="m21 12-8.5 8.5a5 5 0 0 1-7-7L14 5a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 8"/></svg>
           </label>
+          <div class="unified-menu-wrap unified-compose-menu">
+            <button class="unified-only unified-toggle" type="button" id="unifiedToolsToggle" aria-expanded="false" aria-controls="unifiedTools"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="var(--bg-elev)"/><circle cx="15" cy="17" r="2" fill="var(--bg-elev)"/></svg><span>Tools</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+            <div class="unified-menu composer-tools-menu" id="unifiedTools">
+              <div class="unified-only unified-tool-heading">Chat tools</div>
           <button type="button" class="icon-btn" id="folderBtn" title="Open a code project folder">
             <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="m10 11-2 2 2 2M14 11l2 2-2 2"/></svg>
           </button>
@@ -149,6 +162,17 @@
           </button>
           <button type="button" class="think-btn research-btn" id="researchBtn" title="Deep research: she searches the web, reads many sources while you watch, and writes a cited report">🔭<span class="lbl"> Research</span></button>
           <button type="button" class="think-btn" id="thinkBtn" title="How hard Athena thinks (click to change)"></button>
+
+              <div class="unified-only unified-tool-extras">
+                <button type="button" class="unified-option" data-unified-v2="v2TabStudio" data-unified-kind="studio">Create a document</button>
+                <button type="button" class="unified-option" data-unified-target="canvasBtn">Writing canvas · Mortalize &amp; Oracle</button>
+                <button type="button" class="unified-option" data-unified-v2="v2TabStudio" data-unified-kind="reminder">Set a reminder</button>
+                <button type="button" class="unified-option" data-unified-prompt="Search the web for: ">Search the web</button>
+                <button type="button" class="unified-option" data-unified-prompt="Remember this: ">Remember something</button>
+                <button type="button" class="unified-option" data-unified-v2="v2TabPerformance">PC performance</button>
+              </div>
+            </div>
+          </div>
           <div class="spacer"></div>
           <button type="button" class="icon-btn" id="micBtn" title="Dictate">
             <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
@@ -164,6 +188,7 @@
           </button>
         </div>
       </form>
+      <div id="unifiedHomeActions" class="unified-only"></div>
     </div>
   </main>
 
@@ -313,6 +338,9 @@
       </section>
 
       <section data-panel="appearance" hidden>
+        <label>Layout
+          <select id="setUnifiedLayout" data-setting="custom_v2_layout"><option value="unified" selected>Unified — simplified chat</option><option value="classic">Classic — original controls</option></select>
+        </label>
         <label>Visual effects
           <select data-setting="custom_v2_visual_effects" id="setVisualEffects"><option value="minimal">Minimal — flat colors, no decorative motion</option><option value="subtle" selected>Subtle — soft accents and static stars</option><option value="immersive">Immersive — original animated backgrounds</option></select>
           <span class="muted small">GameGuard automatically reduces decorative effects. Animated stars and seasonal effects use Immersive mode.</span>
