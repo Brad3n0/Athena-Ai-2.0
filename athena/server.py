@@ -26,6 +26,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import decks, events, files, humanize, knowledge, learning, library, research, scheduler, security, speech, store, tts, workspace
 from .tools import BY_NAME, approval_summary, arun_tool, enabled_tools, parse_args, run_tool
+from .v2_context import is_greeting, is_context_error, can_retry_context
 
 STATIC_DIR = store.ROOT / "static"
 
@@ -727,6 +728,13 @@ async def chat(request: Request):
                          "blocks preview live). For a real multi-file project, or when the user wants files, screenshots or GitHub, "
                          "call new_project first: it creates a folder and gives you tools to write files, run them, screenshot "
                          "the result, fix it, and upload it.")
+    # A greeting does not need dozens of tool schemas, retrieved documents or formatting examples.
+    greeting = (mode in ("assistant", "voice") and not project and not code_root
+                and not body.get("canvas") and not body.get("research") and len(history) == 1
+                and history[-1]["role"] == "user" and not history[-1].get("images")
+                and is_greeting(history[-1]["content"]))
+    if greeting:
+        use_tools = False
     shown: set[str] = set()
 
     # Saying a routine's phrase ("goodnight", "game time") runs it straight away, no model needed.
@@ -772,9 +780,16 @@ async def chat(request: Request):
 
         self_open = selfedit.is_self(code_root)  # her own code is already open in this chat
         system = {"role": "system", "content": build_system_prompt(mode, settings, use_tools, self_open, str(history[-1].get("content","")) if history else "") + extra_prompt}
+        if greeting:
+            # Keep identity/personality but avoid the full tool and rich-display prompt on a simple hello.
+            system = {"role": "system", "content": persona_intro(settings)[:3000]
+                      + "\nRespond naturally and briefly. You are Athena. Do not claim to have performed actions."
+                      + ("\nThe user's name is " + str(settings.get("user_name"))[:100] if settings.get("user_name") else "")
+                      + "\n" + language_line(settings, body.get("spoken_language"))
+                      + "\n" + str(settings.get("custom_instructions") or "")[:1000]}
         messages: list[dict[str, Any]] = [system, *history]
         note = time_note()
-        if mode != "code" and not self_open and history and history[-1]["role"] == "user":
+        if not greeting and mode != "code" and not self_open and history and history[-1]["role"] == "user":
             if known := library.prompt_note(history[-1]["content"]):  # what she found out before about this
                 note = {**note, "content": note["content"] + "\n\n" + known}
                 yield _event("recall", count=known.count("\n- "))  # the Brain view lights up her library
@@ -796,7 +811,18 @@ async def chat(request: Request):
         oom_left = True  # still something to try after running out of graphics memory
         oom_restarted = False
         tried_models = {model}
-        payload_extra: dict[str, Any] = {}  # extra model options after running out of graphics memory
+        payload_extra: dict[str, Any] = {"num_predict": 128} if greeting else {}  # bound trivial replies
+        context_retried = False
+
+        def reduce_context():
+            nonlocal use_tools, context_retried
+            context_retried = True
+            had_tools = use_tools
+            use_tools = False
+            if not greeting:
+                messages[0] = {"role": "system", "content": build_system_prompt(mode, settings, False, self_open, str(history[-1].get("content", "")) if history else "") + extra_prompt + "\n\nTools are unavailable for this retry. Do not claim to have taken any action; tell the user if a task requires a tool."}
+            payload_extra["num_predict"] = 128 if greeting else 768
+            return had_tools
         await make_room(model)  # switching models: unload the other big one first so both don't try to fit
         for _round in range(MAX_TOOL_ROUNDS):
             payload: dict[str, Any] = {"model": model, "messages": messages, "stream": True, "keep_alive": keep_alive(settings)}
@@ -816,6 +842,7 @@ async def chat(request: Request):
                 payload["think"] = think  # Quick / Deep ("Think harder")
             content, calls, stats = "", [], {}
             looped = False
+            retry_context = False
             try:
                 async with client.stream("POST", f"{OLLAMA}/api/chat", json=payload) as resp:
                     if resp.status_code != 200:
@@ -839,6 +866,11 @@ async def chat(request: Request):
                             use_tools = False
                             messages[0] = {"role": "system", "content": build_system_prompt(mode, settings, False) + extra_prompt}
                             continue
+                        if can_retry_context(text, _round, context_retried, content, calls) and not self_open and not code_root:
+                            had_tools = reduce_context()
+                            yield _event("notice", message="Retrying with fewer background instructions." + (" Tools are unavailable for this retry." if had_tools else ""))
+                            yield _event("retry")
+                            continue
                         yield _event("error", message=_ollama_error(text, resp.status_code))
                         return
                     lines = resp.aiter_lines()
@@ -859,6 +891,12 @@ async def chat(request: Request):
                         if chunk.get("error"):
                             if (_ollama_crashed(str(chunk["error"])) and not recovered) or (_out_of_memory(str(chunk["error"])) and oom_left):
                                 raise OllamaStalled(str(chunk["error"]))
+                            if can_retry_context(chunk["error"], _round, context_retried, content, calls) and not self_open and not code_root:
+                                had_tools = reduce_context()
+                                yield _event("notice", message="Retrying with fewer background instructions." + (" Tools are unavailable for this retry." if had_tools else ""))
+                                yield _event("retry")
+                                retry_context = True
+                                break
                             yield _event("error", message=_ollama_error(json.dumps(chunk), 200))
                             return
                         msg = chunk.get("message") or {}
@@ -932,6 +970,8 @@ async def chat(request: Request):
                     return
                 continue
 
+            if retry_context:
+                continue
             if not calls and not content.strip() and empty_retries < 3:
                 # The model stopped without answering (it happens now and then, mostly with lots of tools loaded).
                 # Try again with its tools; the last try is without them, so there's always a real reply.
@@ -1536,9 +1576,9 @@ def _ollama_error(text: str, status: int) -> str:
     if _out_of_memory(msg):
         return ("My graphics card ran out of memory loading the model. Close games or other heavy apps and try again, or "
                 "lower Settings → Brain & models → Chat memory to Normal (8K).")
-    if "context size" in msg.lower() or "context length" in msg.lower():
-        return ("This chat is longer than the model can read at once. Start a new chat, or raise "
-                "Settings → Brain & models → Chat memory, then try again.")
+    if is_context_error(msg):
+        return ("The engine rejected the request because of its context limit (including Athena’s background instructions). "
+                "This can happen even in a new chat. Engine detail: " + msg[:300] + " — If it persists, share data/engine.log.")
     if status == 404 and "not found" in msg.lower():
         msg += " — download it in Settings → Brain & models."
     return msg or f"Ollama returned HTTP {status}"
