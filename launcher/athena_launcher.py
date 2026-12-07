@@ -20,9 +20,25 @@ def main() -> None:
         # First time: the normal setup (shows its progress), which then opens Athena
         subprocess.Popen(["cmd", "/c", "start", "Athena AI setup", "cmd", "/c", str(HERE / "start.bat")], cwd=HERE)
         return
-    # Pick up new requirements after an update (instant when nothing changed), then open the desktop app
-    subprocess.run([str(venv / "python.exe"), "-m", "pip", "install", "-q", "-r", str(HERE / "requirements.txt")],
-                   cwd=HERE, creationflags=NO_WINDOW, capture_output=True)
+    # Reuse the same setup; show progress if core/voice requirements changed or setup failed.
+    try:
+        import hashlib
+        version = subprocess.check_output([str(venv / "python.exe"), "-c",
+            "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"],
+            cwd=HERE, creationflags=NO_WINDOW, text=True).strip()
+        def current(stamp, names):
+            digest = hashlib.sha256(version.encode())
+            for name in names:
+                digest.update((HERE / name).read_bytes())
+            return (HERE / ".venv" / stamp).read_text(encoding="utf-8").strip() == digest.hexdigest()
+        ready = current("athena-core-v2", ["requirements.txt"]) and current(
+            "athena-voice-v2", ["requirements.txt", "requirements-voice.txt"])
+    except (OSError, subprocess.SubprocessError):
+        ready = False
+    if not ready:
+        subprocess.Popen(["cmd", "/c", "start", "Athena AI setup", "cmd", "/c",
+                          str(HERE / "start.bat"), "--desktop"], cwd=HERE)
+        return
     subprocess.Popen([str(venv / "pythonw.exe"), "-m", "athena", "--desktop"], cwd=HERE,
                      creationflags=NO_WINDOW | DETACHED)
 

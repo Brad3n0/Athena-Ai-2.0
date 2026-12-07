@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title Athena AI
+title Athena AI 2.0
 
 rem Find a real Python 3.10+. Prefer the "py" launcher that python.org installs, since it works even
 rem when Python isn't on PATH, and skip the Microsoft Store placeholder that only opens the Store.
@@ -15,26 +15,20 @@ if not defined PY (
   python -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>nul && set "PY=python"
 )
 
-if not exist ".venv\athena-ready" (
+if not exist ".venv\Scripts\python.exe" (
   if not defined PY (
     echo Python 3.10 or newer was not found.
-    echo Install Python 3.12 from https://www.python.org/downloads/release/python-31210/
-    echo using "Windows installer 64-bit", then run start.bat again.
+    echo Install Python 3.12 from https://www.python.org/downloads/ and run start.bat again.
     pause
     exit /b 1
   )
-  echo First run: setting up Athena AI ^(needs internet once, takes a few minutes^)...
-  if exist ".venv" rmdir /s /q ".venv"
+  echo Creating Athena's private Python environment...
   %PY% -m venv .venv || goto :venvfail
-  ".venv\Scripts\python.exe" -m pip install --upgrade pip >nul
-  ".venv\Scripts\python.exe" -m pip install -r requirements.txt || goto :fail
-  echo ok> ".venv\athena-ready"
-) else (
-  rem Pick up any new requirements after an update, instant when nothing changed
-  ".venv\Scripts\python.exe" -m pip install -q -r requirements.txt >nul 2>nul
 )
 
-rem Athena runs her own engine and downloads her brain by herself the first time (no Ollama needed).
+rem One setup includes Studio, offline voice and wake word. No pip/network on unchanged setup.
+".venv\Scripts\python.exe" setup_windows.py || goto :fail
+rem The built-in AI engine downloads its brain from within the app on first use/setup.
 
 :run
 ".venv\Scripts\python.exe" -m athena %*

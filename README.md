@@ -23,7 +23,7 @@ Athena is an evolving personal AI assistant that lives on your computer, not in 
 1. **Install Python 3.10+** from [python.org](https://www.python.org/downloads/). On Windows, tick **"Add python.exe to PATH"**.
 2. **Get Athena:** Code → Download ZIP and unzip it, or `git clone` it.
 3. **Double-click `start.bat`.** A short setup checks your graphics card and suggests settings. The first time, she downloads her engine and her brain (about 6 GB). Progress shows at the top of your screen.
-4. **Voice (recommended):** double-click **`install-voice.bat`** (about 500 MB) so she can hear you and talk in a natural voice.
+4. **Voice is included automatically in Windows setup.** No separate voice installation is needed. Click the voice button or enable “Hey Athena” in Settings → Voice. `install-voice.bat` is retained only as a repair option.
 
 After the first run there's an **Athena.exe** in her folder and on your Desktop. Double-click it to open her with no command windows.
 
@@ -172,3 +172,6 @@ Auto mode uses lazy model loading, a smaller default context, compact model pref
 
 ### Adaptive and StorageGuard
 Automatic foreground app profiles distinguish gaming, Discord quiet mode, Office productivity, developer work, ordinary assistant use and idle autonomous use. Known and custom game processes trigger immediate protection; release waits for a stable observation. Profile-aware routing prefers smaller installed models during protected general/voice chats when available; explicit specialist requests can still consume GPU resources. StorageGuard shows local drive capacity and on-demand folder sizes, defaults to a 20 GiB free-space reserve and 35 GiB built-in brain budget, checks built-in downloads/extraction and backups, and protects Studio from critically low free space. It does not automatically delete or move files, control external Ollama storage, or cap all optional add-ons. Windows runtime and gaming measurements are still required.
+
+### One-install Windows setup
+Run `start.bat` once after installing Python 3.10+ (3.12 recommended). It installs core/Studio dependencies, Whisper English and wake-word models, and Kokoro natural voices in the same setup. The built-in chat brain downloads through Athena's normal engine setup. Successful stages are fingerprinted so unchanged requirements do not trigger pip on every launch. Failed setup can be retried using the same entry point. Continuous microphone listening is opt-in; optional custom voice cloning, other languages, and external image-generation services are not installed automatically. The launcher source uses the same setup stamps; an already-built older Athena.exe may need rebuilding. Windows end-to-end installation is not yet tested.
