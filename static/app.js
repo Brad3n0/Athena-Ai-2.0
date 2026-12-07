@@ -2,6 +2,7 @@
 import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools, suggestions } from './v2_chat.js';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
+import { nextReveal } from './v2_motion.js';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js';
 import { VoiceOrb } from './orb.js';
 import { startStars } from './stars.js';
@@ -1145,7 +1146,7 @@ async function copyText(text) {
   }
 }
 
-function renderMessages() {
+function renderMessages(freshIndex = -1) {
   requestAnimationFrame(() => updateJumpBtn?.());
   if (!state.chat.messages.length) { renderWelcome(); return; }
   const homeActions=$('#unifiedHomeActions');if(homeActions)homeActions.replaceChildren();
@@ -1154,7 +1155,7 @@ function renderMessages() {
   state.chat.messages.forEach((m, i) => {
     const el=messageEl(m,i);
     // Rebuilding a thread must not reanimate every historical message.
-    if(i<state.chat.messages.length-1)el.classList.add('history-msg');
+    el.classList.add(i===freshIndex?'message-arrive':'history-msg');
     thread.append(el);
   });
   messagesEl.innerHTML = '';
@@ -1324,7 +1325,9 @@ function updateAssistantEl(el, m) {
   } else if (m.streaming && !content && !m.error && !stillThinking) html += typingHtml(m);
   if (m.streaming && stillThinking && !thinking.trim()) html += typingHtml(m);
   const contentEl=el.querySelector('.content');
-  if(!polished||contentEl._athenaHtml!==html||contentEl._athenaStreaming!==!!m.streaming){
+  const firstAnswer=!!content&&!contentEl._athenaHadAnswer&&!!m.streaming;
+  contentEl._athenaHadAnswer=!!content;
+  if(contentEl._athenaHtml!==html||contentEl._athenaStreaming!==!!m.streaming){
     const sourcesOpen=contentEl.querySelector('.answer-sources')?.open;
     contentEl.innerHTML=html;
     contentEl._athenaHtml=html;
@@ -1334,8 +1337,12 @@ function updateAssistantEl(el, m) {
     if (html.includes('graph-widget')) hydrateGraphs(el, !!m.streaming);
   }
 
+  if(firstAnswer)contentEl.classList.add('answer-reveal');
+  if(!content)contentEl.classList.remove('answer-reveal');
+  const finished=el.classList.contains('streaming')&&!m.streaming;
   el.classList.toggle('streaming', !!m.streaming);
   const actions = el.querySelector('.msg-actions');
+  if(finished)actions.classList.add('actions-arrive');
   el.querySelector('.followups')?.remove();
   if (m.streaming) { actions.innerHTML = ''; return; }
   const tps = m.stats?.eval_count && m.stats?.eval_duration ? `${(m.stats.eval_count / (m.stats.eval_duration / 1e9)).toFixed(1)} tok/s` : '';
@@ -1715,7 +1722,13 @@ async function sendMessage(text, { voice = false, display = null, research = fal
     renderAttachments();
   }
   state.chat.messages.push(msg);
-  renderMessages();
+  // Preserve existing DOM (including expanded tool results) rather than rebuilding the whole conversation.
+  const thread=$('.thread',messagesEl);
+  if(thread && thread.querySelectorAll(':scope > .msg').length===state.chat.messages.length-1){
+    $('.followups',thread).forEach(n=>n.remove());
+    const item=messageEl(msg,state.chat.messages.length-1);
+    item.classList.add('message-arrive');thread.append(item);markLast();scrollBottom(true);
+  }else renderMessages(state.chat.messages.length-1);
   if (state.compare && !voice) await compareReplies(state.compare);
   else await generateReply({ voice, model, route, research });
 }
@@ -1825,6 +1838,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
 
   const thread = $('.thread', messagesEl);
   const el = messageEl(reply, chat.messages.length - 1);
+  el.classList.add('message-arrive');
   thread.append(el);
   markLast();
   scrollBottom(true);
@@ -1835,22 +1849,23 @@ async function generateReply({ voice = false, model = null, route = null, think 
   const speakThis = voice || state.settings.auto_speak;
   if (speakThis) speaker.reset();
 
-  // Smooth writing: the model sends words in uneven bursts; show them at a steady pace that keeps up with it.
+  // Reveal the received text in small batches, including the polished Assistant mode.
+  // Render at most 20 times/s (10 when protected); never slow the network/model or alter the saved reply.
   let raf = 0, paintTimer=0, lastPaint=0;
   let shown = 0;
+  const noReveal=()=>voice||motionOff()||document.hidden||state.status.gameguard?.protected||state.settings.custom_v2_visual_effects==='minimal';
   const frame = () => {
     raf = 0;
     lastPaint=performance.now();
-    const target = reply.content.length;
-    if (polished || shown > target || motionOff() || state.status.gameguard?.protected) shown = target;
-    else if (shown < target) shown = Math.min(target, shown + Math.max(2, Math.ceil((target - shown) / 7)));
-    updateAssistantEl(el, shown < target ? { ...reply, content: reply.content.slice(0, shown) } : reply);
+    if(!el.isConnected||chat!==state.chat)return;
+    shown=nextReveal(reply.content,shown,noReveal());
+    updateAssistantEl(el, shown < reply.content.length ? { ...reply, content: reply.content.slice(0, shown) } : reply);
     scrollBottom();
-    if (shown < target) raf = requestAnimationFrame(frame);
+    if(shown<reply.content.length)paint();
   };
   const paint = () => {
     if(raf||paintTimer)return;
-    const interval=polished?(state.status.gameguard?.protected?100:50):0;
+    const interval=state.status.gameguard?.protected?100:50;
     const wait=Math.max(0,interval-(performance.now()-lastPaint));
     if(wait>0)paintTimer=setTimeout(()=>{paintTimer=0;raf=requestAnimationFrame(frame);},wait);
     else raf=requestAnimationFrame(frame);
@@ -1906,6 +1921,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
           // The model stopped without answering; the server is asking again. Clear the half-finished attempt.
           if (speakThis) speaker.reset(); // and don't read it aloud
           reply.content = '';
+          shown = 0;
           reply.thinking = '';
           delete reply.thinkSecs;
           thinkStart = 0;
@@ -1951,6 +1967,17 @@ async function generateReply({ voice = false, model = null, route = null, think 
   } catch (err) {
     if (err.name !== 'AbortError') reply.error = err.message;
   } finally {
+    // A fast response may arrive all at once. Give its final display a brief, bounded catch-up.
+    // Keep Stop available and skip the effect when hidden, protected or reduced-motion is enabled.
+    if(!abort.signal.aborted&&!reply.error&&!noReveal()&&shown<reply.content.length&&el.isConnected&&chat===state.chat){
+      cancelAnimationFrame(raf);clearTimeout(paintTimer);raf=paintTimer=0;
+      for(let i=0;i<3&&shown<reply.content.length&&!abort.signal.aborted&&!noReveal()&&el.isConnected&&chat===state.chat;i++){
+        shown=nextReveal(reply.content,shown);
+        updateAssistantEl(el,{...reply,content:reply.content.slice(0,shown)});
+        scrollBottom();
+        await new Promise(resolve=>setTimeout(resolve,45));
+      }
+    }
     if (state.abort === abort) state.abort = null;
     clearTimeout(warmTimer);
     delete reply.warming;

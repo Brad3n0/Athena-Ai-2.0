@@ -1591,3 +1591,17 @@ dialog::backdrop {transition:background-color 180ms ease,overlay 200ms allow-dis
 :root[data-layout="unified"] .unified-toggle:focus-visible,:root[data-layout="unified"] .unified-option:focus-visible {outline:2px solid var(--accent);outline-offset:-2px;}
 :root[data-layout="unified"] .topbar>.unified-only.top-pill {display:flex;}
 @media(max-width:520px){:root[data-layout="unified"] .topbar>.unified-only.top-pill span{display:none;} :root[data-layout="unified"] .welcome h1 {font-size:24px;} :root[data-layout="unified"] .unified-compose-menu[data-open="true"]>.unified-menu {max-width:calc(100vw - 85px);}}
+
+/* Chat motion: animate only new messages, not the whole history or every streamed token. */
+@keyframes athena-message-arrive {from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+@keyframes athena-answer-reveal {from{opacity:.45;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+@keyframes athena-actions-arrive {from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+#messages .msg.message-arrive {animation:athena-message-arrive 210ms cubic-bezier(.2,.75,.25,1) both;}
+#messages .msg.message-arrive.assistant {animation-duration:240ms;}
+#messages .content.answer-reveal {animation:athena-answer-reveal 170ms ease-out both;}
+#messages .msg.last .actions-arrive {animation:athena-actions-arrive 170ms ease-out both;}
+#messages .msg.streaming .content {min-height:25px;}
+:root:is([data-gameguard="on"],[data-motion="reduce"],[data-effects="minimal"]) #messages :is(.message-arrive,.answer-reveal,.actions-arrive) {animation:none!important;}
+:root:is([data-gameguard="on"],[data-motion="reduce"],[data-effects="minimal"]) .msg.streaming .md > :is(p,h1,h2,h3,h4):last-child::after,
+:root:is([data-gameguard="on"],[data-motion="reduce"],[data-effects="minimal"]) .msg.streaming .md > :is(ul,ol):last-child > li:last-child::after {animation:none!important;box-shadow:none!important;}
+@media(prefers-reduced-motion:reduce){#messages :is(.message-arrive,.answer-reveal,.actions-arrive){animation:none!important;}}
