@@ -46,6 +46,7 @@
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/><path d="M12 4v5.5M12 14.5V20M4 12h5.5M14.5 12H20"/></svg>
         Athena's Brain
       </button>
+      <button class="side-link" id="openV2"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="6" transform="rotate(-30 12 12)"/></svg> Echo &amp; Studio</button>
       <button class="side-link" id="openSaved">
         <svg viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>
         Saved
@@ -803,6 +804,36 @@
 <div class="toasts" id="toasts"></div>
 
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js" } }</script>
+<dialog class="settings" id="v2Workspace">
+  <div class="settings-inner">
+    <header><h2>Athena Echo &amp; Studio</h2><button class="icon-btn" id="v2Close" aria-label="Close">✕</button></header>
+    <section class="v2-panel">
+      <h3>GameGuard</h3>
+      <p id="v2Status" role="status">Checking resources…</p>
+      <label class="check"><input type="checkbox" id="v2Protect"> Protect gaming or calls now</label>
+      <label class="check"><input type="checkbox" id="v2Discord" checked> Defer demanding jobs whenever Discord is open</label>
+      <p class="v2-note">Fullscreen detection and manual protection defer new demanding Echo jobs. Discord detection is conservative, not actual call detection. Reminders can still run. Existing foreground AI may use the GPU.</p>
+      <h3>New Echo task / Studio document</h3>
+      <form id="v2Form">
+        <label>Task type<select id="v2Kind"><option value="studio">Create document from my text</option><option value="draft">AI draft (local model)</option><option value="reminder">Reminder</option></select></label>
+        <label>Title<input id="v2Title" maxlength="120" required></label>
+        <label id="v2FormatLabel">Output<select id="v2Format"><option value="docx">Word (.docx)</option><option value="pptx">PowerPoint (.pptx)</option><option value="xlsx">Excel (.xlsx)</option><option value="pdf">PDF</option><option value="text">Plain text</option></select></label>
+        <label id="v2ModelLabel" hidden>Installed model<select id="v2Model"></select></label>
+        <label>Content or request<textarea id="v2Text" rows="7" maxlength="24000" required placeholder="Paste content, describe a draft, or enter a reminder."></textarea></label>
+        <p class="v2-note" id="v2Hint"></p>
+        <label>Delay in minutes<input id="v2Delay" type="number" min="0" max="525600" value="0" required></label>
+        <button class="primary" type="submit" id="v2Submit">Queue task</button>
+      </form>
+      <p id="v2Message" role="status"></p>
+      <h3>Echo history</h3>
+      <button class="side-link" id="v2Refresh">Refresh</button>
+      <div id="v2Jobs"></div>
+    </section>
+  </div>
+</dialog>
+
+<link rel="stylesheet" href="v2.css">
 <script type="module" src="app.js"></script>
+<script type="module" src="v2.js"></script>
 </body>
 </html>

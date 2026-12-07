@@ -243,12 +243,20 @@ async def lifespan(_app: FastAPI):
     reflect.start(lambda: OLLAMA)  # tonight's reflection on the day's chats, when the PC is idle
     for hook in startup_hooks:
         hook()
-    yield
-    engine.stop()
-    await client.aclose()
+    from . import v2_service
+    await v2_service.start(lambda: OLLAMA)
+    try:
+        yield
+    finally:
+        await v2_service.stop()
+        engine.stop()
+        await client.aclose()
 
 
-app = FastAPI(title="Athena AI", lifespan=lifespan)
+app = FastAPI(title="Athena AI 2.0", lifespan=lifespan)
+from . import v2_service
+app.add_middleware(v2_service.ForegroundActivity)
+app.include_router(v2_service.router)
 
 
 # ------------------------------------------------------------------ prompts

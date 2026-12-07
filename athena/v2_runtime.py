@@ -24,7 +24,7 @@ class Decision:
 class GameGuard:
     """Conservative admission control. Integrator supplies measured resource state."""
     def decide(self, task: str, state: Resources) -> Decision:
-        if task not in {'light', 'fast', 'normal', 'heavy'}:
+        if task not in {'light', 'render', 'fast', 'normal', 'heavy'}:
             raise ValueError('Unknown task tier')
         if task == 'light':
             return Decision(True, 'No model required')
@@ -32,6 +32,8 @@ class GameGuard:
             return Decision(False, 'Deferred to protect gaming or voice calls')
         if state.cpu_percent >= 75 or state.ram_percent >= 80:
             return Decision(False, 'System load is high')
+        if task == 'render':
+            return Decision(True, 'CPU-only document generation')
         need = {'fast': 6, 'normal': 10, 'heavy': 15}[task]
         if state.free_vram_gb is None or state.free_vram_gb < need:
             return Decision(False, 'Insufficient or unknown free VRAM')
@@ -57,7 +59,7 @@ class EchoQueue:
             c.close()
 
     def add(self, payload: dict, tier='normal', due=None):
-        if tier not in {'light','fast','normal','heavy'}: raise ValueError('Invalid tier')
+        if tier not in {'light','render','fast','normal','heavy'}: raise ValueError('Invalid tier')
         job = uuid.uuid4().hex
         with self.db() as c:
             c.execute('INSERT INTO jobs VALUES(?,?,?,?,?,?,?)', (job,json.dumps(payload),tier,'queued',time.time() if due is None else due,None,None))
@@ -81,6 +83,14 @@ class EchoQueue:
         with self.db() as c:
             changed=c.execute("UPDATE jobs SET status=?,result=?,lease=NULL WHERE id=? AND status='running' AND lease>?",('done' if success else 'review',json.dumps(result),job_id,time.time())).rowcount
             if changed!=1: raise ValueError('Job is not currently leased')
+
+    def defer(self, job_id, seconds=60):
+        with self.db() as c:
+            c.execute("UPDATE jobs SET status='queued',due=?,lease=NULL WHERE id=? AND status='running'", (time.time()+seconds,job_id))
+
+    def cancel(self, job_id):
+        with self.db() as c:
+            return c.execute("UPDATE jobs SET status='cancelled' WHERE id=? AND status='queued'", (job_id,)).rowcount == 1
 
     def list(self):
         with self.db() as c: return [dict(r) for r in c.execute('SELECT * FROM jobs ORDER BY due,id')]

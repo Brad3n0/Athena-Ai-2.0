@@ -24,3 +24,7 @@ Use a separate install directory and separate data. Do not run both versions on 
 
 ## Standalone module tests
 Install requirements-v2.txt, then run python -m unittest discover -s tests -v from the repository root. These tests do not validate live AI, Discord or game performance.
+
+## Integrated development preview
+
+Echo & Studio is now accessible from the original sidebar. Queue quiet reminders, generate basic Office/PDF files from supplied content, or schedule text drafts using an installed local chat model up to 8 GB. Jobs and outputs persist under data/. GameGuard defers new demanding Echo jobs for fullscreen apps, manual protection, a running Discord desktop app, high CPU/RAM, foreground POST requests, and insufficient/unknown GPU memory for AI drafts. Nightly reflection uses the same protection check. A running draft is cancelled on a best-effort basis and requeued when protection changes. This does not forcibly unload the original AI engine or guarantee zero gaming impact. Discord call-state, windowed-game detection, end-to-end tests, GPU release for the built-in engine, rich templates, tool-using autonomous agents and the other roadmap features remain future work. The PC and Athena service must remain running.

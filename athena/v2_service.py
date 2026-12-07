@@ -1,0 +1,373 @@
+"""Athena 2.0: scoped background jobs, resource protection and document downloads."""
+from __future__ import annotations
+
+import asyncio
+import csv
+import io
+import json
+import logging
+import re
+import sys
+import time
+from dataclasses import asdict
+from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
+
+import httpx
+import psutil
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from . import store, events, pcstatus
+from .v2_runtime import EchoQueue, GameGuard, Resources
+from .v2_studio import create_artifact
+
+log = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/v2")
+EXTENSIONS = {"docx", "pptx", "xlsx", "pdf"}
+_foreground = 0
+_service = None
+
+
+class ForegroundActivity:
+    """Count complete foreground API requests, including streamed replies."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        global _foreground
+        path = scope.get("path", "")
+        tracked = (scope["type"] == "http" and path.startswith("/api/")
+                   and not path.startswith("/api/v2/")
+                   and scope.get("method") in ("POST", "PUT", "PATCH", "DELETE"))
+        if tracked:
+            _foreground += 1
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            if tracked:
+                _foreground -= 1
+
+
+def protection():
+    """Conservative: a running Discord desktop process is not proof of a call."""
+    settings = store.get_settings()
+    manual = bool(settings.get("custom_v2_protect", False))
+    discord_guard = bool(settings.get("custom_v2_discord_guard", True))
+    fullscreen = False
+    discord = False
+    failed = False
+    if sys.platform.startswith("win"):
+        try:
+            from . import desktop
+            fullscreen = desktop._fullscreen_app_in_front()
+        except Exception:
+            failed = True
+    if discord_guard:
+        try:
+            discord = any((p.info.get("name") or "").lower().removesuffix(".exe")
+                          in {"discord", "discordcanary", "discordptb", "vesktop"}
+                          for p in psutil.process_iter(["name"]))
+        except psutil.Error:
+            failed = True
+    return manual or fullscreen or failed, discord
+
+
+def background_busy():
+    return bool(_service and _service.active)
+
+
+def sample(include_gpu=False):
+    game, discord = protection()
+    free = None
+    cpu = psutil.cpu_percent(interval=0.1)
+    ram = psutil.virtual_memory().percent
+    if include_gpu and not (game or discord or _foreground):
+        try:
+            gpu = pcstatus.gpu_live() or {}
+            total, used = gpu.get("memory_total_gb"), gpu.get("memory_used_gb")
+            if isinstance(total, (int, float)) and isinstance(used, (int, float)) and 0 <= used <= total:
+                free = total - used
+            # Additional conservative protection for GPU-heavy, non-fullscreen workloads.
+            if float(gpu.get("usage_percent") or 0) >= 65:
+                game = True
+        except Exception:
+            pass
+    return Resources(gaming=game, voice_call=discord, cpu_percent=cpu,
+                     ram_percent=ram, free_vram_gb=free)
+
+
+def local_backend(value):
+    u = urlsplit(value)
+    if u.scheme not in {"http", "https"} or u.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        raise ValueError("Echo drafts require a local AI endpoint")
+    if u.username or u.password or u.query or u.fragment or u.path not in ("", "/"):
+        raise ValueError("Invalid local AI endpoint")
+    return value.rstrip("/")
+
+
+def make_spec(title, text, fmt):
+    """User text is data, not executable code or spreadsheet formulas."""
+    text = text[:24000].strip()
+    if not text:
+        raise ValueError("Document content is empty")
+    if fmt == "xlsx":
+        dialect = "excel-tab" if "\t" in text.splitlines()[0] else "excel"
+        rows = list(csv.reader(io.StringIO(text), dialect=dialect))
+        if len(rows) > 200 or any(len(row) > 30 for row in rows):
+            raise ValueError("Use at most 200 rows and 30 columns")
+        return {"title": title, "rows": rows}
+    blocks = re.split(r"\n\s*\n", text)
+    if fmt == "pptx":
+        slides = []
+        for block in blocks[:40]:
+            lines = [line.strip().lstrip("#").strip() for line in block.splitlines() if line.strip()]
+            if not lines:
+                continue
+            slides.append({"title": lines[0][:120],
+                           "points": [line.lstrip("-*• ").strip()[:300] for line in lines[1:9]]})
+        return {"title": title, "slides": slides}
+    sections = []
+    for block in blocks[:100]:
+        lines = block.splitlines()
+        heading = lines[0].lstrip("#").strip() if lines[0].startswith("#") else ""
+        sections.append({"heading": heading, "text": "\n".join(lines[1:] if heading else lines)})
+    return {"title": title, "sections": sections}
+
+
+class JobRequest(BaseModel):
+    kind: Literal["reminder", "studio", "draft"]
+    title: str = Field(min_length=1, max_length=120)
+    text: str = Field(min_length=1, max_length=24000)
+    format: Literal["text", "docx", "pptx", "xlsx", "pdf"] = "text"
+    model: str = Field(default="", max_length=150)
+    delay_minutes: int = Field(default=0, ge=0, le=525600)
+
+
+class GuardRequest(BaseModel):
+    protect: bool
+    discord_guard: bool
+
+
+class Service:
+    def __init__(self, backend):
+        self.backend = backend
+        self.queue = EchoQueue(store.DATA_DIR / "echo.sqlite3")
+        self.root = store.DATA_DIR / "studio"
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.guard = GameGuard()
+        self.resources = Resources(gaming=True)
+        self.active = None
+        self.task = None
+        self.gpu_at = 0.0
+        self.gpu_free = None
+        self.gpu_protect = False
+
+    async def models(self):
+        base = local_backend(self.backend())
+        async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+            response = await client.get(base + "/api/tags")
+            response.raise_for_status()
+            return response.json().get("models", [])
+
+    async def submit(self, req):
+        if not req.title.strip() or not req.text.strip():
+            raise ValueError("Enter a title and content")
+        if req.kind == "studio" and req.format not in EXTENSIONS:
+            raise ValueError("Choose Word, PowerPoint, Excel or PDF")
+        tier = "light" if req.kind == "reminder" else "render"
+        if req.kind == "draft":
+            models = await self.models()
+            model = next((m for m in models if (m.get("name") or m.get("model")) == req.model), None)
+            size = int((model or {}).get("size") or 0)
+            if not 0 < size <= 8_000_000_000 or "embed" in req.model.lower():
+                raise ValueError("Choose an installed chat model no larger than 8 GB for background drafting")
+            tier = "fast" if size <= 4_000_000_000 else "normal"
+        pending = sum(j["status"] in {"queued", "running"} for j in self.queue.list())
+        if pending >= 100:
+            raise ValueError("Echo queue is full")
+        return self.queue.add(req.model_dump(), tier, time.time() + req.delay_minutes * 60)
+
+    def render(self, job, content):
+        p = job["payload"]
+        spec = make_spec(p["title"], content, p["format"])
+        file = create_artifact(self.root, job["id"] + "." + p["format"], spec)
+        return {"message": "Document created", "file": file.name,
+                "title": p["title"], "format": p["format"]}
+
+    async def draft(self, job):
+        p = job["payload"]
+        base = local_backend(self.backend())
+        fmt = p["format"]
+        layout = {"pptx": "Use blank lines between slides. First line of each block is the slide title, then short bullet lines.",
+                  "xlsx": "Return only plain CSV with a header row. Do not invent data; use blank values if unknown.",
+                  "docx": "Use plain paragraphs and # headings.", "pdf": "Use plain paragraphs and # headings."}
+        prompt = ("You are Athena. Draft the requested content only, with no tool calls, no claims of external work, "
+                  "and no invented sources or facts. " + layout.get(fmt, "Return a clear plain-text draft."))
+        # This dedicated endpoint only drafts text. It cannot execute commands or access files.
+        async with httpx.AsyncClient(timeout=httpx.Timeout(10, read=150), trust_env=False) as client:
+            res = await client.post(base + "/api/chat", json={
+                "model": p["model"], "stream": False, "keep_alive": "0s",
+                "messages": [{"role": "system", "content": prompt},
+                             {"role": "user", "content": p["text"]}],
+                "options": {"num_ctx": 4096, "num_predict": 1400, "temperature": 0.4}})
+            res.raise_for_status()
+            answer = str((res.json().get("message") or {}).get("content") or "").strip()
+            if not answer:
+                raise ValueError("Model returned no draft")
+            return answer[:24000]
+
+    async def protected_draft(self, job):
+        task = asyncio.create_task(self.draft(job))
+        try:
+            while not task.done():
+                done, _ = await asyncio.wait({task}, timeout=5)
+                if done:
+                    break
+                state = await asyncio.to_thread(sample)
+                if state.gaming or state.voice_call or _foreground or state.cpu_percent >= 85 or state.ram_percent >= 85:
+                    return None
+            return await task
+        finally:
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    async def tick(self):
+        jobs = self.queue.list()
+        due_ai = any(j["status"] == "queued" and j["due"] <= time.time() and j["tier"] in {"fast", "normal", "heavy"}
+                     for j in jobs)
+        state = await asyncio.to_thread(sample)
+        from . import reflect
+        reflection = bool(getattr(reflect, "_running", None) and reflect._running.locked())
+        blocked = state.gaming or state.voice_call or bool(_foreground) or reflection
+        if due_ai and not blocked and time.monotonic() - self.gpu_at >= 30:
+            gpu = await asyncio.to_thread(sample, True)
+            self.gpu_at = time.monotonic()
+            self.gpu_free = gpu.free_vram_gb
+            self.gpu_protect = gpu.gaming
+        self.resources = Resources(gaming=state.gaming or bool(_foreground) or reflection or (due_ai and self.gpu_protect),
+                                   voice_call=state.voice_call, cpu_percent=state.cpu_percent,
+                                   ram_percent=state.ram_percent,
+                                   free_vram_gb=None if blocked or not due_ai else self.gpu_free)
+        job = self.queue.claim(self.guard, self.resources, lease_seconds=600)
+        if not job:
+            return
+        self.active = job["id"]
+        try:
+            p = job["payload"]
+            if p["kind"] == "reminder":
+                result = {"message": p["text"]}
+                if store.get_settings().get("alerts_enabled", True):
+                    events.publish("alert", category="reminder", text=p["title"] + ": " + p["text"], speak=False)
+            elif p["kind"] == "studio":
+                result = await asyncio.to_thread(self.render, job, p["text"])
+            elif p["kind"] == "draft":
+                text = await self.protected_draft(job)
+                if text is None:
+                    # No external action or file was published; safe to retry the text draft later.
+                    self.queue.defer(job["id"], 60)
+                    return
+                result = ({"message": text} if p["format"] == "text" else
+                          await asyncio.to_thread(self.render, job, text))
+            else:
+                raise ValueError("Unsupported job")
+            self.queue.finish(job["id"], result)
+        except asyncio.CancelledError:
+            self.queue.finish(job["id"], {"message": "Interrupted; review before retrying"}, False)
+            raise
+        except Exception as exc:
+            log.warning("Echo job failed: %s", type(exc).__name__)
+            self.queue.finish(job["id"], {"message": "Job failed (" + type(exc).__name__ +
+                              "). Check dependencies, model availability and document format."}, False)
+        finally:
+            self.active = None
+
+    async def loop(self):
+        while True:
+            try:
+                await self.tick()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("Echo tick failed")
+            await asyncio.sleep(8)
+
+
+async def start(backend):
+    global _service
+    _service = Service(backend)
+    _service.task = asyncio.create_task(_service.loop())
+
+
+async def stop():
+    global _service
+    if _service and _service.task:
+        _service.task.cancel()
+        await asyncio.gather(_service.task, return_exceptions=True)
+    _service = None
+
+
+def current():
+    if not _service:
+        raise HTTPException(503, "Echo is starting")
+    return _service
+
+
+@router.get("/status")
+async def status():
+    s = current()
+    settings = store.get_settings()
+    return {"resources": asdict(s.resources), "active": s.active,
+            "protect": bool(settings.get("custom_v2_protect", False)),
+            "discord_guard": bool(settings.get("custom_v2_discord_guard", True)),
+            "foreground": bool(_foreground), "note": "Discord protection detects the running desktop app, not call state."}
+
+
+@router.post("/guard")
+async def guard(req: GuardRequest):
+    store.update_settings({"custom_v2_protect": req.protect, "custom_v2_discord_guard": req.discord_guard})
+    return {"ok": True}
+
+
+@router.get("/jobs")
+async def jobs():
+    out = []
+    for job in current().queue.list()[-100:]:
+        out.append({**job, "payload": json.loads(job["payload"]),
+                    "result": json.loads(job["result"]) if job["result"] else None})
+    return {"jobs": out}
+
+
+@router.post("/jobs")
+async def add_job(req: JobRequest):
+    try:
+        return {"id": await current().submit(req)}
+    except (ValueError, httpx.HTTPError) as exc:
+        raise HTTPException(400, str(exc) if isinstance(exc, ValueError) else "Local AI engine unavailable") from exc
+
+
+@router.post("/jobs/{job_id}/cancel")
+async def cancel(job_id: str):
+    if not current().queue.cancel(job_id):
+        raise HTTPException(409, "Only queued jobs can be cancelled")
+    return {"ok": True}
+
+
+@router.get("/files/{job_id}")
+async def download(job_id: str):
+    if not re.fullmatch(r"[0-9a-f]{32}", job_id):
+        raise HTTPException(404, "File not found")
+    s = current()
+    job = next((j for j in s.queue.list() if j["id"] == job_id and j["status"] == "done"), None)
+    result = json.loads(job["result"]) if job and job["result"] else {}
+    fmt = result.get("format")
+    if fmt not in EXTENSIONS:
+        raise HTTPException(404, "File not found")
+    file = (s.root / (job_id + "." + fmt)).resolve()
+    if file.parent != s.root.resolve() or not file.is_file():
+        raise HTTPException(404, "File not found")
+    name = re.sub(r"[^A-Za-z0-9 _.-]", "_", result.get("title", "Athena document")).strip(" .")[:80] or "Athena document"
+    return FileResponse(file, filename=name + "." + fmt)
