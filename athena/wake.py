@@ -12,13 +12,13 @@ import threading
 import time
 from typing import Any, Callable
 
-from . import events
+from . import events, v2_voice
 
 PATTERN = re.compile(r"\b(?:(?:hey|hi|hello|okay|ok|yo)[\s,]+)?(?:athena|athina|atena|athene|atheena|athenna|a thena|at hena)\b[\s,.!?]*(.*)", re.I)
 RATE = 16000
 BLOCK = 480  # 30 ms
 
-state: dict[str, Any] = {"running": False, "paused": False, "error": "", "last_heard": "", "last_wake": 0.0}
+state: dict[str, Any] = {"running": False, "paused": False, "error": "", "last_heard": "", "last_wake": 0.0, "guard_paused": False}
 on_wake: list[Callable[[str], None]] = []
 _stop = threading.Event()
 _thread: threading.Thread | None = None
@@ -43,7 +43,7 @@ def match(text: str) -> str | None:
 
 def start() -> None:
     global _thread
-    if state["running"] or not available():
+    if (_thread and _thread.is_alive()) or state["running"] or not available():
         if not available():
             state["error"] = "Wake word needs the voice add-on — run install-voice."
         return
@@ -79,13 +79,15 @@ def _run() -> None:
     from faster_whisper import WhisperModel
 
     try:
-        model = WhisperModel("tiny.en", device="cpu", compute_type="int8")
+        model = WhisperModel("tiny.en", device="cpu", compute_type="int8", cpu_threads=2, num_workers=1)
     except Exception as exc:
         state["error"] = f"Couldn't load the wake word model: {exc}"
         return
-    audio_q: queue.Queue = queue.Queue(maxsize=400)
+    audio_q: queue.Queue = queue.Queue(maxsize=80)
 
     def callback(indata, frames, t, status):
+        if state['paused'] or state['guard_paused']:
+            return
         try:
             audio_q.put_nowait(indata[:, 0].copy())
         except queue.Full:
@@ -93,15 +95,22 @@ def _run() -> None:
 
     noise, speech, pre_roll = 0.01, [], []
     in_speech, silence = False, 0
+    last_policy = -100.0
+    protected = False
     try:
         with sd.InputStream(samplerate=RATE, channels=1, dtype="float32", blocksize=BLOCK, callback=callback):
             state.update(running=True, error="")
             while not _stop.is_set():
+                now = time.monotonic()
+                if now - last_policy >= 2:
+                    protected = v2_voice.protected()
+                    state["guard_paused"] = not v2_voice.wake_allowed(protection=protected)
+                    last_policy = now
                 try:
                     chunk = audio_q.get(timeout=0.5)
                 except queue.Empty:
                     continue
-                if state["paused"]:
+                if state["paused"] or state["guard_paused"]:
                     speech, in_speech, pre_roll = [], False, []
                     continue
                 rms = float(np.sqrt(np.mean(chunk * chunk)))
@@ -122,9 +131,13 @@ def _run() -> None:
                             segments, _ = model.transcribe(audio, language="en", beam_size=1, vad_filter=False,
                                                            initial_prompt="Hey Athena.")
                             text = " ".join(s.text for s in segments).strip()
-                            state["last_heard"] = text
+                            # Do not retain ambient conversations. Only show recognized addresses.
+                            protected = v2_voice.protected()
+                            if state["paused"] or not v2_voice.wake_allowed(protection=protected):
+                                continue
                             command = match(text)
-                            if command is not None:
+                            if command is not None and (not protected or v2_voice.strict_address(text)):
+                                state["last_heard"] = text
                                 _fire(command)
                 else:
                     noise = 0.97 * noise + 0.03 * rms
@@ -135,3 +148,4 @@ def _run() -> None:
         state["error"] = f"Microphone error: {exc}"
     finally:
         state["running"] = False
+        state["guard_paused"] = False

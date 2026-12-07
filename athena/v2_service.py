@@ -29,6 +29,7 @@ router = APIRouter(prefix="/api/v2")
 EXTENSIONS = {"docx", "pptx", "xlsx", "pdf"}
 _foreground = 0
 _service = None
+_voice_sessions: dict[str, float] = {}
 
 
 class ForegroundActivity:
@@ -73,6 +74,14 @@ def protection():
         except psutil.Error:
             failed = True
     return manual or fullscreen or failed, discord
+
+
+def voice_active():
+    now = time.monotonic()
+    for key in list(_voice_sessions):
+        if _voice_sessions[key] <= now:
+            _voice_sessions.pop(key, None)
+    return bool(_voice_sessions)
 
 
 def background_busy():
@@ -233,7 +242,7 @@ class Service:
                 if done:
                     break
                 state = await asyncio.to_thread(sample)
-                if state.gaming or state.voice_call or _foreground or state.cpu_percent >= 85 or state.ram_percent >= 85:
+                if state.gaming or state.voice_call or _foreground or voice_active() or state.cpu_percent >= 85 or state.ram_percent >= 85:
                     return None
             return await task
         finally:
@@ -248,13 +257,13 @@ class Service:
         state = await asyncio.to_thread(sample)
         from . import reflect
         reflection = bool(getattr(reflect, "_running", None) and reflect._running.locked())
-        blocked = state.gaming or state.voice_call or bool(_foreground) or reflection
+        blocked = state.gaming or state.voice_call or bool(_foreground) or reflection or voice_active()
         if due_ai and not blocked and time.monotonic() - self.gpu_at >= 30:
             gpu = await asyncio.to_thread(sample, True)
             self.gpu_at = time.monotonic()
             self.gpu_free = gpu.free_vram_gb
             self.gpu_protect = gpu.gaming
-        self.resources = Resources(gaming=state.gaming or bool(_foreground) or reflection or (due_ai and self.gpu_protect),
+        self.resources = Resources(gaming=state.gaming or bool(_foreground) or reflection or voice_active() or (due_ai and self.gpu_protect),
                                    voice_call=state.voice_call, cpu_percent=state.cpu_percent,
                                    ram_percent=state.ram_percent,
                                    free_vram_gb=None if blocked or not due_ai else self.gpu_free)
@@ -320,6 +329,25 @@ def current():
     if not _service:
         raise HTTPException(503, "Echo is starting")
     return _service
+
+
+class VoiceSessionRequest(BaseModel):
+    session: str = Field(min_length=16, max_length=80)
+    active: bool
+
+
+@router.post("/voice-session")
+async def voice_session(req: VoiceSessionRequest):
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", req.session):
+        raise HTTPException(400, "Invalid session")
+    voice_active()
+    if req.active:
+        if len(_voice_sessions) >= 32 and req.session not in _voice_sessions:
+            raise HTTPException(429, "Too many voice sessions")
+        _voice_sessions[req.session] = time.monotonic() + 35
+    else:
+        _voice_sessions.pop(req.session, None)
+    return {"ok": True}
 
 
 @router.get("/status")

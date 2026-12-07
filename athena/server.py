@@ -2616,9 +2616,13 @@ async def loaded_models():
 @app.post("/api/models/warm")
 async def warm_model(request: Request):
     """Load a model into memory now, so the next reply starts right away."""
-    model = str((await request.json()).get("model") or "")
+    body = await request.json()
+    model = str(body.get("model") or "")
     if not model:
         raise HTTPException(400, "No model")
+    from . import v2_voice
+    if body.get("background") and v2_voice.protected():
+        return {"ok": True, "deferred": True}
     try:
         resp = await client.post(f"{OLLAMA}/api/generate", json={"model": model, "prompt": "", "keep_alive": keep_alive(store.get_settings())},
                                  timeout=httpx.Timeout(10.0, read=300))

@@ -397,6 +397,10 @@
         <h3>“Hey Athena”</h3>
         <label class="check"><input type="checkbox" id="setWake" /> Listen for “Hey Athena” and start talking hands-free</label>
         <p class="muted small" id="wakeStatus"></p>
+        <h3>Voice &amp; GameGuard</h3>
+        <label class="check"><input type="checkbox" data-setting="custom_v2_wake_protected" /> Keep hands-free wake recognition active while GameGuard is protecting games or Discord (requires “Hey Athena”)</label>
+        <label class="check"><input type="checkbox" data-setting="custom_v2_quiet_voice" data-default-on /> Quiet notifications and reminders during gaming or Discord</label>
+        <p class="muted small">Manual voice chat remains available. Hands-free recognition is CPU-limited; Discord detection does not identify an actual call. Full AI replies can still affect frame rates.</p>
 
         <h3>Listening</h3>
         <label>Speech recognition (Whisper) model

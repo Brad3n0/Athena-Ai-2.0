@@ -100,8 +100,9 @@ def _tick() -> None:
             # keep the file small: drop reminders that fired more than a week ago
             items = [r for r in items if not r["fired"] or r["at"] > now - 7 * 86400]
             _save(items)
+    from . import v2_voice
     for r in due:
-        payload = {**describe(r), "late": now - r["at"] > 120}
+        payload = {**describe(r), "late": now - r["at"] > 120, "quiet": v2_voice.quiet_alerts()}
         events.publish("reminder", **payload)
         for cb in on_fire:
             try:
@@ -115,6 +116,9 @@ def _maybe_briefing() -> None:
     settings = store.get_settings()
     at = (settings.get("briefing_time") or "").strip()
     if not at or events.listener_count() == 0:
+        return
+    from . import v2_voice
+    if v2_voice.protected():
         return
     now = datetime.now()
     try:

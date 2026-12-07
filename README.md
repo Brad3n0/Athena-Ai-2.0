@@ -160,3 +160,6 @@ This is a separate development repository. See [the 2.0 roadmap](docs/ATHENA-2.0
 
 ### Echo & Studio development preview
 Open **Echo & Studio** in the sidebar. Create a basic Word, PowerPoint, Excel or PDF document, schedule a quiet reminder, or queue a draft with an eligible local model. GameGuard prioritizes gaming by deferring new demanding Echo tasks and shortening idle model residency; Discord protection is conservative and treats the running desktop app as a reason to defer. This preview still requires live testing on the target PC. See the roadmap for limitations.
+
+### Voice & GameGuard
+Voice keeps the existing offline Whisper/Kokoro voices, voice controls and barge-in. Settings → Voice has options for keeping hands-free recognition active during GameGuard protection (off by default) and quiet alerts (on by default). Wake recognition uses a two-thread CPU worker and requires an explicit greeting when protected. Manual voice chat remains available and reserves foreground priority over new Echo AI work. Hardware and microphone behavior still need Windows testing.

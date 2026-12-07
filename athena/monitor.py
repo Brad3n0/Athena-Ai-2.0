@@ -34,7 +34,9 @@ def _say(kind: str, text: str, key: str | None = None) -> None:
     if now - _last.get(k, 0) < COOLDOWN.get(kind, 600):
         return
     _last[k] = now
-    events.publish("alert", category=kind, text=text, speak=bool(s.get("alerts_speak", True)))
+    from . import v2_voice
+    quiet = v2_voice.quiet_alerts(s)
+    events.publish("alert", category=kind, text=text, speak=bool(s.get("alerts_speak", True)) and not quiet, quiet=quiet)
 
 
 def _downloads_dir() -> Path | None:

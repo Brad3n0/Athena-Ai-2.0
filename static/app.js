@@ -350,7 +350,7 @@ async function warmModel(model, { quiet = false } = {}) {
   if (!model || !state.status.ollama || state.loaded.includes(model) || state.warming === model) return;
   state.warming = model;
   renderReadyDot();
-  try { await api('/api/models/warm', json('POST', { model })); } catch (err) { if (!quiet) toast(err.message, 'error'); }
+  try { await api('/api/models/warm', json('POST', { model, background: quiet })); } catch (err) { if (!quiet) toast(err.message, 'error'); }
   if (state.warming === model) state.warming = null;
   refreshLoaded();
 }
@@ -2399,8 +2399,9 @@ function handleToolEvent(ev) {
 function fireReminder(r) {
   const text = r.kind === 'timer' ? `${r.text && r.text !== 'Timer' ? r.text : 'Your timer'} is done!` : r.text;
   toast(`${r.kind === 'timer' ? '⏰' : '🔔'} ${text}${r.late ? ` (was due ${r.when})` : ''}`, 'alarm');
-  chime();
-  if ('Notification' in window && Notification.permission === 'granted') new Notification('Athena AI', { body: text, icon: 'logo.svg' });
+  if (!r.quiet) chime();
+  if ('Notification' in window && Notification.permission === 'granted') new Notification('Athena AI', { body: text, icon: 'logo.svg', silent: !!r.quiet });
+  if (r.quiet || state.voice.active) return;
   const name = state.settings.user_name ? `${state.settings.user_name}, ` : '';
   speaker.reset();
   speaker.say(r.kind === 'timer' ? `${name}${text}` : `${name}here's your reminder: ${text}`);
@@ -2567,6 +2568,10 @@ async function startVoice(firstCommand = '') {
   if (!model) { toast('Download a model first (Settings → Brain & models).', 'error'); return; }
   warmModel(model, { quiet: true }); // start loading it while the microphone starts
   state.voice.active = true;
+  const session = state.voice.session = (globalThis.crypto?.randomUUID?.() || ('voice-' + Date.now() + '-' + Math.random().toString(36).slice(2)));
+  const heartbeat = () => api('/api/v2/voice-session', json('POST', { session, active: true })).catch(() => {});
+  heartbeat();
+  state.voice.heartbeat = setInterval(heartbeat, 10000);
   state.voice.chimeNext = true;
   state.voice.barge = { hits: 0 };
   state.voice.silent = 0;
@@ -2614,6 +2619,11 @@ async function startVoice(firstCommand = '') {
 
 function endVoice() {
   state.voice.active = false;
+  clearInterval(state.voice.heartbeat);
+  if (state.voice.session) {
+    api('/api/v2/voice-session', json('POST', { session: state.voice.session, active: false })).catch(() => {});
+    state.voice.session = null;
+  }
   state.voice.wakeUp?.();
   state.voice.listenAbort?.abort();
   speaker.stop();
@@ -3682,7 +3692,7 @@ $('#pcStatus').onclick = (e) => { if (e.target.closest('[data-pc-check], #pcStat
 
 /** A heads-up from Athena: pop it up, say it, and notify even when the window is in the background. */
 function showAlert(ev) {
-  sfx?.('done');
+  if (!ev.quiet) sfx?.('done');
   toast(`🔔 ${ev.text}`, '', { ms: 9000 });
   if (ev.speak && !state.voice.active) { speaker.reset(); speaker.say(ev.text); }
   if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
@@ -3916,6 +3926,7 @@ async function refreshWake() {
   if (!w) return;
   $('#wakeStatus').innerHTML = !w.available ? 'Needs the voice add-on — run install-voice.bat, then restart Athena.'
     : w.error ? `<span class="status-bad">${escapeHtml(w.error)}</span>`
+    : w.guard_paused ? 'GameGuard: hands-free recognition paused; use the voice button to talk.'
     : w.running ? `<span class="status-ok">● Listening for “Hey Athena”</span>${w.last_heard ? ` · last heard: “${escapeHtml(w.last_heard)}”` : ''}`
     : state.settings.wake_enabled ? 'Starting…' : 'Off';
 }
