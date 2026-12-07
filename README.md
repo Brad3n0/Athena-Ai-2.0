@@ -175,3 +175,6 @@ Automatic foreground app profiles distinguish gaming, Discord quiet mode, Office
 
 ### One-install Windows setup
 Run `start.bat` once after installing Python 3.10+ (3.12 recommended). It installs core/Studio dependencies, Whisper English and wake-word models, and Kokoro natural voices in the same setup. The built-in chat brain downloads through Athena's normal engine setup. Successful stages are fingerprinted so unchanged requirements do not trigger pip on every launch. Failed setup can be retried using the same entry point. Continuous microphone listening is opt-in; optional custom voice cloning, other languages, and external image-generation services are not installed automatically. The launcher source uses the same setup stamps; an already-built older Athena.exe may need rebuilding. Windows end-to-end installation is not yet tested.
+
+### Assistant chat polish
+Assistant mode uses a dedicated direct, context-aware response policy and readable Markdown, source cards from real tool results, contextual follow-up suggestions and batched streaming. Companion retains its personality. No extra inference for formatting and suggestions.

@@ -531,7 +531,10 @@ def build_system_prompt(mode: str, settings: dict[str, Any], tools_on: bool, sel
         parts.append("Keep replies short: get straight to the point in a few sentences or a short list. The user can ask for more.")
     elif length == "detailed" and mode != "voice":
         parts.append("Give thorough, detailed replies: explain the reasoning, cover edge cases, and include examples.")
-    if settings.get("answer_style") == "polished" and mode != "voice":
+    from . import v2_assistant
+    if v2_assistant.enabled(mode, settings):
+        parts.append(v2_assistant.instructions(settings))
+    elif settings.get("answer_style") == "polished" and mode != "voice":
         parts.append(
             "Answer style: polished. Open with the direct answer in one or two sentences (bold the key result). Then, if more "
             "is needed, organise it with short headings, bullet points and tables where they help, in plain friendly language. "

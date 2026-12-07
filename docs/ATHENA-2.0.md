@@ -46,3 +46,6 @@ Foreground executable and Windows idle-time classification with immediate gaming
 
 ## Interface transition polish
 Echo & Studio now uses a stable, independently scrolling tabbed workbench (GameGuard, Storage, Studio, Echoes), with keyboard navigation and preserved form values. Unchanged polled lists are not rebuilt; expanded Echo details are retained. Submitting a task opens Echo history. Chat history no longer reanimates each old message; transitions are shorter and disabled during GameGuard protection and reduced-motion settings. Original theme and layout retained. Browser/Windows visual testing remains pending.
+
+## Assistant chat quality
+The built-in Assistant persona gets a dedicated response-quality policy in Assistant chat mode, without changing Companion's persona prompt. New replies retain their presentation flag. Readable Markdown, visible action buttons, contextual follow-up chips and actual web tool sources are rendered locally; search results are distinguished from fetched pages. Streaming coalesces to at most 20 Hz (10 Hz while protected), and protected automatic title/learning calls are skipped. No extra inference for the new formatting, sources or suggestions. Quality depends on the local model. Windows UI and model evaluation remain pending.

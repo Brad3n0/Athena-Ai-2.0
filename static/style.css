@@ -1435,3 +1435,31 @@ dialog::backdrop {transition:background-color 180ms ease,overlay 200ms allow-dis
   dialog,dialog::backdrop,.voice-overlay,.voice-overlay .orb-canvas,.sidebar,.canvas,.drawer,.pdfview,
   .mode-switch button,.side-link,.top-pill,.icon-btn {animation:none!important;transition:none!important;}
 }
+
+/* Assistant answer layout, without changing Companion chat styling. */
+.assistant-polished .body {min-width:0;}
+.assistant-polished .md {font-size:15px;line-height:1.72;overflow-wrap:anywhere;}
+.assistant-polished .md p {margin:0 0 14px;}
+.assistant-polished .md > :last-child {margin-bottom:0;}
+.assistant-polished .md h1,.assistant-polished .md h2,.assistant-polished .md h3 {font-weight:650;line-height:1.35;margin:24px 0 10px;}
+.assistant-polished .md h1 {font-size:1.42em;}
+.assistant-polished .md h2 {font-size:1.26em;}
+.assistant-polished .md h3 {font-size:1.1em;}
+.assistant-polished .md > :first-child {margin-top:0;}
+.assistant-polished .md li {margin:6px 0;}
+.assistant-polished .md th,.assistant-polished .md td {padding:9px 13px;vertical-align:top;}
+.assistant-polished .md tbody tr:nth-child(even) {background:rgba(var(--accent-rgb),.025);}
+.assistant-polished .md table {max-width:100%;scrollbar-width:thin;}
+.assistant-polished .msg-actions {flex-wrap:wrap;opacity:1;margin-top:12px;}
+.assistant-polished .msg-actions .stats {font-size:11px;opacity:.8;}
+.assistant-polished .followups {gap:7px;margin-top:14px;}
+.assistant-polished .followups button {white-space:normal;text-align:left;}
+.answer-sources {border:1px solid var(--border);border-radius:12px;padding:9px 12px;margin-top:14px;}
+.answer-sources summary {cursor:pointer;color:var(--text-2);font-size:13px;font-weight:600;}
+.answer-source-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:10px;}
+.answer-source-list a {display:flex;flex-direction:column;gap:4px;color:var(--text);text-decoration:none;padding:9px;border:1px solid var(--border);border-radius:8px;overflow-wrap:anywhere;}
+.answer-source-list a:hover,.answer-source-list a:focus-visible {border-color:var(--accent);}
+.answer-source-list strong {font-size:13px;font-weight:550;line-height:1.4;}
+.source-host {font-size:11px;color:var(--text-3);}
+:root[data-gameguard="on"] .assistant-polished .avatar {animation:none!important;}
+@media(max-width:600px){.assistant-polished .md {font-size:14.5px;}.answer-source-list {grid-template-columns:1fr;}}

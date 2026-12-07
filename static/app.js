@@ -1,5 +1,6 @@
 // Athena AI — front-end app
 import { renderMarkdown, toSpeech } from './markdown.js';
+import { assistantPresentation, sourcesFromTools, suggestions } from './v2_chat.js';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js';
 import { VoiceOrb } from './orb.js';
 import { startStars } from './stars.js';
@@ -1243,6 +1244,8 @@ function thinkingNow(thinking) {
 }
 
 function updateAssistantEl(el, m) {
+  const polished=assistantPresentation(state.mode,state.settings.persona,m);
+  el.classList.toggle('assistant-polished',polished);
   const { content, thinking, stillThinking } = splitThinking(m);
   const openSteps = new Set($$('.step[open]', el).map((d) => d.dataset.id));
   const steps = (m.tools || []).map((t, i) => stepHtml(t, i, openSteps)).join('');
@@ -1255,18 +1258,29 @@ function updateAssistantEl(el, m) {
     const label = stillThinking ? 'Thinking…' : `Thought${m.thinkSecs ? ` for ${m.thinkSecs}s` : ''}`;
     html += `<details class="thinking-box"${open ? ' open' : ''}><summary>${label}</summary><div class="think-text">${escapeHtml(thinking.trim())}</div></details>`;
     // While she's still thinking (box closed), show what she's on right now, one line, like a running caption.
-    const now = stillThinking && !open ? thinkingNow(thinking) : '';
+    const now = stillThinking && !open && !polished ? thinkingNow(thinking) : '';
     if (now) html += `<div class="think-live" aria-live="polite">${escapeHtml(now)}</div>`;
   }
-  if (content) html += `<div class="md">${renderMarkdown(content)}</div>`;
+  if (content) html += '<div class="md">'+renderMarkdown(content)+'</div>';
+  const sources=polished&&!m.streaming?sourcesFromTools(m.tools):[];
+  if(sources.length){
+    html+='<details class="answer-sources"><summary>Sources · '+sources.length+'</summary><div class="answer-source-list">'+sources.map(s=>'<a href="'+escapeHtml(s.url)+'" target="_blank" rel="noopener noreferrer"><span class="source-host">'+escapeHtml(s.host)+' · '+(s.read?'Page retrieved':'Search result')+'</span><strong>'+escapeHtml(s.title)+'</strong></a>').join('')+'</div></details>';
+  }
   if (m.error) html += `<p class="error-text">⚠ ${escapeHtml(m.error)}</p>`;
   if (m.streaming && !content && !m.error && !stillThinking && !(m.tools || []).length && m.warming) {
     html += `<span class="warming"><span class="spin"></span>Waking up ${escapeHtml(shownModel(m.model) || 'the model')}… the first reply takes a moment</span>`;
   } else if (m.streaming && !content && !m.error && !stillThinking) html += typingHtml(m);
   if (m.streaming && stillThinking && !thinking.trim()) html += typingHtml(m);
-  el.querySelector('.content').innerHTML = html;
-  if (html.includes('study-widget')) hydrateStudy(el, !!m.streaming);
-  if (html.includes('graph-widget')) hydrateGraphs(el, !!m.streaming);
+  const contentEl=el.querySelector('.content');
+  if(!polished||contentEl._athenaHtml!==html||contentEl._athenaStreaming!==!!m.streaming){
+    const sourcesOpen=contentEl.querySelector('.answer-sources')?.open;
+    contentEl.innerHTML=html;
+    contentEl._athenaHtml=html;
+    contentEl._athenaStreaming=!!m.streaming;
+    if(sourcesOpen&&contentEl.querySelector('.answer-sources'))contentEl.querySelector('.answer-sources').open=true;
+    if (html.includes('study-widget')) hydrateStudy(el, !!m.streaming);
+    if (html.includes('graph-widget')) hydrateGraphs(el, !!m.streaming);
+  }
 
   el.classList.toggle('streaming', !!m.streaming);
   const actions = el.querySelector('.msg-actions');
@@ -1289,12 +1303,14 @@ function updateAssistantEl(el, m) {
   const idx = Number(el.dataset.idx);
   const isLast = state.chat && idx === state.chat.messages.length - 1;
   if (isLast && content && !m.error && !m.voice) {
+    const question=state.chat.messages.slice(0,idx).reverse().find(x=>x.role==='user')?.content||'';
     const chips = /```canvas/.test(content) ? ['Make it more formal', 'Make it shorter', 'Proofread it']
       : /```(graph|plot)/.test(content) ? ['Explain the graph', 'Where do they cross?', 'Show another example']
       : /```(flashcards|quiz)/.test(content) ? ['Make it harder', 'More questions', 'Explain the ones I missed', CHEAT_CHIP]
       : state.mode === 'study' ? ['Make flashcards from this', 'Quiz me on this', 'Explain it simpler', CHEAT_CHIP]
+      : polished ? suggestions(question,content,sources)
       : /```(?!graph|plot|flashcards|quiz|canvas)/.test(content) ? ['Explain the code', 'Add comments', 'Make it simpler'] : ['Tell me more', 'Make it shorter', 'Give me an example'];
-    el.querySelector('.body').insertAdjacentHTML('beforeend', `<div class="followups">${chips.map((c) => `<button type="button" data-followup="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join('')}</div>`);
+    if(chips.length)el.querySelector('.body').insertAdjacentHTML('beforeend', `<div class="followups">${chips.map((c) => `<button type="button" data-followup="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join('')}</div>`);
   }
 }
 
@@ -1751,7 +1767,8 @@ async function generateReply({ voice = false, model = null, route = null, think 
   // Think harder: Quick / Normal / Deep. Voice keeps it quick so she answers straight away.
   const thinkLevel = voice ? 'normal' : think || state.settings.think_level || 'normal';
   const asked = [...chat.messages].reverse().find((x) => x.role === 'user');
-  const reply = { role: 'assistant', content: '', thinking: '', tools: [], model, streaming: true, time: Date.now(), hint: statusKind(asked, mode, thinkLevel, research), ...(voice ? { voice: true } : {}), ...(route ? { route } : {}), ...(thinkLevel === 'deep' ? { think: 'deep' } : {}), ...(research ? { research: { steps: [], started: Date.now() } } : {}) };
+  const polished=!voice&&assistantPresentation(state.mode,state.settings.persona);
+  const reply = { role: 'assistant', presentation: polished?'assistant':'classic', content: '', thinking: '', tools: [], model, streaming: true, time: Date.now(), hint: statusKind(asked, mode, thinkLevel, research), ...(voice ? { voice: true } : {}), ...(route ? { route } : {}), ...(thinkLevel === 'deep' ? { think: 'deep' } : {}), ...(research ? { research: { steps: [], started: Date.now() } } : {}) };
   chat.messages.push(reply);
 
   const thread = $('.thread', messagesEl);
@@ -1767,24 +1784,31 @@ async function generateReply({ voice = false, model = null, route = null, think 
   if (speakThis) speaker.reset();
 
   // Smooth writing: the model sends words in uneven bursts; show them at a steady pace that keeps up with it.
-  let raf = 0;
+  let raf = 0, paintTimer=0, lastPaint=0;
   let shown = 0;
   const frame = () => {
     raf = 0;
+    lastPaint=performance.now();
     const target = reply.content.length;
-    if (shown > target || motionOff()) shown = target;
+    if (polished || shown > target || motionOff() || state.status.gameguard?.protected) shown = target;
     else if (shown < target) shown = Math.min(target, shown + Math.max(2, Math.ceil((target - shown) / 7)));
     updateAssistantEl(el, shown < target ? { ...reply, content: reply.content.slice(0, shown) } : reply);
     scrollBottom();
     if (shown < target) raf = requestAnimationFrame(frame);
   };
-  const paint = () => { if (!raf) raf = requestAnimationFrame(frame); };
+  const paint = () => {
+    if(raf||paintTimer)return;
+    const interval=polished?(state.status.gameguard?.protected?100:50):0;
+    const wait=Math.max(0,interval-(performance.now()-lastPaint));
+    if(wait>0)paintTimer=setTimeout(()=>{paintTimer=0;raf=requestAnimationFrame(frame);},wait);
+    else raf=requestAnimationFrame(frame);
+  };
   let thinkStart = 0;
   // Let you know when the model has to load into memory first (can take a while on the first message).
   // "Waking up…" only when the model really isn't loaded yet; otherwise the typing dots show while she reads.
   const warmTimer = 0;
   fetch('/api/models/loaded').then((r) => r.json()).then((l) => {
-    if (!l.unknown && !l.models.includes(model) && !reply.content && !reply.thinking) { reply.warming = true; paint(); }
+    if (reply.streaming && !l.unknown && !l.models.includes(model) && !reply.content && !reply.thinking) { reply.warming = true; paint(); }
   }).catch(() => {});
 
   try {
@@ -1881,6 +1905,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
     closeApproval();
     if (!voice && !abort.signal.aborted && reply.content) sfx('done');
     cancelAnimationFrame(raf);
+    clearTimeout(paintTimer);
     raf = 0;
     reply.streaming = false;
     delete reply.hint;
@@ -1903,8 +1928,8 @@ async function generateReply({ voice = false, model = null, route = null, think 
     }
     refreshLoaded();
     if (mode === 'study' && !state.streak?.today) refreshDeckBadge(); // first study of the day extends the streak
-    if (!reply.error && chat.autoTitle !== false && chat.messages.filter((m) => m.role === 'assistant').length === 1) smartTitle(chat, reply);
-    if (!reply.error && !abort.signal.aborted && reply.content) learnFrom(chat, reply);
+    if (!reply.error && !state.status.gameguard?.protected && chat.autoTitle !== false && chat.messages.filter((m) => m.role === 'assistant').length === 1) smartTitle(chat, reply);
+    if (!reply.error && !abort.signal.aborted && !state.status.gameguard?.protected && reply.content) learnFrom(chat, reply);
   }
   // She decided the request means changing herself: open her own code and carry on there, with the real tools.
   const selfRequest = state.openSelfAfter;
