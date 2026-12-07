@@ -1,6 +1,7 @@
 // Athena AI — front-end app
 import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools, suggestions } from './v2_chat.js';
+import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js';
 import { VoiceOrb } from './orb.js';
 import { startStars } from './stars.js';
@@ -160,6 +161,7 @@ function applyTheme() {
   document.documentElement.dataset.size = state.settings.text_size || 'normal';
   document.documentElement.dataset.compact = state.settings.compact ? 'true' : 'false';
   document.documentElement.dataset.motion = motionOff() ? 'reduce' : 'full';
+  document.documentElement.dataset.richUi=state.settings.custom_v2_rich_ui===false?'off':'on';
 }
 /** "Reduce animations" in Settings, or the same choice in Windows. */
 function motionOff() { return !!state.settings?.reduce_motion || matchMedia('(prefers-reduced-motion: reduce)').matches; }
@@ -960,7 +962,7 @@ messagesEl.addEventListener('click', async (e) => {
   const msg = state.chat.messages[idx];
   switch (act.dataset.msgAct) {
     case 'copy':
-      await copyText(msg.content);
+      await copyText(msg.role==='assistant'&&assistantPresentation(state.mode,state.settings.persona,msg)?richCopy(splitThinking(msg).content):msg.content);
       act.innerHTML = ICONS.check;
       setTimeout(() => (act.innerHTML = ICONS.copy), 1500);
       break;
@@ -1243,6 +1245,8 @@ function thinkingNow(thinking) {
   return line.length > 110 ? `${line.slice(0, 107).replace(/\s+\S*$/, '')}…` : line;
 }
 
+document.getElementById('messages').addEventListener('input',e=>updateCalculator(e.target));
+
 function updateAssistantEl(el, m) {
   const polished=assistantPresentation(state.mode,state.settings.persona,m);
   el.classList.toggle('assistant-polished',polished);
@@ -1261,7 +1265,7 @@ function updateAssistantEl(el, m) {
     const now = stillThinking && !open && !polished ? thinkingNow(thinking) : '';
     if (now) html += `<div class="think-live" aria-live="polite">${escapeHtml(now)}</div>`;
   }
-  if (content) html += '<div class="md">'+renderMarkdown(content)+'</div>';
+  if (content) html += '<div class="md">'+(polished?renderAnswer(content,renderMarkdown,!!m.streaming):renderMarkdown(content))+'</div>';
   const sources=polished&&!m.streaming?sourcesFromTools(m.tools):[];
   if(sources.length){
     html+='<details class="answer-sources"><summary>Sources · '+sources.length+'</summary><div class="answer-source-list">'+sources.map(s=>'<a href="'+escapeHtml(s.url)+'" target="_blank" rel="noopener noreferrer"><span class="source-host">'+escapeHtml(s.host)+' · '+(s.read?'Page retrieved':'Search result')+'</span><strong>'+escapeHtml(s.title)+'</strong></a>').join('')+'</div></details>';
@@ -1308,7 +1312,7 @@ function updateAssistantEl(el, m) {
       : /```(graph|plot)/.test(content) ? ['Explain the graph', 'Where do they cross?', 'Show another example']
       : /```(flashcards|quiz)/.test(content) ? ['Make it harder', 'More questions', 'Explain the ones I missed', CHEAT_CHIP]
       : state.mode === 'study' ? ['Make flashcards from this', 'Quiz me on this', 'Explain it simpler', CHEAT_CHIP]
-      : polished ? suggestions(question,content,sources)
+      : polished ? suggestions(question,richCopy(content),sources)
       : /```(?!graph|plot|flashcards|quiz|canvas)/.test(content) ? ['Explain the code', 'Add comments', 'Make it simpler'] : ['Tell me more', 'Make it shorter', 'Give me an example'];
     if(chips.length)el.querySelector('.body').insertAdjacentHTML('beforeend', `<div class="followups">${chips.map((c) => `<button type="button" data-followup="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join('')}</div>`);
   }
@@ -3606,7 +3610,7 @@ function openPreviewTab(src, title) {
 
 /** Right after she finishes building something visual, show it running. */
 function autoPreview(el) {
-  if (state.settings.auto_preview === false) return;
+  if (state.settings.auto_preview === false || state.status.gameguard?.protected || el.classList.contains('assistant-polished')) return;
   const blocks = [...el.querySelectorAll('.code-block')].filter((b) => b.querySelector('[data-preview]'));
   const main = blocks.find((b) => LANG_OF(b) !== 'svg' && /<(html|body|canvas|div)/i.test(b.querySelector('code').innerText)) || blocks.at(-1);
   if (!main || main.querySelector('.html-preview')) return;

@@ -1463,3 +1463,34 @@ dialog::backdrop {transition:background-color 180ms ease,overlay 200ms allow-dis
 .source-host {font-size:11px;color:var(--text-3);}
 :root[data-gameguard="on"] .assistant-polished .avatar {animation:none!important;}
 @media(max-width:600px){.assistant-polished .md {font-size:14.5px;}.answer-source-list {grid-template-columns:1fr;}}
+
+/* Athena Rich UI: static, local, no animations or GPU-specific rendering. */
+.athena-rich {margin:14px 0;max-width:100%;font-size:14px;}
+.rich-visual {border:1px solid var(--border);border-radius:13px;padding:15px;background:var(--bg-side);overflow-wrap:anywhere;}
+.rich-title {font-size:15px;font-weight:650;margin:0 0 12px;color:var(--text);}
+.rich-note,.rich-checklist small {color:var(--text-3);font-size:12px;margin:10px 0 0;}
+.rich-plain {display:none;white-space:pre-wrap;overflow-wrap:anywhere;}
+:root[data-gameguard="on"] .rich-visual,:root[data-rich-ui="off"] .rich-visual {display:none;}
+:root[data-gameguard="on"] .rich-plain,:root[data-rich-ui="off"] .rich-plain {display:block;}
+.rich-pending,.rich-invalid {font-size:13px;color:var(--text-3);}
+.rich-metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;}
+.rich-metrics>div {border:1px solid var(--border);border-radius:9px;padding:10px;display:flex;flex-direction:column;gap:3px;min-width:0;}
+.rich-metrics span {font-size:12px;color:var(--text-2);}
+.rich-metrics strong {font-size:21px;line-height:1.3;font-variant-numeric:tabular-nums;}
+.rich-bars {display:grid;gap:12px;}
+.rich-bar-label {display:flex;justify-content:space-between;gap:8px;font-size:13px;}
+.rich-track {height:8px;background:var(--bg-active);border-radius:5px;margin-top:5px;overflow:hidden;}
+.rich-track>div {height:100%;background:var(--accent);border-radius:5px;}
+.rich-checklist {display:grid;gap:7px;}
+.rich-checklist label {display:flex;align-items:start;gap:8px;}
+.rich-checklist input {accent-color:var(--accent);margin-top:5px;flex:none;}
+.rich-checklist input:checked+span {text-decoration:line-through;color:var(--text-3);}
+.rich-calc-inputs {display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;}
+.rich-calc-inputs label {font-size:12px;color:var(--text-2);}
+.rich-calc-inputs input {display:block;width:100%;min-width:0;margin-top:5px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg-input);color:var(--text);}
+.rich-calc output {display:block;margin-top:12px;font-size:24px;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
+.rich-visual details {border-top:1px solid var(--border);padding:8px 0;}
+.rich-visual summary {cursor:pointer;}
+.rich-visual details p {margin:8px 0 0;}
+.rich-visual table {margin-bottom:0;max-width:100%;}
+.athena-rich * {animation:none!important;transition:none!important;}

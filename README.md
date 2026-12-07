@@ -181,3 +181,6 @@ Assistant mode uses a dedicated direct, context-aware response policy and readab
 
 ### Companion personality
 Choose Candid, Playful or Relaxed in Settings → Personality. Companion supports frank discussion, natural humor and user-directed banter. Assistant remains separate, and PC action approvals remain unchanged.
+
+### Rich displays
+Assistant mode can optionally use lightweight cards, bar comparisons, tables, checklists, calculators and details. GameGuard switches them to text. Settings → How she answers controls the preference. No generated JavaScript or 3D rendering is used by these components. Checklist changes are temporary.

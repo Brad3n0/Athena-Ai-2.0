@@ -52,3 +52,6 @@ The built-in Assistant persona gets a dedicated response-quality policy in Assis
 
 ## Companion personality
 Companion has a candid conversational default with configurable playful and relaxed tones, natural humor, mature-topic discussion and user-led banter. Tone affects Companion chat and voice only; Assistant quality policy and existing tool authorization are unchanged. This is a personality prompt, not a guarantee that any model will obey every request. No extra model calls are required. Model behavior and Windows settings still need live testing.
+
+## Lightweight Rich UI
+Assistant chat supports at most two bounded athena-ui JSON displays per reply: metrics, comparison bars, tables, temporary checklists, fixed arithmetic calculators and expandable details. Values are validated and escaped; no model-authored scripts or HTML, remote assets, timers, additional inference or WebGL. GameGuard and a user preference switch visuals to text. Assistant automatic HTML previews are disabled; automatic Code previews are suspended during protection. Manual preview controls remain. Windows GPU stability and live integration still need testing; this does not guarantee prevention of GPU resets.
