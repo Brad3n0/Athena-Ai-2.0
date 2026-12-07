@@ -1,0 +1,808 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Athena AI</title>
+  <link rel="icon" href="logo.svg" type="image/svg+xml" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="icon-180.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Athena" />
+  <meta name="theme-color" content="#10151f" />
+  <link rel="stylesheet" href="vendor/katex/katex.min.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div class="app" id="app">
+  <!-- ============ Sidebar ============ -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-top">
+      <div class="brand">
+        <span data-logo></span>
+        <span>Athena AI</span>
+      </div>
+      <button class="icon-btn" id="closeSidebar" title="Close sidebar">
+        <svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+      </button>
+    </div>
+
+    <button class="new-chat" id="newChat">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+      New chat
+    </button>
+
+    <div class="search">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="searchChats" placeholder="Search chats &amp; messages" />
+    </div>
+
+    <div class="projects" id="projectList"></div>
+    <nav class="chat-list" id="chatList"></nav>
+
+    <div class="sidebar-bottom">
+      <button class="side-link" id="openBrain">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/><path d="M12 4v5.5M12 14.5V20M4 12h5.5M14.5 12H20"/></svg>
+        Athena's Brain
+      </button>
+      <button class="side-link" id="openSaved">
+        <svg viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>
+        Saved
+      </button>
+      <button class="side-link" id="openDecks">
+        <svg viewBox="0 0 24 24"><rect x="3" y="6" width="14" height="14" rx="2"/><path d="M7 3h12a2 2 0 0 1 2 2v12"/></svg>
+        Decks <span class="badge" id="deckBadge" hidden>0</span>
+      </button>
+      <a class="side-link" id="openGuide" href="guide.html" target="_blank" rel="noopener" title="Everything Athena can do">
+        <svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M9 7h6M9 11h6"/></svg>
+        Athena AI Guide
+      </a>
+      <button class="side-link" id="openSettings">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        Settings
+      </button>
+      <button class="side-link" id="lockBtn" hidden>
+        <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+        Lock Athena
+      </button>
+      <div class="status" id="status"><span class="dot"></span><span id="statusText">Connecting…</span></div>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+
+  <!-- ============ Main ============ -->
+  <main class="main">
+    <canvas class="stars" id="stars" aria-hidden="true"></canvas>
+    <div class="drop-zone" id="dropZone" hidden><div>Drop files for Athena</div></div>
+    <header class="topbar">
+      <button class="icon-btn" id="openSidebar" title="Open sidebar">
+        <svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+      </button>
+      <div class="model-picker">
+        <button class="model-btn" id="modelBtn">
+          <span class="ready-dot" id="readyDot" title=""></span>
+          <span id="modelName">Select a model</span>
+          <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="model-menu" id="modelMenu" hidden></div>
+      </div>
+      <div class="mode-switch" id="modeSwitch" role="tablist">
+        <button data-mode="assistant" class="active" role="tab">
+          <svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Assistant
+        </button>
+        <button data-mode="code" role="tab">
+          <svg viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg>Code
+        </button>
+        <button data-mode="study" role="tab">
+          <svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5M8 7h8M8 11h6"/></svg>Study
+        </button>
+      </div>
+      <div class="spacer"></div>
+      <button class="top-pill" id="canvasBtn" title="Writing canvas: write and edit documents with Athena">
+        <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><span>Write</span>
+      </button>
+      <button class="top-pill" id="pdfBtn" title="PDF viewer: read a PDF next to the chat">
+        <svg viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6z"/><path d="M15 2v5h5"/></svg><span>PDF</span>
+      </button>
+      <button class="icon-btn" id="newChatTop" title="New chat">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+    </header>
+
+    <div class="banner" id="banner" hidden></div>
+
+    <section class="messages" id="messages"></section>
+
+    <button type="button" class="jump-btn" id="jumpBtn" title="Jump to the latest message" hidden>
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
+    </button>
+    <div class="focus-widget" id="focusWidget" hidden>
+      <div class="focus-orb" id="focusOrb"></div>
+      <div class="focus-info">
+        <div class="focus-label" id="focusLabel">Focus</div>
+        <div class="focus-time" id="focusTime">25:00</div>
+      </div>
+      <div class="focus-btns">
+        <button type="button" class="icon-btn" id="focusPause" title="Pause"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg></button>
+        <button type="button" class="icon-btn" id="focusStop" title="Stop"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+    </div>
+    <div class="composer-wrap">
+      <form class="composer" id="composer">
+        <div class="slash-menu" id="slashMenu" hidden></div>
+        <div class="workspace-chip" id="workspaceChip" hidden></div>
+        <div class="workspace-chip compare-chip" id="compareChip" hidden></div>
+        <div class="attachments" id="attachments"></div>
+        <textarea id="input" rows="1" placeholder="Message Athena" autocomplete="off"></textarea>
+        <div class="composer-row">
+          <label class="icon-btn" title="Attach files (code, text, images)">
+            <input type="file" id="fileInput" multiple hidden />
+            <svg viewBox="0 0 24 24"><path d="m21 12-8.5 8.5a5 5 0 0 1-7-7L14 5a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 8"/></svg>
+          </label>
+          <button type="button" class="icon-btn" id="folderBtn" title="Open a code project folder">
+            <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="m10 11-2 2 2 2M14 11l2 2-2 2"/></svg>
+          </button>
+          <button type="button" class="icon-btn" id="shotBtn" title="Show Athena your screen (screenshot in 3 seconds)">
+            <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+          </button>
+          <button type="button" class="think-btn research-btn" id="researchBtn" title="Deep research: she searches the web, reads many sources while you watch, and writes a cited report">🔭<span class="lbl"> Research</span></button>
+          <button type="button" class="think-btn" id="thinkBtn" title="How hard Athena thinks (click to change)"></button>
+          <div class="spacer"></div>
+          <button type="button" class="icon-btn" id="micBtn" title="Dictate">
+            <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+          </button>
+          <button type="button" class="voice-btn" id="voiceBtn" title="Talk to Athena (voice mode)">
+            <svg viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>
+          </button>
+          <button type="submit" class="send-btn" id="sendBtn" title="Send" hidden>
+            <svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+          </button>
+          <button type="button" class="send-btn" id="stopBtn" title="Stop" hidden>
+            <svg viewBox="0 0 24 24" class="fill"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
+          </button>
+        </div>
+      </form>
+    </div>
+  </main>
+
+  <!-- ============ Writing canvas ============ -->
+  <aside class="canvas" id="canvas" hidden>
+    <header id="canvasHead">
+      <input id="canvasTitle" placeholder="Untitled document" />
+      <span class="muted small" id="canvasWords"></span>
+      <button type="button" class="stop-btn" data-cv="stop" hidden>■ Stop</button>
+      <button type="button" class="icon-btn" data-cv="undo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+      <button type="button" class="icon-btn" data-cv="highlight" title="AI highlights (from the last Oracle reading)" hidden><svg viewBox="0 0 24 24"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg></button>
+      <button type="button" class="icon-btn" data-cv="preview" title="Preview formatting"><svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+      <button type="button" class="icon-btn" data-cv="copy" title="Copy all"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
+      <button type="button" class="icon-btn" data-cv="print" title="Print (or save as PDF)"><svg viewBox="0 0 24 24"><path d="M7 9V3h10v6M7 18H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="7" y="14" width="10" height="7"/></svg></button>
+      <button type="button" class="icon-btn" data-cv="download" title="Download (.md)"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></button>
+      <button type="button" class="icon-btn" data-cv="close" title="Close canvas"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <textarea id="canvasText" spellcheck="true" placeholder="Start writing, paste something in, or tell Athena what to write below…"></textarea>
+    <div class="md canvas-preview" id="canvasPreview" hidden></div>
+    <div class="canvas-hl" id="canvasHighlight" hidden title="Click to go back to editing"></div>
+    <div class="canvas-report" id="canvasReport" hidden></div>
+    <div class="canvas-bar" id="canvasBar"><span id="canvasBarLabel" class="muted small"></span></div>
+    <form class="canvas-ask" id="canvasAsk">
+      <input id="canvasAskInput" placeholder="Ask for a change, e.g. “add a conclusion” or “write a cover letter for…”" />
+      <button type="submit" class="primary">Go</button>
+    </form>
+  </aside>
+
+  <!-- ============ PDF viewer ============ -->
+  <aside class="pdfview" id="pdfView" hidden>
+    <header>
+      <span class="pdf-icon">📄</span>
+      <span class="pdf-name" id="pdfName">PDF viewer</span>
+      <button type="button" class="pdf-act" data-pv="open" title="Open a PDF from your PC">Open…</button>
+      <button type="button" class="pdf-act" data-pv="canvas" title="Copy its text into the writing canvas, to edit it, Mortalize it or ask the Oracle" disabled>📝 Open in canvas</button>
+      <button type="button" class="icon-btn" data-pv="close" title="Close the PDF viewer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <div class="pdf-empty" id="pdfEmpty">
+      <div class="pdf-empty-icon">📄</div>
+      <p>Drop a PDF here, or <button type="button" class="link" data-pv="open">open one from your PC</button>.</p>
+    </div>
+    <iframe id="pdfFrame" title="PDF" hidden></iframe>
+    <input type="file" id="pdfInput" accept=".pdf,application/pdf" hidden />
+  </aside>
+
+  <!-- ============ Saved replies drawer ============ -->
+  <aside class="drawer" id="savedDrawer" hidden>
+    <header>
+      <h2>Saved</h2>
+      <button class="icon-btn" id="closeSaved" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <p class="muted small">Star any of Athena's replies to keep it here.</p>
+    <div class="saved-list" id="savedList"></div>
+  </aside>
+
+  <!-- ============ Flashcard decks drawer ============ -->
+  <aside class="drawer" id="decksDrawer" hidden>
+    <header>
+      <h2>Flashcard decks</h2>
+      <button class="icon-btn" id="closeDecks" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <div class="streak" id="streakBox" hidden></div>
+    <p class="muted small">Save flashcards from any chat with 💾, then review what's due each day. Cards you miss come back sooner.</p>
+    <button type="button" class="primary" id="reviewAll" hidden>Review all due cards</button>
+    <div class="deck-list" id="deckList"></div>
+  </aside>
+
+</div>
+
+<!-- ============ Voice overlay ============ -->
+<div class="voice-overlay" id="voiceOverlay" hidden>
+  <div class="voice-top">
+    <span class="voice-model" id="voiceModel"></span>
+  </div>
+  <div class="avatar-stage" id="avatarStage" title="Tap to interrupt"></div>
+  <div class="voice-state" id="voiceState">Starting…</div>
+  <div class="voice-caption" id="voiceCaption"></div>
+  <div class="voice-controls">
+    <button class="round" id="voiceMute" title="Mute microphone">
+      <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg>
+    </button>
+    <button class="round" id="voiceEnd" title="End voice chat">
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+</div>
+
+<!-- ============ Settings ============ -->
+<dialog class="settings" id="settings">
+  <form method="dialog" class="settings-inner">
+    <header>
+      <h2>Settings</h2>
+      <button class="icon-btn" value="close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <div class="settings-body">
+      <nav class="tabs">
+        <button type="button" data-tab="answers" class="active">Personality</button>
+        <button type="button" data-tab="appearance">Appearance</button>
+        <button type="button" data-tab="about">About you</button>
+        <button type="button" data-tab="voice">Voice</button>
+        <button type="button" data-tab="models">Brain &amp; models</button>
+        <button type="button" data-tab="abilities">Abilities</button>
+        <button type="button" data-tab="jarvis">Routines &amp; alerts</button>
+        <button type="button" data-tab="system">Privacy &amp; system</button>
+      </nav>
+
+      <section data-panel="answers">
+        <label>Your name <input id="setName" placeholder="What should Athena call you?" /></label>
+        <label>Custom instructions
+          <textarea id="setInstructions" rows="4" placeholder="e.g. I'm learning Python. Keep explanations beginner friendly."></textarea>
+        </label>
+        <label>Your birthday <span class="muted small">(Athena will celebrate with you)</span> <input type="date" id="setBirthday" /></label>
+        <h3>Personality</h3>
+        <label>Who she is <select id="setPersona"></select></label>
+        <label>Voice for this personality <select id="setPersonaVoice"><option value="">Same as usual (Settings → Voice)</option></select></label>
+        <details class="persona-editor" id="personaEditor">
+          <summary>Create your own personality</summary>
+          <ul class="memories" id="personaList"></ul>
+          <input id="personaName" placeholder="Name, e.g. Gym Bro, Pirate, Therapist-style listener" />
+          <textarea id="personaText" rows="3" placeholder="How should she act? e.g. Talk like a laid-back surfer, keep it short and funny."></textarea>
+          <select id="personaVoice"><option value="">Voice: same as usual</option></select>
+          <button type="button" class="ghost" id="personaSave">Save personality</button>
+        </details>
+        <h3>How she answers</h3>
+        <label>Answer style
+          <select id="setAnswerStyle"><option value="classic">Classic — natural, conversational answers</option><option value="polished">Polished — direct answer first, then headings, bullets and a bottom line</option></select>
+        </label>
+        <label>Reply length
+          <select id="setReplyLength"><option value="short">Short — quick, to-the-point answers</option><option value="normal">Normal</option><option value="detailed">Detailed — thorough explanations with examples</option></select>
+        </label>
+        <label class="check"><input type="checkbox" id="setAutoPreview" /> Show websites, games and apps she builds running right away (live preview)</label>
+        <label class="check"><input type="checkbox" id="setDirect" /> Direct mode — straight answers, no lecturing or unnecessary disclaimers</label>
+
+        <label>Thinking
+          <select id="setThinkLevel"><option value="quick">⚡ Quick — fastest answers</option><option value="normal">Normal</option><option value="deep">🧠 Deep — thinks longer and double-checks (slower)</option></select>
+        </label>
+      </section>
+
+      <section data-panel="appearance" hidden>
+        <label>Theme
+          <select id="setTheme"><option value="dark">Dark</option><option value="black">Black</option><option value="light">Light</option><option value="marble">Marble — white &amp; gold</option><option value="system">System</option></select>
+        </label>
+        <label class="check"><input type="checkbox" id="setShooting" /> Shooting stars now and then</label>
+        <label class="check"><input type="checkbox" id="setSeasonal" /> Seasonal effects (snow in December, falling leaves in fall, fireworks at New Year)</label>
+        <label>Accent colour</label>
+        <div class="swatches" id="accentPicker"></div>
+        <label>Text size
+          <select id="setTextSize"><option value="small">Small</option><option value="normal">Normal</option><option value="large">Large</option></select>
+        </label>
+        <label class="check"><input type="checkbox" id="setCompact" /> Compact layout (fit more on screen)</label>
+        <label class="check"><input type="checkbox" id="setReduceMotion" /> Reduce animations (no sliding or fading; handy while gaming)</label>
+        <label class="check"><input type="checkbox" id="setSounds" /> Soft sounds when you send a message and when she finishes</label>
+      </section>
+
+      <section data-panel="about" hidden>
+        <p class="muted small">Everything Athena has learned about you. It stays on this PC, and every model uses it. Edit anything by clicking it.</p>
+        <label class="check"><input type="checkbox" id="setAutoLearn" /> <span><b>Athena learns</b>: remember things you mention about yourself, and learn from 👍 / 👎 and your corrections</span></label>
+        <h3>What I know about you <span class="muted small" id="memoryCount"></span></h3>
+        <div class="about-add" id="memoryAdd"><input id="memoryNew" placeholder="Add something, e.g. “I'm in 11th grade”" maxlength="500" /><button type="button" class="ghost">Add</button></div>
+        <ul class="memories" id="memoryList"></ul>
+        <h3>How you like answers <span class="muted small" id="lessonCount"></span></h3>
+        <p class="muted small" style="margin-top:-6px">Lessons from your 👍 / 👎 and corrections. She follows these in every chat.</p>
+        <div class="about-add" id="lessonAdd"><input id="lessonNew" placeholder="Add a rule, e.g. “Always show the final answer in bold”" maxlength="240" /><button type="button" class="ghost">Add</button></div>
+        <ul class="memories" id="lessonList"></ul>
+        <button type="button" class="ghost danger" id="forgetAll">Forget everything she's learned</button>
+
+        <h3>🌱 How Athena grows</h3>
+        <label class="check"><input type="checkbox" data-setting="library_enabled" data-default-on /> <span><b>Her library</b>: keep what she looks up (searches, pages, research, sports stats) and answers you 👍, so she already knows it next time</span></label>
+        <label class="check"><input type="checkbox" data-setting="reflection_enabled" data-default-on /> <span><b>Nightly reflection</b>: once a day, in the evening when the PC is idle (never during games), she reviews the day's chats and writes lessons above for what to do better</span></label>
+        <p class="small" id="growthInfo"></p>
+        <ul class="memories" id="reflectionList"></ul>
+        <div class="row-buttons"><button type="button" class="ghost" id="reflectNow">Reflect on today now</button>
+          <button type="button" class="ghost danger" id="libraryClear">Clear her library</button></div>
+
+        <h3>Your mood <span class="muted small" id="moodCount"></span></h3>
+        <label class="check"><input type="checkbox" id="setEmotions" /> <span>Notice how I seem in each message and adapt to it (it's worked out on this PC from my words and emoji; nothing is sent anywhere)</span></label>
+        <ul class="mood-days" id="moodDays"></ul>
+        <button type="button" class="ghost" id="moodClear">Clear my mood history</button>
+      </section>
+
+      <section data-panel="voice" hidden>
+        <h3 style="margin-top:0">Voice</h3>
+        <label>Microphone
+          <select id="setMic"><option value="">Windows default</option></select>
+        </label>
+        <div class="mic-test"><button type="button" class="ghost" id="micTest">🎙 Test my mic</button><div class="mic-meter"><i id="micMeter"></i></div><span class="muted small" id="micTestNote"></span></div>
+        <label>Voice engine
+          <select id="setTtsEngine">
+            <option value="auto">Natural voice (Kokoro, offline) — recommended</option>
+            <option value="system">System voices (Windows)</option>
+            <option value="custom">Custom voice (learned from a recording)</option>
+          </select>
+        </label>
+        <p class="muted small" id="kokoroStatus"></p>
+        <details class="custom-voice" id="customVoiceBox">
+          <summary>🎙 Custom voice</summary>
+          <p class="small" id="cvStatus"></p>
+          <p class="muted small">Give Athena a 10–30 second recording of one person talking calmly, with no music or other voices. She learns the voice on this PC; the recording never leaves it. English only (other languages use the natural voice).</p>
+          <ul class="cv-list" id="cvList"></ul>
+          <div class="cv-add">
+            <b class="small">Add a voice</b>
+            <label>Recording <input type="file" id="cvFile" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac" /></label>
+            <label>Whose voice is it? <input id="cvName" placeholder="e.g. Sarah" maxlength="40" /></label>
+            <label class="check"><input type="checkbox" id="cvConsent" /> <span>This person has given me permission to use their voice</span></label>
+            <div class="cv-actions"><button type="button" class="primary" id="cvSave">Add voice</button></div>
+          </div>
+        </details>
+        <label class="check"><input type="checkbox" id="setAdaptiveVoice" /> <span><b>Adaptive voice</b>: her voice follows your mood (softer and slower when you're down or stressed, livelier when you're excited)</span></label>
+        <label>Language
+          <select id="setLanguage">
+            <option value="en">English</option>
+            <option value="auto">Match whatever language I speak (auto-detect)</option>
+            <option value="es">Español</option><option value="fr">Français</option><option value="de">Deutsch</option>
+            <option value="it">Italiano</option><option value="pt">Português</option><option value="nl">Nederlands</option>
+            <option value="pl">Polski</option><option value="ru">Русский</option><option value="uk">Українська</option>
+            <option value="tr">Türkçe</option><option value="ar">العربية</option><option value="hi">हिन्दी</option>
+            <option value="ja">日本語</option><option value="ko">한국어</option><option value="zh">中文</option>
+            <option value="vi">Tiếng Việt</option><option value="tl">Filipino</option>
+          </select>
+        </label>
+        <p class="muted small" id="languageStatus"></p>
+        <label>Natural voice <select id="setKokoroVoice"></select></label>
+        <label>System voice <select id="setVoice"></select></label>
+        <label>Speaking speed <input type="range" id="setRate" min="0.6" max="1.6" step="0.05" /></label>
+        <label>Voice pitch <span class="muted small">(lower = sultrier, higher = cuter)</span> <input type="range" id="setPitch" min="0.85" max="1.35" step="0.01" /></label>
+        <button type="button" class="ghost" id="testVoice">▶ Test voice</button>
+        <label class="check" style="margin-top:14px"><input type="checkbox" id="setBargeIn" /> Interrupt her just by talking (works best with headphones)</label>
+        <label class="check"><input type="checkbox" id="setVoiceSleep" /> Doze after a minute of silence (tap the orb or say “Hey Athena” to wake her)</label>
+        <label class="check"><input type="checkbox" id="setAutoSpeak" /> Read every reply aloud in text chats</label>
+
+        <h3>“Hey Athena”</h3>
+        <label class="check"><input type="checkbox" id="setWake" /> Listen for “Hey Athena” and start talking hands-free</label>
+        <p class="muted small" id="wakeStatus"></p>
+
+        <h3>Listening</h3>
+        <label>Speech recognition (Whisper) model
+          <select id="setWhisper">
+            <option value="tiny.en">tiny.en — fastest</option>
+            <option value="base.en">base.en — fast (recommended)</option>
+            <option value="small.en">small.en — more accurate</option>
+            <option value="medium.en">medium.en — very accurate, slow on CPU</option>
+            <option value="large-v3-turbo">large-v3-turbo — best, multilingual, use with GPU</option>
+          </select>
+        </label>
+        <label>Run Whisper on
+          <select id="setWhisperDevice"><option value="cpu">CPU (works everywhere)</option><option value="cuda">NVIDIA GPU (CUDA)</option></select>
+        </label>
+        <p class="muted small" id="whisperStatus"></p>
+      </section>
+
+      <section data-panel="models" hidden>
+        <div id="engineBox" style="margin-bottom:18px">
+          <h3 style="margin-top:0">🧠 Engine</h3>
+          <label>What runs Athena's brain
+            <select id="setEngine">
+              <option value="builtin">Athena's Brain</option>
+              <option value="ollama">Ollama</option>
+            </select>
+          </label>
+          <label id="brainRow">Her brain <span class="muted small">(one model that does everything; downloads once)</span> <select id="setBrain"></select></label>
+          <p class="muted small" id="engineNote"></p>
+          <p class="small" id="brainUpgrade" hidden></p>
+          <div class="engine-update small" id="engineUpdate" hidden></div>
+          <button type="button" class="ghost" id="engineCleanup">Free space: delete brains I'm not using</button>
+        </div>
+        <label class="check"><input type="checkbox" id="setAutoRoute" /> <span><b>✨ Auto</b>: in the Assistant tab, pick the best model for each message (code → Code model, math &amp; school → Study model, pictures → Vision model, everything else → Assistant model)</span></label>
+        <label class="check"><input type="checkbox" id="setPreload" /> Load my model in the background when Athena opens (so the first reply is fast)</label>
+        <label>Keep models loaded after use
+          <select id="setKeepAlive">
+            <option value="5m">5 minutes (frees graphics memory sooner)</option>
+            <option value="30m">30 minutes (recommended)</option>
+            <option value="1h">1 hour</option>
+            <option value="-1">Always (until you restart the PC or quit Ollama)</option>
+          </select>
+        </label>
+        <p class="muted small" style="margin-top:-6px">A loaded model answers right away. It uses graphics card memory, so games may run slower while it's loaded; pick a shorter time if you game a lot.</p>
+        <label class="check"><input type="checkbox" id="setOllamaBoost" /> <span><b>⚡ Speed boost</b>: flash attention + compact chat memory, for her own engine and Ollama. Uses about half the graphics memory for the chat, so more of her brain fits on the card and replies come out faster. Takes effect the next time her brain loads (Ollama restarts once).</span></label>
+        <label class="check"><input type="checkbox" id="setAutoRecover" /> <span><b>🩹 Self-repair</b>: if Ollama crashes or freezes in the middle of a reply, restart it and try again automatically</span></label>
+        <label>Chat memory (how much of the chat she reads at once)
+          <select id="setContextSize">
+            <option value="8192">Normal (8K) — uses the least graphics memory</option>
+            <option value="16384">Long (16K) — recommended</option>
+            <option value="32768">Very long (32K) — for big documents; needs more memory</option>
+          </select>
+        </label>
+        <button type="button" class="ghost" id="bestModels">✨ Use the best models for my PC</button>
+        <p class="muted small" id="bestModelsNote"></p>
+        <details class="settings-advanced">
+          <summary>Advanced: a model for each job, downloads and installed models</summary>
+          <p class="muted small">✨ Auto and “Use the best models for my PC” handle this for you. Change these only if you want a specific model for a job.</p>
+        <label>Assistant model <select id="setModelAssistant"></select></label>
+        <label>Code model <select id="setModelCode"></select></label>
+        <label>Voice model <span class="muted small">(pick a fast one)</span> <select id="setModelVoice"></select></label>
+        <label>Study model <span class="muted small">(for the Study tab — best: qwen3:14b)</span> <select id="setModelStudy"></select></label>
+        <label>Vision model <span class="muted small">(for "what's on my screen?", photos of worksheets and images)</span> <select id="setModelVision"></select></label>
+        <label>Model for changing herself <span class="muted small">(“fix yourself”: one that fits on your graphics card is fastest and most reliable, e.g. qwen3:14b)</span> <select id="setSelfModel"></select></label>
+
+        <div id="ollamaDownloads">
+        <h3>Download an Ollama model</h3>
+        <p class="muted small">Only for the Ollama engine. Needs internet once. Pick based on your graphics card memory (VRAM). Bigger = smarter but slower.</p>
+        <div class="recommend" id="recommend"></div>
+        <div class="pull-row">
+          <input id="pullName" placeholder="any model from ollama.com/library, e.g. qwen3:8b" />
+          <button type="button" class="primary" id="pullBtn">Download</button>
+        </div>
+        <div class="progress" id="pullProgress" hidden><div class="bar"></div><span></span></div>
+        </div>
+
+        <h3>Installed</h3>
+        <ul class="installed" id="installed"></ul>
+        </details>
+      </section>
+
+      <section data-panel="abilities" hidden>
+        <label class="check offline-switch"><input type="checkbox" id="setOffline" /> <span><b>✈️ Offline mode</b>: nothing reaches the internet. No web search or research, no update checks, YouTube, GitHub, weather or messaging. Chat, voice, files, PC control, photos, pictures and your models keep working.</span></label>
+        <p class="muted small" style="margin-top:0">What Athena can do for you. These need a tool-capable model (gpt-oss, qwen3, llama3.1…).</p>
+        <label class="check"><input type="checkbox" id="setTools" /> Reminders &amp; timers</label>
+        <label class="check"><input type="checkbox" id="setMemory" /> Memory — remembers things you tell her, across all chats</label>
+        <label class="check"><input type="checkbox" id="setFiles" /> Files — find, read, move, organize, create and delete files</label>
+        <label class="check"><input type="checkbox" id="setWeb" /> Web — search the internet, read pages, check the weather (when you're online)</label>
+        <label class="check"><input type="checkbox" data-setting="sports_enabled" data-default-on /> Sports — live scores, stats, injuries, and pick checks for PrizePicks / Underdog (needs Web)</label>
+        <label class="check"><input type="checkbox" id="setPc" /> PC control — open apps, volume, music, lock/shutdown, clipboard</label>
+        <label class="check"><input type="checkbox" id="setScreen2" /> Screen — "what's on my screen?" (needs a vision model)</label>
+        <label class="check"><input type="checkbox" id="setCode" /> Run code — she can run Python to check her work (always asks first)</label>
+        <label class="check"><input type="checkbox" id="setDocs" /> Documents — search your Knowledge folders</label>
+        <label class="check"><input type="checkbox" id="setConfirm" /> Ask me before she moves, writes or deletes anything</label>
+        <label class="check"><input type="checkbox" id="setScreen" /> Show her work on my screen (opens folders in File Explorer and pages in the browser as she works)</label>
+        <label>Folders Athena may use <span class="muted small">(one per line)</span>
+          <textarea id="setFolders" rows="5" spellcheck="false"></textarea>
+        </label>
+        <p class="muted small" style="margin-top:-8px">Leave empty to use your Desktop, Documents, Downloads, Pictures, Music and Videos. She can't see anything outside these.</p>
+
+        <h3 id="secDocs">📚 Your documents</h3>
+        <p class="muted small">Point Athena at folders of notes, PDFs and Word documents, then ask about them: <i>“what does my lease say about pets?”</i> Everything is indexed and searched on your PC.</p>
+        <label>Knowledge folders <span class="muted small">(one per line)</span>
+          <textarea id="setKnowledge" rows="4" spellcheck="false" placeholder="C:\Users\you\Documents\School&#10;C:\Users\you\Documents\Work"></textarea>
+        </label>
+        <label>Embedding model
+          <select id="setEmbed">
+            <option value="nomic-embed-text">nomic-embed-text — fast, recommended (270 MB)</option>
+            <option value="mxbai-embed-large">mxbai-embed-large — more accurate (670 MB)</option>
+            <option value="embeddinggemma">embeddinggemma — Google, multilingual (620 MB)</option>
+          </select>
+        </label>
+        <div class="pull-row">
+          <button type="button" class="primary" id="indexBtn">Index now</button>
+          <button type="button" class="ghost" id="embedPull">Download embedding model</button>
+        </div>
+        <div class="progress" id="indexProgress" hidden><div class="bar"></div><span></span></div>
+        <p class="muted small" id="indexStatus"></p>
+
+        <h3 id="secConnections">☀ Weather &amp; morning briefing</h3>
+        <label>Home city <input id="setCity" placeholder="e.g. Chicago or Springfield, IL" /></label>
+        <label>Units
+          <select id="setUnits"><option value="imperial">°F, mph</option><option value="metric">°C, km/h</option></select>
+        </label>
+        <label>Morning briefing at <span class="muted small">(Athena greets you with the weather, your tasks and reminders)</span>
+          <input type="time" id="setBriefing" />
+        </label>
+        <div class="pull-row">
+          <button type="button" class="ghost" id="testWeather">Test weather</button>
+          <button type="button" class="ghost" id="briefNow">☀ Brief me now</button>
+        </div>
+        <p class="muted small" id="weatherStatus"></p>
+
+        <h3>Image generation</h3>
+        <p class="muted small">Athena makes pictures with an image generator on your PC and finds it by herself. Easiest: install the free <b>ComfyUI Desktop</b> app (<a href="https://www.comfy.org/download" target="_blank" rel="noopener">comfy.org/download</a>; works with AMD Radeon and NVIDIA cards), open it, and download an image model from its <b>Templates</b> (e.g. SDXL or Flux). Keep ComfyUI open and just ask Athena: “make a picture of…”. Stable Diffusion WebUI Forge (started with <code>--api</code>) works too.</p>
+        <label class="check"><input type="checkbox" id="setImagesEnabled" /> Let Athena make pictures</label>
+        <label>Image model <select id="setImageModel"><option value="">Best one found</option></select></label>
+        <label>Address <span class="muted small">(only if Athena doesn't find it)</span> <input id="setImageApi" placeholder="found automatically" /></label>
+        <button type="button" class="ghost" id="testImages">Find my image generator</button>
+        <p class="muted small" id="imagesStatus"></p>
+
+        <h3>GitHub</h3>
+        <p class="muted small">Athena can put your projects on your GitHub: <i>“upload my portfolio site folder to GitHub”</i>, or in Code mode <i>“put this on my GitHub”</i>. She creates the repository on your account, uploads it and gives you the link. You approve each upload first.</p>
+        <p class="small" id="ghStatus">Checking…</p>
+        <div class="pull-row"><button type="button" class="ghost" id="ghConnect">Connect GitHub</button></div>
+        <label class="check"><input type="checkbox" id="setGithubPrivate" /> Make new repositories private (only you can see them)</label>
+
+        <h3>Smart home</h3>
+        <p class="muted small">Connect <b>Home Assistant</b> to control lights, thermostats, locks and more. Create a token in Home Assistant → your profile → Security → Long-lived access tokens.</p>
+        <label>Home Assistant address <input id="setHaUrl" placeholder="http://homeassistant.local:8123" /></label>
+        <label>Access token <input id="setHaToken" type="password" autocomplete="off" /></label>
+        <button type="button" class="ghost" id="testHome">Test connection</button>
+        <p class="muted small" id="homeStatus"></p>
+      </section>
+
+      <section data-panel="jarvis" hidden>
+        <p class="muted small" style="margin-top:0">Athena can run your PC for you: say <i>"how's my PC doing?"</i>, <i>"put Discord on my second monitor"</i>,
+          <i>"message Jake on Discord that I'm running late"</i>, or a routine phrase like <i>"game time"</i>.</p>
+
+        <h3>⚡ Routines</h3>
+        <p class="muted small">One phrase, several steps. Say the phrase (typed or out loud) and she does them all.</p>
+        <div id="routineList" class="jv-list"></div>
+        <button type="button" class="ghost" id="routineNew">+ New routine</button>
+        <div class="jv-editor" id="routineEditor" hidden>
+          <div class="pull-row"><input id="rtIcon" class="proj-icon" maxlength="4" value="⚡" title="Emoji" /><input id="rtName" placeholder="Name, e.g. Gaming" /></div>
+          <label>Phrases that start it <span class="muted small">(comma separated)</span><input id="rtPhrases" placeholder="game time, I'm gaming, gaming mode" /></label>
+          <div class="muted small" style="margin:10px 0 4px">Steps</div>
+          <div id="rtSteps"></div>
+          <button type="button" class="ghost" id="rtAddStep">+ Add a step</button>
+          <div class="pull-row" style="justify-content:flex-end;gap:8px;margin-top:12px">
+            <button type="button" class="ghost" id="rtCancel">Cancel</button><button type="button" class="primary" id="rtSave">Save routine</button>
+          </div>
+        </div>
+
+        <h3>👥 Contacts</h3>
+        <p class="muted small">Who's who when you say "message Jake". Add their exact usernames so she opens the right chat (Discord, Instagram, Snapchat, Telegram). A phone number is needed for WhatsApp and texts, and an email address for email.</p>
+        <div id="contactList" class="jv-list"></div>
+        <div class="jv-contact-form">
+          <input id="ctName" placeholder="Name" /><input id="ctNicknames" placeholder="Nicknames (e.g. Jay, my brother)" /><input id="ctDiscord" placeholder="Discord username" /><input id="ctInstagram" placeholder="Instagram username" /><input id="ctSnapchat" placeholder="Snapchat username" /><input id="ctTelegram" placeholder="Telegram username" /><input id="ctPhone" placeholder="Phone" /><input id="ctEmail" placeholder="Email" />
+          <button type="button" class="primary" id="ctSave">Add</button>
+        </div>
+
+        <h3>🔔 Heads-ups</h3>
+        <p class="muted small">She tells you when something needs your attention (while Athena is open).</p>
+        <label class="check"><input type="checkbox" id="setAlerts" /> Heads-ups on</label>
+        <label class="check"><input type="checkbox" id="setAlertsSpeak" /> Say them out loud</label>
+        <div class="jv-alerts">
+          <label class="check"><input type="checkbox" data-alert="download" /> A download finished</label>
+          <label class="check"><input type="checkbox" data-alert="cpu" /> CPU maxed out for over a minute</label>
+          <label class="check"><input type="checkbox" data-alert="memory" /> Memory almost full</label>
+          <label class="check"><input type="checkbox" data-alert="gpu_temp" /> Graphics card running hot (NVIDIA)</label>
+          <label class="check"><input type="checkbox" data-alert="disk" /> Drive almost full</label>
+          <label class="check"><input type="checkbox" data-alert="battery" /> Battery low (laptops)</label>
+          <label class="check"><input type="checkbox" data-alert="reminder" /> 5-minute warning before reminders</label>
+        </div>
+        <button type="button" class="ghost" id="testAlert">▶ Try a heads-up</button>
+
+        <h3>🖥 PC status</h3>
+        <div id="pcStatus" class="pc-status"><button type="button" class="ghost" id="pcStatusBtn">Check my PC now</button></div>
+      </section>
+
+      <section data-panel="system" hidden>
+        <h3 style="margin-top:0" id="secUpdates">⬆️ Updates</h3>
+        <p class="small" id="updStatus">Athena checks GitHub for a newer version. Updating keeps your chats and settings, backs them up first, and restarts her.</p>
+        <ul class="upd-changes" id="updChanges" hidden></ul>
+        <div class="pull-row"><button type="button" class="ghost" id="updCheck">Check for updates</button><button type="button" class="primary" id="updApply" hidden>Update now</button></div>
+        <label class="check"><input type="checkbox" id="setUpdateCheck" /> Tell me when an update is available (checks when Athena opens)</label>
+
+        <h3 id="secHealth">🩺 Health check</h3>
+        <p class="muted small">Tries every part of Athena and shows what's working. If something shows ✗, the note says how to fix it.</p>
+        <div class="pull-row">
+          <button type="button" class="primary" id="healthRun">Check everything</button>
+          <button type="button" class="ghost" id="healthCopy" hidden>Copy report</button>
+          <button type="button" class="ghost" id="wizardAgain">Run setup again</button>
+        </div>
+        <ul class="health-list" id="healthList"></ul>
+
+        <h3 id="secPrivacy">🔒 PIN lock</h3>
+        <p class="muted small">Require a PIN to open Athena — useful if others use this PC or you use her from your phone.</p>
+        <p class="small" id="pinStatus"></p>
+        <label id="pinCurrentWrap">Current PIN <input id="pinCurrent" type="password" inputmode="numeric" autocomplete="off" /></label>
+        <label>New PIN <span class="muted small">(4–12 digits, leave empty to remove)</span> <input id="pinNew" type="password" inputmode="numeric" autocomplete="off" /></label>
+        <button type="button" class="ghost" id="pinSave">Save PIN</button>
+        <label style="margin-top:14px">Lock automatically after
+          <select id="setAutoLock"><option value="0">Never</option><option value="5">5 minutes idle</option><option value="15">15 minutes idle</option><option value="60">1 hour idle</option></select>
+        </label>
+
+        <h3>💾 Backups</h3>
+        <label class="check"><input type="checkbox" id="setAutoBackup" /> Back up automatically once a day (keeps the last 7 days)</label>
+        <p class="muted small">Each backup has all your chats, tasks, memories, lessons, voices, reminders and settings. Restoring saves a copy of how things are now first, so you can always go back.</p>
+        <ul class="bk-list" id="bkList"></ul>
+        <p class="muted small" id="bkFolder"></p>
+        <div class="pull-row">
+          <button type="button" class="ghost" id="bkNow">Back up now</button>
+          <a class="ghost file-btn" id="backupBtn" href="/api/backup">Download a backup file</a>
+          <label class="ghost file-btn">Restore from a file<input type="file" id="restoreFile" accept=".zip" hidden /></label>
+        </div>
+
+        <h3 id="secDesktop">🖥 Desktop app</h3>
+        <p class="muted small">Run Athena as a desktop app: she lives in the system tray, opens in her own window, and pops up with a shortcut from anywhere. Start it with <b>start-desktop.bat</b>.</p>
+        <p class="small" id="desktopStatus"></p>
+        <label>Open Athena shortcut <input id="setHotkey" placeholder="<ctrl>+<alt>+<space>" /></label>
+        <label>Start talking shortcut <input id="setVoiceHotkey" placeholder="<ctrl>+<alt>+v" /></label>
+        <p class="muted small" style="margin-top:-8px">Format: <code>&lt;ctrl&gt;+&lt;alt&gt;+&lt;space&gt;</code>, <code>&lt;ctrl&gt;+&lt;alt&gt;+a</code>, <code>&lt;cmd&gt;+&lt;shift&gt;+a</code>. Takes effect right away in the desktop app. Leave a box empty to turn that shortcut off. Shortcuts are ignored while a fullscreen game is in front.</p>
+        <label class="check"><input type="checkbox" id="setAutostart" /> Start Athena when Windows starts (quietly, in the tray)</label>
+        <button type="button" class="ghost" id="makeShortcuts">Create desktop &amp; Start menu shortcuts</button>
+        <button type="button" class="ghost" id="buildExe">Make Athena.exe (double-click app)</button>
+        <p class="muted small">Athena.exe is in your Athena folder: double-click it to open her, no command windows. She makes it by herself the first time she runs; this button makes it again.</p>
+
+        <h3>📱 Use Athena on your phone</h3>
+        <p class="muted small" style="margin-top:-6px">Chat with Athena from your phone while she runs on this PC. Your phone needs to be on the same Wi-Fi. Everything still runs on the PC, so "open Spotify" opens it on the PC.</p>
+        <label class="check"><input type="checkbox" id="setPhone" /> Let my phone use Athena (protected by my PIN)</label>
+        <div class="phone-box" id="phoneBox"></div>
+        <label>Your own web address <span class="muted small">(optional, only if you set up a tunnel to this PC; see the README)</span>
+          <input id="setWebAddress" placeholder="athena.yourdomain.com" spellcheck="false" autocomplete="off" />
+        </label>
+
+        <h3 id="secStats">📊 Your stats</h3>
+        <div class="stat-grid" id="statGrid"></div>
+        <h4>Most-used models</h4>
+        <ul class="memories" id="statModels"></ul>
+      </section>
+    </div>
+  </form>
+</dialog>
+
+<div class="approval" id="approval" hidden>
+  <div class="approval-card" role="alertdialog" aria-labelledby="approvalTitle">
+    <div class="approval-title" id="approvalTitle"><span data-logo></span> Athena wants to</div>
+    <div class="approval-summary" id="approvalSummary"></div>
+    <pre class="diff" id="approvalDiff" hidden></pre>
+    <label class="check small"><input type="checkbox" id="approvalAlways" /> Allow everything else in this chat</label>
+    <div class="approval-actions">
+      <button type="button" class="ghost" id="approvalDeny">Deny</button>
+      <button type="button" class="primary" id="approvalAllow">Allow</button>
+    </div>
+  </div>
+</div>
+
+<dialog class="settings project-dlg" id="workspaceDlg">
+  <form method="dialog" class="settings-inner">
+    <header><h2>Open a code project</h2><button class="icon-btn" value="close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+    <div class="project-body">
+      <p class="muted small" style="margin-top:0">Athena can read, search and edit the code in this folder. You see every change as a diff and approve it first, and <b>undo</b> puts files back.</p>
+      <div class="pull-row ws-row"><input id="wsPath" placeholder="C:\Users\you\Projects\my-app" spellcheck="false" /><button type="button" class="ghost" id="wsBrowse">Browse…</button></div>
+      <div class="ws-error" id="wsError"></div>
+      <div id="wsRecent"></div>
+      <button type="button" class="ws-recent ws-self" id="wsSelf">🛠 Athena's own code <span class="muted small">— fix or improve herself (you approve every change)</span></button>
+      <div class="pull-row" style="justify-content:flex-end;margin-top:14px"><button type="button" class="primary" id="wsOpen">Open folder</button></div>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="settings wizard" id="wizard">
+  <div class="settings-inner">
+    <div class="wizard-steps" id="wizardDots"></div>
+    <div class="wizard-body" id="wizardBody"></div>
+    <div class="wizard-nav">
+      <button type="button" class="ghost" id="wizardSkip">Skip setup</button>
+      <span class="spacer"></span>
+      <button type="button" class="ghost" id="wizardBack">Back</button>
+      <button type="button" class="primary" id="wizardNext">Next</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="settings review" id="reviewDlg">
+  <div class="settings-inner">
+    <header><h2 id="reviewTitle">Review</h2><span class="muted small" id="reviewCount"></span>
+      <button class="icon-btn" id="reviewClose" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+    <div class="review-body" id="reviewBody"></div>
+  </div>
+</dialog>
+
+<dialog class="settings photo-dlg" id="photoDlg">
+  <div class="settings-inner">
+    <header><h2>Edit photo</h2><span class="muted small" id="peSize"></span>
+      <button class="icon-btn" id="peClose" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+    <div class="pe-body">
+      <div class="pe-stage"><div class="pe-frame" id="peFrame"><img id="peImg" alt="Photo being edited"><div class="pe-text" id="peTextPreview"></div></div>
+        <div class="pe-busy" id="peBusy" hidden><span class="spin"></span><span id="peBusyText">Working…</span></div></div>
+      <div class="pe-tools">
+        <div class="pe-group"><b>Adjust</b>
+          <label>Brightness <input type="range" id="peBright" min="0.3" max="1.8" step="0.01" value="1"></label>
+          <label>Contrast <input type="range" id="peContrast" min="0.3" max="1.8" step="0.01" value="1"></label>
+          <label>Saturation <input type="range" id="peSat" min="0" max="2" step="0.01" value="1"></label>
+          <label>Warmth <input type="range" id="peWarm" min="-1" max="1" step="0.01" value="0"></label>
+          <label>Blur <input type="range" id="peBlur" min="0" max="12" step="0.5" value="0"></label>
+        </div>
+        <div class="pe-group"><b>Filter</b>
+          <div class="pe-chips" id="peFilters"><button type="button" data-f="" class="on">None</button><button type="button" data-f="enhance">✨ Enhance</button><button type="button" data-f="grayscale">B&amp;W</button><button type="button" data-f="sepia">Sepia</button><button type="button" data-f="vignette">Vignette</button><button type="button" data-f="invert">Invert</button></div>
+        </div>
+        <div class="pe-group"><b>Crop &amp; turn</b>
+          <div class="pe-chips" id="peGeo"><button type="button" data-crop="1:1">Square</button><button type="button" data-crop="4:5">4:5</button><button type="button" data-crop="16:9">16:9</button><button type="button" data-crop="9:16">9:16</button>
+            <button type="button" data-rot="-90" title="Rotate left">⟲</button><button type="button" data-rot="90" title="Rotate right">⟳</button><button type="button" data-flip="1" title="Flip">⇋</button></div>
+        </div>
+        <div class="pe-group"><b>Text</b>
+          <input id="peText" placeholder="Add a caption (optional)" maxlength="120">
+          <select id="peTextPos"><option value="bottom">Bottom</option><option value="top">Top</option><option value="center">Middle</option></select>
+        </div>
+        <button type="button" class="ghost" id="peRemoveBg">🪄 Remove background</button>
+        <p class="muted small" id="peNote">The first background removal downloads a small tool (~170 MB) once.</p>
+        <div class="pe-actions"><button type="button" class="ghost" id="peReset">Start over</button><button type="button" class="primary" id="peSave">Save</button></div>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="settings shortcuts" id="shortcutsDlg">
+  <form method="dialog" class="settings-inner">
+    <header><h2>Keyboard shortcuts</h2><button class="icon-btn" value="close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+    <div class="shortcut-list">
+      <div><kbd>Enter</kbd><span>Send message</span></div>
+      <div><kbd>Shift</kbd>+<kbd>Enter</kbd><span>New line</span></div>
+      <div><kbd>/</kbd><span>Quick commands menu</span></div>
+      <div><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd><span>New chat</span></div>
+      <div><kbd>Ctrl</kbd>+<kbd>K</kbd><span>Search chats</span></div>
+      <div><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd><span>Start voice chat</span></div>
+      <div><kbd>Ctrl</kbd>+<kbd>V</kbd><span>Paste a screenshot or image</span></div>
+      <div><kbd>Esc</kbd><span>Stop reply / close / end voice chat</span></div>
+      <div><kbd>?</kbd><span>Show these shortcuts</span></div>
+      <div><kbd>Ctrl</kbd>+<kbd>Space</kbd><span>Open Athena from anywhere (desktop app)</span></div>
+      <div><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd><span>Talk to Athena from anywhere (desktop app)</span></div>
+    </div>
+  </form>
+</dialog>
+
+<div class="lock-screen" id="lockScreen" hidden>
+  <span data-logo></span>
+  <div class="lock-title">Athena is locked</div>
+  <form id="unlockForm" class="lock-form">
+    <input id="unlockPin" type="password" inputmode="numeric" autocomplete="off" placeholder="Enter PIN" maxlength="12" />
+    <button class="round" title="Unlock"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+  </form>
+  <div class="lock-error" id="unlockError"></div>
+</div>
+
+<div class="export-menu" id="moveMenu" hidden></div>
+
+<dialog class="settings project-dlg" id="projectDlg">
+  <form method="dialog" class="settings-inner">
+    <header><h2 id="projectDlgTitle">New project</h2><button class="icon-btn" value="close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+    <div class="project-body">
+      <div class="pull-row"><input id="projIcon" class="proj-icon" maxlength="4" title="Emoji" /><input id="projName" placeholder="Project name, e.g. Algebra class" /></div>
+      <label>Instructions for every chat in this project
+        <textarea id="projInstructions" rows="5" placeholder="e.g. I'm in 9th grade Algebra 1. Explain step by step and use examples like the ones in my notes."></textarea>
+      </label>
+      <label>Files she should know about <span class="muted small">(notes, syllabus, code, PDFs, Word…)</span></label>
+      <ul class="memories" id="projFiles"></ul>
+      <label class="ghost file-btn" style="margin-bottom:14px">+ Add files<input type="file" id="projFileInput" multiple hidden /></label>
+      <div class="pull-row">
+        <button type="button" class="ghost" id="projDelete">Delete project</button>
+        <span class="spacer"></span>
+        <button type="button" class="primary" id="projSave">Save</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<div class="export-menu" id="exportMenu" hidden>
+  <button type="button" data-export="md">Markdown (.md)</button>
+  <button type="button" data-export="docx">Word (.docx)</button>
+  <button type="button" data-export="pdf">PDF (print)</button>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js" } }</script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
