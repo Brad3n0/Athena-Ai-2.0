@@ -78,6 +78,9 @@ def restore(name: str) -> int:
 def backup_if_due() -> None:
     if not store.get_settings().get("auto_backup", True):
         return
+    from . import v2_voice
+    if v2_voice.protected():
+        return
     newest = next((b for b in list_backups() if b["kind"] == "daily"), None)
     if not newest or time.time() - newest["time"] > 20 * 3600:
         try:

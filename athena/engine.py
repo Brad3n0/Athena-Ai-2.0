@@ -44,7 +44,7 @@ BRAINS: dict[str, dict[str, Any]] = {
                      "built on Qwen3-VL 30B; for 12 GB+ graphics cards with 32 GB of memory)",
                      "repo": "Qwen/Qwen3-VL-30B-A3B-Instruct-GGUF", "repos": ["Qwen/Qwen3-VL-30B-A3B-Instruct-GGUF"],
                      "params": "30B", "family": "qwen3vl", "fit": True, "needs": {"vram_gb": 12, "ram_gb": 30}},
-    "qwen3-vl-8b": {"name": "ATH-X Lite", "replaced_by": "qwen3-vl-30b",
+    "qwen3-vl-8b": {"name": "ATH-X Lite",
                     "label": "ATH-X Lite: chat, code, tools and pictures, fast (about 6 GB, built on Qwen3-VL 8B)",
                     "repo": "Qwen/Qwen3-VL-8B-Instruct-GGUF", "repos": ["Qwen/Qwen3-VL-8B-Instruct-GGUF", "ggml-org/Qwen3-VL-8B-Instruct-GGUF"],
                     "params": "8B", "family": "qwen3vl"},
@@ -81,13 +81,12 @@ def _idle_limit() -> float | None:
 def _idle_watch() -> None:
     """Unload the brain after it's been idle that long, so games get the graphics card back (it reloads on the next message)."""
     while True:
-        time.sleep(10)
+        time.sleep(5)
         limit = _idle_limit()
         try:
-            from . import v2_service
+            from . import v2_service, v2_policy
             game, discord = v2_service.protection()
-            if game or discord:
-                limit = min(limit, 15) if limit is not None else 15
+            limit = v2_policy.idle_seconds(limit, game or discord, v2_policy.resource_mode(store.get_settings()))
         except Exception:
             pass
         # Serialize the idle release with the shim's request counter. Never interrupt an active reply.
@@ -443,7 +442,8 @@ def _launch(exe: Path, model: Path, eyes: Path | None, ctx: int | None = None, g
         pass
     _log("starting: " + " ".join(args))
     with LOG_FILE.open("a", encoding="utf-8") as log:  # the engine keeps its own copy of the file handle
-        return subprocess.Popen(args, cwd=str(exe.parent), stdout=log, stderr=subprocess.STDOUT, creationflags=FLAGS)
+        return subprocess.Popen(args, cwd=str(exe.parent), stdout=log, stderr=subprocess.STDOUT,
+                                creationflags=FLAGS | getattr(subprocess, 'BELOW_NORMAL_PRIORITY_CLASS', 0))
 
 
 def _stop_leftovers() -> None:

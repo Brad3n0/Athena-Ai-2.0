@@ -209,13 +209,21 @@ async def lifespan(_app: FastAPI):
 
     from . import engine
 
+    from . import v2_voice
+    setup_task = None
     if engine.wanted():
-        # Her own engine: if her brain is already downloaded, use it straight away (it loads in a few seconds);
-        # otherwise keep using Ollama, if it's installed, while the brain downloads in the background.
+        engine.on_error(engine_failed)
+        # An installed brain is loaded only when a request needs it. Start the tiny API shim now.
         if engine.brain_files()[0] and engine.server_exe():
             use_engine()
-        engine.on_error(engine_failed)
-        engine.start(on_ready=use_engine)
+            engine.start_shim()
+        else:
+            async def setup_when_idle():
+                while v2_voice.protected():
+                    await asyncio.sleep(15)
+                if engine.wanted():
+                    engine.start(on_ready=use_engine)
+            setup_task = asyncio.create_task(setup_when_idle())
     else:
         # Once, when it changes: set Ollama's speed options and restart it so they take effect.
         await run_in_threadpool(speedup.apply, store.get_settings().get("ollama_boost", True), OLLAMA)
@@ -233,7 +241,7 @@ async def lifespan(_app: FastAPI):
     from . import monitor
 
     monitor.start()
-    if tts.available():
+    if tts.available() and store.get_settings().get('custom_v2_voice_prewarm', False) and not v2_voice.protected():
         threading.Thread(target=tts.warm_up, daemon=True).start()
     if store.get_settings().get("wake_enabled"):
         from . import wake
@@ -248,6 +256,9 @@ async def lifespan(_app: FastAPI):
     try:
         yield
     finally:
+        if setup_task:
+            setup_task.cancel()
+            await asyncio.gather(setup_task, return_exceptions=True)
         await v2_service.stop()
         engine.stop()
         await client.aclose()
@@ -353,7 +364,7 @@ def time_note() -> dict[str, str]:
     return {"role": "system", "content": f"Current local date and time: {datetime.now().strftime('%A, %B %d, %Y, %I:%M %p')}."}
 
 
-def build_system_prompt(mode: str, settings: dict[str, Any], tools_on: bool, self_open: bool = False) -> str:
+def build_system_prompt(mode: str, settings: dict[str, Any], tools_on: bool, self_open: bool = False, recall_query: str = "") -> str:
     name = (settings.get("user_name") or "").strip()
     intro = persona_intro(settings) if mode != "code" else PERSONAS["assistant"]
     # The date and time go in a short note at the END (time_note), not here: this part then stays identical from
@@ -488,9 +499,12 @@ def build_system_prompt(mode: str, settings: dict[str, Any], tools_on: bool, sel
     if settings.get("memory_enabled"):
         memories = store.list_memories()
         if memories:
-            parts.append("Things you remember about the user:\n" + "\n".join(f"- {m['text']}" for m in memories[-60:]))
+            from . import v2_policy
+            selected = v2_policy.recall(memories, recall_query, limit=20)
+            parts.append("Relevant saved facts (may be outdated; accept user corrections):\n" + "\n".join(f"- {m['text']}" for m in selected))
     if settings.get("auto_learn", True) and (lessons := learning.prompt_section(settings.get("persona") or "assistant")):
         parts.append(lessons)
+    parts.append("Maintain a consistent Athena identity across models. Be warm and natural without inventing personal experiences, emotions, memories, or completed work. State uncertainty and distinguish saved facts from guesses.")
     # Always: talk like a person, not a script
     parts.append(
         "Talk like a real person texting a friend, not a script. Match the user's energy and length: a short casual "
@@ -752,7 +766,7 @@ async def chat(request: Request):
         from . import selfedit
 
         self_open = selfedit.is_self(code_root)  # her own code is already open in this chat
-        system = {"role": "system", "content": build_system_prompt(mode, settings, use_tools, self_open) + extra_prompt}
+        system = {"role": "system", "content": build_system_prompt(mode, settings, use_tools, self_open, str(history[-1].get("content","")) if history else "") + extra_prompt}
         messages: list[dict[str, Any]] = [system, *history]
         note = time_note()
         if mode != "code" and not self_open and history and history[-1]["role"] == "user":
@@ -1452,6 +1466,9 @@ async def learn(request: Request):
     ka = keep_alive(settings)
     if not settings.get("auto_learn", True):
         return out
+    from . import v2_voice
+    if v2_voice.protected() or v2_service.voice_active():
+        return {**out, "deferred": True}
     try:
         previous = str(body.get("previous_reply") or "")
         if previous and learning.is_correction(user):
@@ -1475,6 +1492,9 @@ async def feedback(request: Request):
         library.from_answer(str(body["user"]), str(body["reply"]))  # a good answer: worth knowing next time
     if not settings.get("auto_learn", True) or not model:
         return {"lesson": None}
+    from . import v2_voice
+    if v2_voice.protected() or v2_service.voice_active():
+        return {"lesson": None, "deferred": True}
     try:
         lesson = await learning.learn_lesson(client, OLLAMA, model, str(body.get("user") or ""), str(body.get("reply") or ""),
                                              rating, str(body.get("note") or ""), keep_alive(settings),
@@ -1534,6 +1554,8 @@ async def status():
     }
     from . import engine
 
+    game, discord = await run_in_threadpool(v2_service.protection)
+    info["gameguard"] = {"protected": game or discord, "gaming": game, "discord": discord}
     info["engine"] = {**engine.status(), "in_use": OLLAMA == engine.SHIM_URL}
     try:
         resp = await client.get(f"{OLLAMA}/api/version", timeout=3)

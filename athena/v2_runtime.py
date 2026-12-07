@@ -170,11 +170,43 @@ class EchoQueue:
 
     def defer(self, job_id, seconds=60):
         with self.db() as c:
+            job=c.execute("SELECT payload FROM jobs WHERE id=? AND status='running'",(job_id,)).fetchone()
+            if not job: return
+            profile=json.loads(job["payload"]).get("echo_id")
+            if profile:
+                row=c.execute("SELECT enabled FROM echo_profiles WHERE id=?",(profile,)).fetchone()
+                if not row or not row["enabled"]:
+                    c.execute("UPDATE jobs SET status='cancelled',lease=NULL WHERE id=?",(job_id,))
+                    return
             c.execute("UPDATE jobs SET status='queued',due=?,lease=NULL WHERE id=? AND status='running'", (time.time()+seconds,job_id))
 
     def cancel(self, job_id):
         with self.db() as c:
             return c.execute("UPDATE jobs SET status='cancelled' WHERE id=? AND status='queued'", (job_id,)).rowcount == 1
+
+    def pending_count(self):
+        with self.db() as c:
+            return c.execute("SELECT count(*) FROM jobs WHERE status IN ('queued','running')").fetchone()[0]
+
+    def has_due_ai(self):
+        with self.db() as c:
+            return bool(c.execute("SELECT 1 FROM jobs WHERE status='queued' AND due<=? AND tier IN ('fast','normal','heavy') LIMIT 1",(time.time(),)).fetchone())
+
+    def counts(self):
+        with self.db() as c:
+            return {r[0]:r[1] for r in c.execute("SELECT status,count(*) FROM jobs GROUP BY status")}
+
+    def get(self, job_id):
+        with self.db() as c:
+            row=c.execute("SELECT * FROM jobs WHERE id=?",(job_id,)).fetchone()
+            return dict(row) if row else None
+
+    def recent(self, limit=100):
+        # Active jobs must remain visible even after a long recurring history.
+        with self.db() as c:
+            rows=c.execute("""SELECT * FROM jobs ORDER BY CASE WHEN status IN ('queued','running') THEN 0 ELSE 1 END,
+                due DESC,id DESC LIMIT ?""",(max(1,min(limit,200)),)).fetchall()
+            return sorted((dict(r) for r in rows),key=lambda r:(r["due"],r["id"]))
 
     def list(self):
         with self.db() as c: return [dict(r) for r in c.execute('SELECT * FROM jobs ORDER BY due,id')]

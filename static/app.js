@@ -173,6 +173,7 @@ async function refreshStatus() {
     state.status = { ollama: false };
   }
   if (!state.pcReachable) { showUnreachable(); return; }
+  document.documentElement.dataset.gameguard = state.status.gameguard?.protected ? 'on' : 'off';
   const el = $('#status');
   const eng = state.status.engine || {};
   const own = eng.mode === 'builtin';
@@ -196,6 +197,7 @@ async function refreshStatus() {
 // ------------------------------------------------ Athena's own engine (her brain downloads and runs by itself)
 const gb = (n) => (n / 1e9).toFixed(1);
 function engineLine(eng) {
+  if (eng.state === 'off' && eng.in_use) return 'Brain sleeping · ready on demand';
   if (eng.state === 'downloading') return `Downloading ${eng.what}… ${eng.percent ?? 0}%`;
   if (eng.state === 'starting') return 'Loading Athena’s brain…';
   if (eng.state === 'error') return 'Athena’s engine needs attention';
@@ -219,7 +221,7 @@ function engineBanner(eng) {
 let engineTimer = null, engineWas = '';
 function watchEngine(eng) {
   clearTimeout(engineTimer);
-  if (eng.mode === 'builtin' && (eng.state !== 'ready' || !eng.in_use) && eng.state !== 'error') {
+  if (eng.mode === 'builtin' && (eng.state !== 'ready' || !eng.in_use) && eng.state !== 'error' && !(eng.state==='off' && eng.in_use)) {
     engineTimer = setTimeout(refreshStatus, 2000); // keep the progress moving
   }
   if (eng.in_use && eng.state === 'ready' && engineWas !== 'ready') {
@@ -277,10 +279,15 @@ function pickDefaultModel(mode) {
   const names = modelNames();
   const chosen = state.settings.models?.[mode];
   if (chosen && names.includes(chosen)) return chosen;
+  // Mind: prefer compact installed models for everyday and voice use; explicit choices still win.
+  const cap = mode === 'voice' ? 4e9 : 8e9;
+  const small = state.models.filter(m=>m.size>0 && m.size<=cap && !/embed/i.test(m.name)).map(m=>m.name);
+  const candidates = ['assistant','voice'].includes(mode) && small.length ? small : names;
   for (const pref of PREFERENCE[mode] || []) {
-    const hit = names.find((n) => n.startsWith(pref));
+    const hit = candidates.find((n) => n.startsWith(pref));
     if (hit) return hit;
   }
+  if (candidates.length && candidates.some(n=>!/embed/i.test(n))) return candidates.find(n=>!/embed/i.test(n));
   if (mode === 'voice') return pickDefaultModel('assistant');
   return names.find((n) => !/embed/.test(n)) || '';
 }
@@ -357,7 +364,7 @@ async function warmModel(model, { quiet = false } = {}) {
 $('#readyDot').addEventListener('click', (e) => { e.stopPropagation(); warmModel(currentModel()); });
 // Get the model ready while you're still reading or typing: when Athena opens and when you switch tabs.
 function preloadCurrentModel() {
-  if (state.settings.preload_model === false || state.abort) return;
+  if (state.settings.preload_model !== true || state.abort || state.status.gameguard?.protected) return;
   setTimeout(() => warmModel(currentModel(), { quiet: true }), 300);
 }
 $('#input').addEventListener('focus', preloadCurrentModel); // you're about to type: get her ready
@@ -4753,7 +4760,7 @@ async function init() {
   await refreshStatus();
   await refreshModels();
   refreshLoaded().then(preloadCurrentModel);
-  if (state.settings.tts_engine === 'custom' && state.status.custom_voice) fetch('/api/custom-voice/warm', { method: 'POST' }).catch(() => {});
+  if (state.settings.custom_v2_voice_prewarm && !state.status.gameguard?.protected && state.settings.tts_engine === 'custom' && state.status.custom_voice) fetch('/api/custom-voice/warm', { method: 'POST' }).catch(() => {});
   initPdfView({ openCanvas, toast });
   initCanvas({ state, model: () => currentModel(), save: () => saveChat(), toast,
     onShow: () => { if (innerWidth < 1400 && innerWidth > 860) toggleSidebar(false); } });

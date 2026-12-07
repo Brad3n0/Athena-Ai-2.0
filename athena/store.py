@@ -79,7 +79,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "shooting_stars": True,
     "auto_preview": True,
     "auto_route": True,  # Assistant tab picks the best model per message
-    "keep_alive": "30m",  # how long models stay loaded after use
+    "keep_alive": "2m",  # how long models stay loaded after use
     "ollama_boost": True,  # flash attention + compressed chat memory for Ollama (faster, less graphics memory)
     "reduce_motion": False,  # turn off animations
     "emotion_tracking": True,  # notice how you seem in each message, adapt to it, keep a mood history
@@ -94,8 +94,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "auto_recover": True,  # if Ollama crashes or freezes mid-reply, restart it and try again
     "auto_backup": True,  # a copy of your data once a day (last 7 kept)
     "update_check": True,  # look for a new version on GitHub when Athena starts
-    "context_size": 16384,  # how much of the chat the model can read at once (tokens); Ollama's own default is too small
-    "preload_model": True,  # load your model in the background when Athena opens
+    "context_size": 8192,  # how much of the chat the model can read at once (tokens); Ollama's own default is too small
+    "preload_model": False,  # load your model in the background when Athena opens
     "seasonal_effects": True,
     "phone_access": False,
     "web_address": "",  # your own domain pointing at this PC through a tunnel, e.g. athena.example.com  # open Athena from your phone on the same Wi-Fi (needs a PIN)

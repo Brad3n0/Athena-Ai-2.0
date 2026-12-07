@@ -814,12 +814,16 @@
     <section class="v2-panel">
       <h3>GameGuard</h3>
       <p id="v2Status" role="status">Checking resources…</p>
+      <label>Performance policy<select id="v2Mode"><option value="auto">Auto · low-resource default</option><option value="gaming">Gaming priority · defer demanding background work</option><option value="balanced">Balanced · respect model keep-alive</option></select></label>
+      <label>Protect these running game executables (one per line)<textarea id="v2Games" rows="3" placeholder="Game.exe"></textarea></label>
+      <button class="ghost" type="button" id="v2ApplyGuard">Save performance policy</button>
+      <p class="v2-note" id="v2Counts"></p>
       <label class="check"><input type="checkbox" id="v2Protect"> Protect gaming or calls now</label>
       <label class="check"><input type="checkbox" id="v2Discord" checked> Defer demanding jobs whenever Discord is open</label>
       <p class="v2-note">Fullscreen detection and manual protection defer new demanding Echo jobs. Discord detection is conservative, not actual call detection. Reminders can still run. Existing foreground AI may use the GPU.</p>
       <h3>New Echo task / Studio document</h3>
       <form id="v2Form">
-        <label>Task type<select id="v2Kind"><option value="studio">Create document from my text</option><option value="draft">AI draft (local model)</option><option value="reminder">Reminder</option></select></label>
+        <label>Task type<select id="v2Kind"><option value="studio">Create document from my text</option><option value="draft">AI draft (local model)</option><option value="reminder">Reminder</option><option value="system">Lightweight PC health report</option><option value="research">Public web search (read-only)</option></select></label>
         <label>Title<input id="v2Title" maxlength="120" required></label>
         <label id="v2FormatLabel">Output<select id="v2Format"><option value="docx">Word (.docx)</option><option value="pptx">PowerPoint (.pptx)</option><option value="xlsx">Excel (.xlsx)</option><option value="pdf">PDF</option><option value="text">Plain text</option></select></label>
         <label id="v2ModelLabel" hidden>Installed model<select id="v2Model"></select></label>
@@ -834,7 +838,7 @@
       </form>
       <p id="v2Message" role="status"></p>
       <h3>Your Echoes</h3>
-      <p class="v2-note">Persistent agents run one scheduled occurrence at a time, keep their own instructions and optional memory, and wait for GameGuard. They cannot use external tools yet. Pausing or deleting stops future occurrences, not a task already running.</p>
+      <p class="v2-note">Persistent agents run one scheduled occurrence at a time, keep their own instructions and optional memory, and wait for GameGuard. Research Echoes search only the exact public query you approve; system Echoes sample CPU and RAM. No general command execution. Pausing or deleting stops future occurrences, not a task already running.</p>
       <div id="v2Profiles"></div>
       <h3>Echo history</h3>
       <button class="side-link" id="v2Refresh">Refresh</button>

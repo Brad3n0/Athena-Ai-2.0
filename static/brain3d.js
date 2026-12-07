@@ -617,10 +617,11 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle } = {})
   const clock = new THREE.Clock();
   let raf = 0;
   // switched to another window (a game, say) or minimized: stop drawing completely, so she uses no graphics power
-  const asleep = () => document.hidden || !document.hasFocus();
+  const asleep = () => document.hidden || !document.hasFocus() || document.documentElement.dataset.gameguard === 'on';
   const wake = () => { if (!el.hidden && !raf && !asleep()) { clock.getDelta(); raf = requestAnimationFrame(frame); } };
   addEventListener('focus', wake);
   document.addEventListener('visibilitychange', wake);
+  new MutationObserver(wake).observe(document.documentElement,{attributes:true,attributeFilter:['data-gameguard']});
   function frame() {
     if (el.hidden || asleep()) { raf = 0; return; }
     raf = requestAnimationFrame(frame);

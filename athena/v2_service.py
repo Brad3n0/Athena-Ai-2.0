@@ -9,6 +9,7 @@ import logging
 import re
 import sys
 import time
+import threading
 from dataclasses import asdict
 from pathlib import Path
 from typing import Literal
@@ -20,7 +21,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import store, events, pcstatus
+from . import store, events, pcstatus, v2_policy
 from .v2_runtime import EchoQueue, GameGuard, Resources
 from .v2_studio import create_artifact
 
@@ -30,6 +31,10 @@ EXTENSIONS = {"docx", "pptx", "xlsx", "pdf"}
 _foreground = 0
 _service = None
 _voice_sessions: dict[str, float] = {}
+_protection_lock = threading.Lock()
+_protection_at = -100.0
+_protection_key = None
+_protection_result = (True, False)
 
 
 class ForegroundActivity:
@@ -53,28 +58,36 @@ class ForegroundActivity:
 
 
 def protection():
-    """Conservative: a running Discord desktop process is not proof of a call."""
+    """Cached, conservative protection. Custom executable names also catch windowed games."""
+    global _protection_at, _protection_key, _protection_result
     settings = store.get_settings()
     manual = bool(settings.get("custom_v2_protect", False))
+    mode = v2_policy.resource_mode(settings)
     discord_guard = bool(settings.get("custom_v2_discord_guard", True))
-    fullscreen = False
-    discord = False
-    failed = False
-    if sys.platform.startswith("win"):
-        try:
-            from . import desktop
-            fullscreen = desktop._fullscreen_app_in_front()
-        except Exception:
-            failed = True
-    if discord_guard:
-        try:
-            discord = any((p.info.get("name") or "").lower().removesuffix(".exe")
-                          in {"discord", "discordcanary", "discordptb", "vesktop"}
-                          for p in psutil.process_iter(["name"]))
-        except psutil.Error:
-            failed = True
-    return manual or fullscreen or failed, discord
-
+    configured = sorted(v2_policy.game_names(settings.get("custom_v2_games", [])))
+    key = (manual, mode, discord_guard, tuple(configured))
+    with _protection_lock:
+        now = time.monotonic()
+        if key == _protection_key and now - _protection_at < 3:
+            return _protection_result
+        fullscreen = False
+        failed = False
+        if sys.platform.startswith("win"):
+            try:
+                from . import desktop
+                fullscreen = desktop._fullscreen_app_in_front()
+            except Exception:
+                failed = True
+        names = []
+        if configured or discord_guard:
+            try:
+                names = [p.info.get("name") for p in psutil.process_iter(["name"])]
+            except psutil.Error:
+                failed = True
+        game, discord = v2_policy.process_protection(names, configured, discord_guard)
+        _protection_result = (manual or mode == "gaming" or fullscreen or game or failed, discord)
+        _protection_key, _protection_at = key, now
+        return _protection_result
 
 def voice_active():
     now = time.monotonic()
@@ -147,7 +160,7 @@ def make_spec(title, text, fmt):
 
 
 class JobRequest(BaseModel):
-    kind: Literal["reminder", "studio", "draft"]
+    kind: Literal["reminder", "studio", "draft", "system", "research"]
     title: str = Field(min_length=1, max_length=120)
     text: str = Field(min_length=1, max_length=24000)
     format: Literal["text", "docx", "pptx", "xlsx", "pdf"] = "text"
@@ -160,6 +173,8 @@ class JobRequest(BaseModel):
 class GuardRequest(BaseModel):
     protect: bool
     discord_guard: bool
+    mode: Literal['auto','gaming','balanced'] = 'auto'
+    games: list[str] = Field(default_factory=list)
 
 
 class Service:
@@ -188,7 +203,12 @@ class Service:
             raise ValueError("Enter a title and content")
         if req.kind == "studio" and req.format not in EXTENSIONS:
             raise ValueError("Choose Word, PowerPoint, Excel or PDF")
-        tier = "light" if req.kind == "reminder" else "render"
+        tier = "light" if req.kind in ("reminder","system") else "render"
+        if req.kind == "research":
+            if len(req.text) > 500:
+                raise ValueError("Research requires a public search query of at most 500 characters")
+            if store.get_settings().get("offline_mode") or not store.get_settings().get("web_enabled", True):
+                raise ValueError("Enable web access before scheduling research")
         if req.kind == "draft":
             models = await self.models()
             model = next((m for m in models if (m.get("name") or m.get("model")) == req.model), None)
@@ -200,7 +220,7 @@ class Service:
         if req.repeat_minutes:
             return self.queue.create_profile(payload, tier, req.repeat_minutes,
                                              time.time() + req.delay_minutes * 60, req.memory)
-        pending = sum(j["status"] in {"queued", "running"} for j in self.queue.list())
+        pending = self.queue.pending_count()
         if pending >= 100:
             raise ValueError("Echo queue is full")
         return self.queue.add(payload, tier, time.time() + req.delay_minutes * 60)
@@ -263,9 +283,7 @@ class Service:
 
     async def tick(self):
         self.queue.schedule_profiles()
-        jobs = self.queue.list()
-        due_ai = any(j["status"] == "queued" and j["due"] <= time.time() and j["tier"] in {"fast", "normal", "heavy"}
-                     for j in jobs)
+        due_ai = self.queue.has_due_ai()
         state = await asyncio.to_thread(sample)
         from . import reflect
         reflection = bool(getattr(reflect, "_running", None) and reflect._running.locked())
@@ -288,7 +306,28 @@ class Service:
             if p["kind"] == "reminder":
                 result = {"message": p["text"]}
                 if store.get_settings().get("alerts_enabled", True):
-                    events.publish("alert", category="reminder", text=p["title"] + ": " + p["text"], speak=False)
+                    events.publish("alert", category="reminder", text=p["title"] + ": " + p["text"], speak=False, quiet=True)
+            elif p["kind"] == "system":
+                # No GPU polling, process inspection, file scanning or inference for this lightweight report.
+                mem = psutil.virtual_memory()
+                result = {"message": f"CPU {self.resources.cpu_percent:.0f}% | RAM {mem.percent:.0f}% "
+                          f"({mem.available/1024**3:.1f} GiB available) | "
+                          f"GameGuard {'protected' if self.resources.gaming or self.resources.voice_call else 'available'}",
+                          "cpu_percent": self.resources.cpu_percent, "ram_percent": mem.percent}
+            elif p["kind"] == "research":
+                # Search only the exact user-authorized public query. No profile memory or local files are sent.
+                settings = store.get_settings()
+                if settings.get("offline_mode") or not settings.get("web_enabled", True):
+                    raise ValueError("Web access disabled")
+                from . import web
+                async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
+                    data = await web.search(client, p["text"][:500], limit=5)
+                if data.get("error"):
+                    raise ValueError("Search unavailable")
+                results = [{"title":str(r.get("title",""))[:200], "url":str(r.get("url",""))[:1000],
+                            "snippet":str(r.get("snippet",""))[:500]} for r in data.get("results",[])[:5]]
+                result = {"message":"\n\n".join(r["title"]+"\n"+r["url"]+"\n"+r["snippet"] for r in results),
+                          "sources":results}
             elif p["kind"] == "studio":
                 result = await asyncio.to_thread(self.render, job, p["text"])
             elif p["kind"] == "draft":
@@ -367,6 +406,8 @@ async def status():
     s = current()
     settings = store.get_settings()
     return {"resources": asdict(s.resources), "active": s.active,
+            "mode": v2_policy.resource_mode(settings), "games": sorted(v2_policy.game_names(settings.get('custom_v2_games',[]))),
+            "counts": s.queue.counts(), "voice_active": voice_active(),
             "protect": bool(settings.get("custom_v2_protect", False)),
             "discord_guard": bool(settings.get("custom_v2_discord_guard", True)),
             "foreground": bool(_foreground), "note": "Discord protection detects the running desktop app, not call state."}
@@ -374,7 +415,10 @@ async def status():
 
 @router.post("/guard")
 async def guard(req: GuardRequest):
-    store.update_settings({"custom_v2_protect": req.protect, "custom_v2_discord_guard": req.discord_guard})
+    if len(req.games)>100 or any(len(x)>80 for x in req.games):
+        raise HTTPException(400, "Too many or too long executable names")
+    store.update_settings({"custom_v2_protect": req.protect, "custom_v2_discord_guard": req.discord_guard,
+                           "custom_v2_mode":req.mode, "custom_v2_games":sorted(v2_policy.game_names(req.games))})
     return {"ok": True}
 
 
@@ -403,7 +447,7 @@ async def profile_action(profile_id: str, req: ProfileAction):
 @router.get("/jobs")
 async def jobs():
     out = []
-    for job in current().queue.list()[-100:]:
+    for job in current().queue.recent(100):
         out.append({**job, "payload": json.loads(job["payload"]),
                     "result": json.loads(job["result"]) if job["result"] else None})
     return {"jobs": out}
@@ -429,7 +473,9 @@ async def download(job_id: str):
     if not re.fullmatch(r"[0-9a-f]{32}", job_id):
         raise HTTPException(404, "File not found")
     s = current()
-    job = next((j for j in s.queue.list() if j["id"] == job_id and j["status"] == "done"), None)
+    job = s.queue.get(job_id)
+    if job and job["status"] != "done":
+        job = None
     result = json.loads(job["result"]) if job and job["result"] else {}
     fmt = result.get("format")
     if fmt not in EXTENSIONS:

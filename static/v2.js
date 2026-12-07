@@ -1,7 +1,7 @@
 // Athena 2.0 workbench. Uses the original theme and same-origin authenticated API.
 const $ = id => document.getElementById(id);
 const dialog = $('v2Workspace');
-let timer = null, refreshing = false, submitting = false, setting = false;
+let timer = null, refreshing = false, submitting = false, setting = false, guardDirty=false;
 async function api(path, method = 'GET', data) {
   const response = await fetch('/api/' + path, {
     method, credentials: 'same-origin',
@@ -61,7 +61,8 @@ async function refresh() {
   refreshing=true;
   try {
     const [s,j,p]=await Promise.all([api('v2/status'),api('v2/jobs'),api('v2/profiles')]);
-    if (!setting) {$('v2Protect').checked=s.protect;$('v2Discord').checked=s.discord_guard;}
+    if (!setting && !guardDirty) {$('v2Protect').checked=s.protect;$('v2Discord').checked=s.discord_guard;$('v2Mode').value=s.mode||'auto';$('v2Games').value=(s.games||[]).join('\n');}
+    $('v2Counts').textContent='Nexus activity · '+(s.counts?.queued||0)+' queued · '+(s.counts?.running||0)+' running · '+(s.counts?.done||0)+' completed'+(s.voice_active?' · Voice active':'');
     const r=s.resources;
     $('v2Status').textContent=(r.gaming||r.voice_call||s.protect?'Protection active':'Background work available')+
       ' · CPU '+Math.round(r.cpu_percent)+'% · RAM '+Math.round(r.ram_percent)+'%'+
@@ -85,35 +86,37 @@ function fields() {
   $('v2ModelLabel').hidden=kind!=='draft';
   $('v2MemoryLabel').hidden=$('v2Repeat').value==='0';
   $('v2Submit').textContent=$('v2Repeat').value==='0'?'Queue task':'Create Echo';
-  $('v2FormatLabel').hidden=kind==='reminder';
+  $('v2FormatLabel').hidden=['reminder','system','research'].includes(kind);
   format.querySelector('[value="text"]').disabled=kind==='studio';
   if(kind==='studio' && format.value==='text') format.value='docx';
   $('v2Hint').textContent=kind==='draft'?'Drafts use a small installed local model only. They wait for sufficient measured GPU memory; no external actions are executed.':
+    kind==='system'?'No AI model. Samples CPU and RAM and records a health report. Enter any label in the request field.':
+    kind==='research'?'Enter a public search query (max 500 characters). This exact query is sent to a search engine, not your private memory or files.':
     kind==='reminder'?'A quiet notification appears when the app is connected. The result remains in Echo history.':
     format.value==='pptx'?'Separate slides with blank lines. First line is the slide title; remaining lines are bullets.':
     format.value==='xlsx'?'Paste CSV or tab-separated data. Text is not executed as a formula.':
     'Paste paragraphs; use # headings if desired. Output is a basic editable document.';
   if(kind==='draft' && !$('v2Model').options.length) models().catch(e=>message(e.message));
 }
-$('openV2').onclick=()=>{if(dialog.open)return;$('v2Model').replaceChildren();dialog.showModal();fields();refresh();timer=setInterval(refresh,10000);};
+$('openV2').onclick=()=>{if(dialog.open)return;guardDirty=false;$('v2Model').replaceChildren();dialog.showModal();fields();refresh();timer=setInterval(refresh,10000);};
 $('v2Close').onclick=()=>dialog.close();
 dialog.addEventListener('close',()=>{clearInterval(timer);timer=null;});
 $('v2Kind').onchange=fields;$('v2Format').onchange=fields;$('v2Repeat').onchange=fields;
 $('v2Refresh').onclick=refresh;
 async function setGuard(){
   setting=true;
-  try{await api('v2/guard','POST',{protect:$('v2Protect').checked,discord_guard:$('v2Discord').checked});message('GameGuard preference saved.');}
+  try{await api('v2/guard','POST',{protect:$('v2Protect').checked,discord_guard:$('v2Discord').checked,mode:$('v2Mode').value,games:$('v2Games').value.split('\n').map(x=>x.trim()).filter(Boolean)});guardDirty=false;message('GameGuard preference saved.');}
   catch(e){message(e.message);}
   finally{setting=false;await refresh();}
 }
-$('v2Protect').onchange=setGuard;$('v2Discord').onchange=setGuard;
+$('v2Protect').onchange=setGuard;$('v2Discord').onchange=setGuard;$('v2ApplyGuard').onclick=setGuard;$('v2Mode').onchange=()=>{guardDirty=true;};$('v2Games').oninput=()=>{guardDirty=true;};
 $('v2Form').onsubmit=async e=>{
   e.preventDefault();if(submitting)return;submitting=true;$('v2Submit').disabled=true;
   try{
     const kind=$('v2Kind').value;
     if(kind==='draft'&&!$('v2Model').value)throw new Error('Install a small local chat model first.');
     const result=await api('v2/jobs','POST',{kind,title:$('v2Title').value,text:$('v2Text').value,
-      format:kind==='reminder'?'text':$('v2Format').value,model:kind==='draft'?$('v2Model').value:'',
+      format:['reminder','system','research'].includes(kind)?'text':$('v2Format').value,model:kind==='draft'?$('v2Model').value:'',
       delay_minutes:Number($('v2Delay').value),repeat_minutes:Number($('v2Repeat').value),
       memory:$('v2Repeat').value==='0'?'':$('v2Memory').value});
     message(result.profile?'Persistent Echo created. GameGuard controls its runs.':'Task saved to Echo. GameGuard will admit it when appropriate.');
