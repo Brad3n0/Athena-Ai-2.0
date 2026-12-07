@@ -188,7 +188,7 @@ class Service:
         pending = sum(j["status"] in {"queued", "running"} for j in self.queue.list())
         if pending >= 100:
             raise ValueError("Echo queue is full")
-        return self.queue.add(req.model_dump(), tier, time.time() + req.delay_minutes * 60)
+        return self.queue.add(req.model_dump() if hasattr(req, 'model_dump') else req.dict(), tier, time.time() + req.delay_minutes * 60)
 
     def render(self, job, content):
         p = job["payload"]
@@ -200,6 +200,12 @@ class Service:
     async def draft(self, job):
         p = job["payload"]
         base = local_backend(self.backend())
+        models = await self.models()
+        size = next((int(m.get("size") or 0) for m in models
+                     if (m.get("name") or m.get("model")) == p["model"]), 0)
+        limit = 4_000_000_000 if job["tier"] == "fast" else 8_000_000_000
+        if not 0 < size <= limit:
+            raise ValueError("Model changed or is no longer installed")
         fmt = p["format"]
         layout = {"pptx": "Use blank lines between slides. First line of each block is the slide title, then short bullet lines.",
                   "xlsx": "Return only plain CSV with a header row. Do not invent data; use blank values if unknown.",

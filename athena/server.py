@@ -616,6 +616,10 @@ def _clean_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def keep_alive(settings: dict[str, Any]) -> str | int:
     """How long Ollama keeps a model in memory after its last use. Loading a big model takes a while,
     so keeping it around makes the next reply start right away. "-1" means until Athena/Ollama closes."""
+    from . import v2_service
+    game, discord = v2_service.protection()
+    if game or discord:
+        return "10s"
     value = str(settings.get("keep_alive") or "30m")
     return -1 if value in ("-1", "always", "forever") else value
 

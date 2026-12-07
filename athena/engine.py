@@ -66,6 +66,7 @@ _ready_hooks: list = []
 _error_hooks: list = []  # called when her engine can't start (the app falls back to Ollama if it's installed)
 _shim_started = False
 _last_used = [time.time()]
+_active_inference = 0
 
 
 def _idle_limit() -> float | None:
@@ -80,11 +81,20 @@ def _idle_limit() -> float | None:
 def _idle_watch() -> None:
     """Unload the brain after it's been idle that long, so games get the graphics card back (it reloads on the next message)."""
     while True:
-        time.sleep(30)
+        time.sleep(10)
         limit = _idle_limit()
-        if limit and ready() and time.time() - _last_used[0] > limit:
-            _log("idle: unloading to free the graphics card")
-            unload()
+        try:
+            from . import v2_service
+            game, discord = v2_service.protection()
+            if game or discord:
+                limit = min(limit, 15) if limit is not None else 15
+        except Exception:
+            pass
+        # Serialize the idle release with the shim's request counter. Never interrupt an active reply.
+        with _lock:
+            if limit is not None and not _active_inference and ready() and time.time() - _last_used[0] > limit:
+                _log("idle: unloading to free the graphics card")
+                unload()
 
 
 class EngineError(Exception):
@@ -850,6 +860,28 @@ def build_shim():
 
     app = FastAPI()
     client = httpx.AsyncClient(timeout=httpx.Timeout(30, read=None))
+
+    class TrackInference:
+        def __init__(self, app):
+            self.app = app
+
+        async def __call__(self, scope, receive, send):
+            global _active_inference
+            tracked = scope["type"] == "http" and scope.get("method") == "POST" and scope.get("path") in (
+                "/api/chat", "/api/generate", "/api/embed", "/api/embeddings")
+            if tracked:
+                with _lock:
+                    _active_inference += 1
+                    _last_used[0] = time.time()
+            try:
+                await self.app(scope, receive, send)
+            finally:
+                if tracked:
+                    with _lock:
+                        _active_inference -= 1
+                        _last_used[0] = time.time()
+
+    app.add_middleware(TrackInference)
 
     def not_ready() -> JSONResponse:
         s = status()

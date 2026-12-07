@@ -156,7 +156,7 @@ launcher/      Athena.exe
 
 ## 2.0 development status
 
-This is a separate development repository. See [the 2.0 roadmap](docs/ATHENA-2.0.md). GameGuard, Echo and Studio starter modules are present but not yet integrated into the running app. Use a separate installation directory. Do not run the original and 2.0 simultaneously on the default port.
+This is a separate development repository. See [the 2.0 roadmap](docs/ATHENA-2.0.md). GameGuard, Echo and Studio have an integrated development-preview workspace. Use a separate installation directory. Do not run the original and 2.0 simultaneously on the default port.
 
 ### Echo & Studio development preview
-Open **Echo & Studio** in the sidebar. Create a basic Word, PowerPoint, Excel or PDF document, schedule a quiet reminder, or queue a draft with an eligible local model. GameGuard prioritizes gaming by deferring new demanding Echo tasks; Discord protection is conservative and treats the running desktop app as a reason to defer. This preview still requires live testing on the target PC. See the roadmap for limitations.
+Open **Echo & Studio** in the sidebar. Create a basic Word, PowerPoint, Excel or PDF document, schedule a quiet reminder, or queue a draft with an eligible local model. GameGuard prioritizes gaming by deferring new demanding Echo tasks and shortening idle model residency; Discord protection is conservative and treats the running desktop app as a reason to defer. This preview still requires live testing on the target PC. See the roadmap for limitations.

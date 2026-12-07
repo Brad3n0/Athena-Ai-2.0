@@ -68,9 +68,9 @@ function fields() {
     format.value==='pptx'?'Separate slides with blank lines. First line is the slide title; remaining lines are bullets.':
     format.value==='xlsx'?'Paste CSV or tab-separated data. Text is not executed as a formula.':
     'Paste paragraphs; use # headings if desired. Output is a basic editable document.';
-  if(kind==='draft') models().catch(e=>message(e.message));
+  if(kind==='draft' && !$('v2Model').options.length) models().catch(e=>message(e.message));
 }
-$('openV2').onclick=()=>{dialog.showModal();fields();refresh();timer=setInterval(refresh,10000);};
+$('openV2').onclick=()=>{if(dialog.open)return;$('v2Model').replaceChildren();dialog.showModal();fields();refresh();timer=setInterval(refresh,10000);};
 $('v2Close').onclick=()=>dialog.close();
 dialog.addEventListener('close',()=>{clearInterval(timer);timer=null;});
 $('v2Kind').onchange=fields;$('v2Format').onchange=fields;
