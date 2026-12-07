@@ -161,11 +161,14 @@ function applyTheme() {
   document.documentElement.dataset.size = state.settings.text_size || 'normal';
   document.documentElement.dataset.compact = state.settings.compact ? 'true' : 'false';
   document.documentElement.dataset.motion = motionOff() ? 'reduce' : 'full';
+  const effects=state.settings.custom_v2_visual_effects;
+  document.documentElement.dataset.effects=['minimal','subtle','immersive'].includes(effects)?effects:'subtle';
   document.documentElement.dataset.richUi=state.settings.custom_v2_rich_ui===false?'off':'on';
 }
 /** "Reduce animations" in Settings, or the same choice in Windows. */
 function motionOff() { return !!state.settings?.reduce_motion || matchMedia('(prefers-reduced-motion: reduce)').matches; }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', applyTheme);
 
 // --------------------------------------------------------------- status
 async function refreshStatus() {
@@ -4793,7 +4796,7 @@ async function init() {
   mic.setDevice(state.settings.mic_device || '');
   // Start the sky straight away (the opening constellation plays while Athena connects).
   const stars = startStars($('#stars'), () => ({ shooting: state.settings.shooting_stars !== false, seasonal: state.settings.seasonal_effects !== false }));
-  new MutationObserver(() => stars.redraw()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  new MutationObserver(() => stars.redraw()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme','data-effects','data-motion','data-gameguard'] });
   if (stars.introPlaying()) { // the greeting fades in as the constellation drifts apart
     document.documentElement.classList.add('intro');
     setTimeout(() => document.documentElement.classList.remove('intro'), 2900);

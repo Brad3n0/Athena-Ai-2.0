@@ -1494,3 +1494,48 @@ dialog::backdrop {transition:background-color 180ms ease,overlay 200ms allow-dis
 .rich-visual details p {margin:8px 0 0;}
 .rich-visual table {margin-bottom:0;max-width:100%;}
 .athena-rich * {animation:none!important;transition:none!important;}
+
+/* Refined Athena appearance: retain all theme/accent tokens and existing tools. */
+:root[data-effects="subtle"][data-theme="dark"]:not([data-skin="black"]) .main {
+  background:radial-gradient(ellipse at 48% 16%,#202c43 0%,#1a2232 40%,var(--bg) 76%);
+}
+:root[data-effects="subtle"][data-theme="dark"]:not([data-skin="black"]) .sidebar {
+  background:linear-gradient(180deg,#141c2a,var(--bg-side) 65%);border-right:1px solid var(--border);
+}
+:root[data-effects="subtle"][data-theme="dark"] .main::before {
+  content:'';position:absolute;inset:0;pointer-events:none;
+  background-image:radial-gradient(circle at 12% 13%,#bcc8dc54 0 .75px,transparent 1.4px),
+    radial-gradient(circle at 83% 20%,rgba(var(--accent-rgb),.4) 0 .8px,transparent 1.5px),
+    radial-gradient(circle at 65% 9%,#bcc8dc44 0 .6px,transparent 1.4px),
+    radial-gradient(circle at 23% 35%,#bcc8dc44 0 .7px,transparent 1.5px),
+    radial-gradient(circle at 92% 52%,#bcc8dc40 0 .7px,transparent 1.4px),
+    radial-gradient(circle at 9% 68%,rgba(var(--accent-rgb),.25) 0 .7px,transparent 1.5px),
+    radial-gradient(circle at 76% 77%,#bcc8dc40 0 .6px,transparent 1.5px),
+    radial-gradient(circle at 38% 17%,#bcc8dc38 0 .6px,transparent 1.4px),
+    radial-gradient(circle at 48% 85%,#bcc8dc33 0 .7px,transparent 1.5px);
+}
+:root:not([data-effects="immersive"]) .stars,
+:root[data-gameguard="on"] .stars,:root[data-motion="reduce"] .stars {visibility:hidden;}
+:root[data-effects="subtle"] .brand {position:relative;}
+:root[data-effects="subtle"] .sidebar-top {border-bottom:1px solid rgba(var(--accent-rgb),.16);}
+:root[data-effects="subtle"] .chat-item.active {box-shadow:inset 2px 0 var(--accent);}
+:root[data-effects="subtle"] .composer {border-color:var(--border);box-shadow:0 4px 16px rgba(0,0,0,.12);}
+:root[data-effects="subtle"] .composer:focus-within {border-color:rgba(var(--accent-rgb),.55);box-shadow:0 0 12px rgba(var(--accent-rgb),.10);}
+:root[data-effects="subtle"] .welcome svg.logo-mark {width:48px;height:48px;filter:drop-shadow(0 0 7px rgba(var(--accent-rgb),.16));}
+:root[data-effects="subtle"] .welcome .greet-line {font-style:normal;}
+:root[data-effects="subtle"] .model-menu,:root[data-effects="subtle"] .slash-menu {
+  background:var(--bg-elev);border:1px solid var(--border);backdrop-filter:none;-webkit-backdrop-filter:none;
+}
+@keyframes athena-gentle-pulse {0%,100%{opacity:1;transform:scale(1)}50%{opacity:.78;transform:scale(1.035)}}
+:root[data-effects="subtle"] .msg.streaming .avatar {animation:athena-gentle-pulse 1.8s ease-in-out infinite;filter:none;}
+:root[data-effects="subtle"] .typing i {width:6px;height:6px;box-shadow:none;}
+:root[data-effects="minimal"] .composer,:root[data-effects="minimal"] .composer:focus-within {border-color:var(--border);box-shadow:none;}
+:root[data-effects="minimal"] .welcome svg.logo-mark,:root[data-effects="minimal"] .msg.streaming .avatar {filter:none;}
+:root[data-effects="minimal"] .main,:root[data-gameguard="on"] .main {background:var(--bg);}
+:root[data-effects="minimal"] .main::before,:root[data-gameguard="on"] .main::before {display:none;}
+:root[data-effects="minimal"] .msg.streaming .avatar,:root[data-effects="minimal"] .typing i,
+:root[data-gameguard="on"] .msg.streaming .avatar,:root[data-gameguard="on"] .typing i {animation:none!important;filter:none!important;}
+:root[data-gameguard="on"] .composer,:root[data-gameguard="on"] .composer:focus-within {box-shadow:none;transition:none;}
+:root:is([data-effects="minimal"],[data-gameguard="on"]) body::before {animation:none!important;}
+:root[data-effects="minimal"] :is(.welcome,.msg,.model-menu,.slash-menu,.sidebar,.side-link,.icon-btn,.top-pill) {animation:none!important;transition:none!important;}
+@media(prefers-reduced-motion:reduce){.msg.streaming .avatar,.typing i {animation:none!important;}}

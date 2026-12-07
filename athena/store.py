@@ -76,6 +76,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "think_level": "normal",  # quick | normal | deep ("Think harder")
     "auto_learn": True,  # pick up facts about you from chats, and lessons from 👍/👎 and corrections
     "theme": "dark",
+    "custom_v2_visual_effects": "subtle",  # minimal | subtle | immersive
     "shooting_stars": True,
     "auto_preview": True,
     "auto_route": True,  # Assistant tab picks the best model per message

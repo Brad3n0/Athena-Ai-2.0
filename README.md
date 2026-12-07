@@ -184,3 +184,6 @@ Choose Candid, Playful or Relaxed in Settings → Personality. Companion support
 
 ### Rich displays
 Assistant mode can optionally use lightweight cards, bar comparisons, tables, checklists, calculators and details. GameGuard switches them to text. Settings → How she answers controls the preference. No generated JavaScript or 3D rendering is used by these components. Checklist changes are temporary.
+
+### Visual effects
+Choose Minimal, Subtle (default) or Immersive in Settings → Appearance. Subtle uses static CSS stars and restrained accents; Immersive retains the original animated sky and seasonal effects. Themes, accent colors and other appearance preferences are preserved. GameGuard reduces effects and the animated sky stops while unfocused or protected.

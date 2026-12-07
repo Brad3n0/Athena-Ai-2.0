@@ -5,7 +5,10 @@ import { palette } from './palette.js';
 /** What the sky should show right now. getOptions() returns { shooting, seasonal } from settings. */
 export function startStars(canvas, getOptions = () => ({ shooting: true, seasonal: true })) {
   const ctx = canvas.getContext('2d');
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const root=document.documentElement;
+  const allowed=()=>root.dataset.effects==='immersive'&&root.dataset.theme==='dark'&&root.dataset.gameguard!=='on'&&root.dataset.motion!=='reduce'&&!document.hidden&&document.hasFocus()&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let raf=0;
+  const still = !allowed();
   let stars = [], w = 0, h = 0, last = 0;
   let meteors = [], nextMeteor = performance.now() + 6000 + Math.random() * 10000;
   let flakes = [], sparks = [], nextBurst = 0, seasonKey = '';
@@ -14,7 +17,8 @@ export function startStars(canvas, getOptions = () => ({ shooting: true, seasona
   const IN = 1.5, HOLD = 1.3, OUT = 1.6;
 
   function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if(!allowed()){canvas.width=1;canvas.height=1;w=h=0;return;}
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     w = canvas.clientWidth;
     h = canvas.clientHeight;
     canvas.width = Math.round(w * dpr);
@@ -238,7 +242,9 @@ export function startStars(canvas, getOptions = () => ({ shooting: true, seasona
   }
 
   function tick(now) {
-    requestAnimationFrame(tick);
+    raf=0;
+    if(!allowed())return;
+    raf=requestAnimationFrame(tick);
     // ~30 fps is plenty. While you're in another window (a game, say) the sky slows to ~8 fps so it doesn't compete
     // for the graphics card, and in the light themes, where it isn't shown, it doesn't run at all.
     if (document.documentElement.dataset.gameguard === 'on') return;
@@ -261,8 +267,19 @@ export function startStars(canvas, getOptions = () => ({ shooting: true, seasona
   }
 
   let cleared = false;
-  new ResizeObserver(resize).observe(canvas);
-  resize();
-  if (!still) requestAnimationFrame(tick);
-  return { redraw: () => draw(performance.now()), introPlaying: () => !!intro && document.documentElement.dataset.theme === 'dark' };
+  function sync(){
+    if(!allowed()){
+      if(raf)cancelAnimationFrame(raf);
+      raf=0;intro=null;meteors=[];flakes=[];sparks=[];
+      if(canvas.width!==1||canvas.height!==1){canvas.width=1;canvas.height=1;w=h=0;}
+      return;
+    }
+    if(!raf){resize();last=performance.now();raf=requestAnimationFrame(tick);}
+  }
+  new ResizeObserver(()=>{if(allowed())resize();}).observe(canvas);
+  document.addEventListener('visibilitychange',sync);
+  window.addEventListener('blur',sync);
+  window.addEventListener('focus',sync);
+  sync();
+  return { redraw: sync, introPlaying: () => !!intro && allowed() };
 }
