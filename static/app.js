@@ -3,6 +3,7 @@ import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools, suggestions } from './v2_chat.js';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal } from './v2_motion.js';
+import { installHelp } from './help_guide.mjs';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js';
 import { VoiceOrb } from './orb.js';
 import { startStars } from './stars.js';
@@ -1602,7 +1603,8 @@ const COMMANDS = [
     openCanvas();
     if (r) sendMessage(`Write this in the canvas: ${r}`, { display: `/canvas ${r}` });
   } },
-  { cmd: '/guide', desc: 'Everything Athena can do', action: () => window.open('guide.html', '_blank', 'noopener') },
+  { cmd: '/guide', desc: 'Everything Athena can do', action: () => openHelp() },
+  { cmd: '/help', desc: 'Search Athena capabilities', action: () => openHelp() },
   { cmd: '/shortcuts', desc: 'Keyboard shortcuts', action: () => $('#shortcutsDlg').showModal() },
 ];
 const slash = { open: false, items: [], index: 0 };
@@ -4941,3 +4943,48 @@ $('#openBrain').addEventListener('click', async () => {
     brainMod.openBrain(opts);
   }
 });
+
+ // In-app guide routes through existing controls; examples never send a message.
+ const openHelp = installHelp({
+   navigate: async f => {
+     if (dlg.open) dlg.close();
+     closeUnifiedMenus();
+     if (f.kind === 'settings') {
+       openSettings(f.target);
+       const focusIds = {'Daily briefing & weather':'secConnections','Screen vision':'setScreen2','Computer commands':'setPc','Phone access':'setPhone','Desktop app & shortcuts':'secDesktop','PC health & alerts':'pcStatusBtn','Privacy, PIN & backups':'secPrivacy','Updates & health check':'secUpdates','Knowledge folders':'secDocs','Image generation & editing':'setImagesEnabled','GitHub integration':'ghStatus','Smart home':'setHaUrl','Hey Athena & hotkeys':'setWake'};
+       const target = document.getElementById(focusIds[f.title]);
+       if(target) requestAnimationFrame(()=>target.scrollIntoView({block:'center'}));
+       return;
+     }
+     if (f.kind === 'v2' || f.kind === 'studio') {
+       $('#openV2').click();
+       document.getElementById(f.target)?.click();
+       if (f.kind === 'studio') {
+         $('#v2Kind').value='studio';
+         $('#v2Format').value=f.format;
+         $('#v2Kind').dispatchEvent(new Event('change',{bubbles:true}));
+       }
+       return;
+     }
+     if (f.kind === 'mode') {await switchMode(f.target);if(isNarrow())toggleSidebar(false);$('#input').focus();return;}
+     if (f.kind === 'canvas') {if(!canvasOpen())openCanvas();return;}
+     if (f.kind === 'drawer') {if(f.target==='openSaved')openSaved();else openDecks();return;}
+     if (f.kind === 'research') {setResearch(true);$('#input').focus();return;}
+     const target=document.getElementById(f.target);
+     if (!target) {toast('This feature is not available in the current layout.','error');return;}
+     if (f.kind === 'dialog') {if(!target.open)target.showModal();return;}
+     if (f.kind === 'focus') {toggleSidebar(true);target.scrollIntoView({block:'nearest'});if(target.tabIndex<0)target.tabIndex=-1;target.focus();return;}
+     if (isNarrow())toggleSidebar(false);
+     target.click();
+   },
+   draft: text => {
+     if (dlg.open) dlg.close();
+     closeUnifiedMenus();
+     if(isNarrow())toggleSidebar(false);
+     const input=$('#input');
+     if(input.value.trim() && !confirm('Replace the current unsent draft with this example?')) {input.focus();return;}
+     input.value=text;
+     input.dispatchEvent(new Event('input',{bubbles:true}));
+     input.focus();
+   }
+ });
