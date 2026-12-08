@@ -1,0 +1,28 @@
+/* Uses the active Athena theme, accent and existing dialog styles. */
+.help-header-actions{display:flex;align-items:center;gap:4px}
+.settings.help-guide{width:min(820px,calc(100vw - 28px));max-height:min(84vh,850px)}
+.help-guide header{gap:12px;flex-shrink:0}
+.help-subtitle{font-size:12px;color:var(--text-2);margin:5px 0 0}
+.help-toolbar{padding:14px 18px 10px;border-bottom:1px solid var(--border);flex-shrink:0}
+.help-guide .help-search-label{font-size:12px;font-weight:600;margin:0 0 6px}
+.help-search-row{display:flex;gap:8px;align-items:center}
+.help-search-row input{flex:1;min-width:0;width:100%;padding:10px 12px;border:1px solid var(--border);background:var(--bg-input);color:var(--text);border-radius:10px;font:inherit}
+.help-meta{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--text-2);margin-top:9px}
+.help-meta a{color:var(--text-2);text-decoration:none}
+.help-meta a:hover{color:var(--accent)}
+.help-results{overflow:auto;min-height:0;padding:0 18px 18px;overscroll-behavior:contain}
+.help-guide .help-category h3{color:var(--text-2);font-size:12px;letter-spacing:.07em;text-transform:uppercase;margin:18px 0 9px}
+.help-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.help-card{background:var(--bg-input);border:1px solid var(--border);border-radius:12px;padding:12px;min-width:0;display:flex;flex-direction:column;gap:6px}
+.help-card h4,.help-card p{margin:0}
+.help-card p{font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.help-heading{display:flex;width:100%;align-items:baseline;justify-content:space-between;gap:10px;text-align:left;background:none;border:0;color:var(--text);padding:0;font:inherit;font-size:14px;font-weight:650;cursor:pointer}
+.help-heading:hover,.help-heading:focus-visible{color:var(--accent)}
+.help-arrow{color:var(--accent);font-size:15px;flex:none}
+.help-card .help-location{color:var(--accent);font-size:11px;font-weight:600}
+.help-card .help-note{color:var(--text-2);font-size:11px}
+.help-example{margin-top:auto;padding:7px 8px;text-align:left;background:var(--bg-hover);border:1px solid var(--border);border-radius:7px;color:var(--text-2);font:inherit;font-size:11px;line-height:1.4;cursor:pointer;overflow-wrap:anywhere}
+.help-example:hover,.help-example:focus-visible{color:var(--text);border-color:var(--accent)}
+.help-empty{padding:28px 0;text-align:center;color:var(--text-2)}
+.help-guide :is(button,a,input):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:600px){.help-grid{grid-template-columns:1fr}.help-guide header,.help-toolbar{padding:12px}.help-results{padding:0 12px 12px}.help-guide .help-subtitle{max-width:260px}}
