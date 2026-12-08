@@ -175,6 +175,7 @@ class JobRequest(BaseModel):
     title: str = Field(min_length=1, max_length=120)
     text: str = Field(min_length=1, max_length=24000)
     format: Literal["text", "docx", "pptx", "xlsx", "pdf"] = "text"
+    theme: Literal["default", "dark", "navy_gold"] = "default"
     model: str = Field(default="", max_length=150)
     delay_minutes: int = Field(default=0, ge=0, le=525600)
     repeat_minutes: int = Field(default=0, ge=0, le=525600)
@@ -243,6 +244,7 @@ class Service:
         if v2_storage.free_bytes(self.root) < 2 * v2_storage.GIB:
             raise ValueError('StorageGuard: not enough free space for Studio output')
         spec = make_spec(p["title"], content, p["format"])
+        spec["theme"] = p.get("theme", "default")
         file = create_artifact(self.root, job["id"] + "." + p["format"], spec)
         return {"message": "Document created", "file": file.name,
                 "title": p["title"], "format": p["format"]}
@@ -297,6 +299,8 @@ class Service:
                 await asyncio.gather(task, return_exceptions=True)
 
     async def tick(self):
+        if store.get_settings().get("custom_v2_pause_background", False):
+            return
         self.queue.schedule_profiles()
         due_ai = self.queue.has_due_ai()
         state = await asyncio.to_thread(sample)
@@ -315,6 +319,8 @@ class Service:
                                    voice_call=state.voice_call, cpu_percent=state.cpu_percent,
                                    ram_percent=state.ram_percent,
                                    free_vram_gb=None if blocked or not due_ai else self.gpu_free)
+        if store.get_settings().get("custom_v2_pause_background", False):
+            return
         job = self.queue.claim(self.guard, self.resources, lease_seconds=600)
         if not job:
             return
@@ -426,6 +432,7 @@ async def status():
     return {"resources": asdict(s.resources), "active": s.active,
             "mode": v2_policy.resource_mode(settings), "games": sorted(v2_policy.game_names(settings.get('custom_v2_games',[]))),
             "counts": s.queue.counts(), "voice_active": voice_active(),
+            "background_paused": bool(settings.get("custom_v2_pause_background", False)),
             "adaptive": app_context(), "storage": v2_storage.snapshot(store.ROOT,store.DATA_DIR,settings),
             "protect": bool(settings.get("custom_v2_protect", False)),
             "discord_guard": bool(settings.get("custom_v2_discord_guard", True)),
@@ -470,6 +477,16 @@ async def profile_action(profile_id: str, req: ProfileAction):
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return {"ok": True}
+
+
+class PauseBackgroundRequest(BaseModel):
+    paused: bool
+
+
+@router.post("/background-pause")
+async def pause_background(req: PauseBackgroundRequest):
+    store.update_settings({"custom_v2_pause_background": req.paused})
+    return {"paused": req.paused, "note": "Only new Echo jobs are paused; an already running job may finish. Reminders outside Echo are unaffected."}
 
 
 @router.get("/jobs")
