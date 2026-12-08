@@ -60,10 +60,7 @@
         <svg viewBox="0 0 24 24"><rect x="3" y="6" width="14" height="14" rx="2"/><path d="M7 3h12a2 2 0 0 1 2 2v12"/></svg>
         Decks <span class="badge" id="deckBadge" hidden>0</span>
       </button>
-      <a class="side-link" id="openGuide" href="guide.html" target="_blank" rel="noopener" title="Everything Athena can do">
-        <svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M9 7h6M9 11h6"/></svg>
-        Athena AI Guide
-      </a>
+      <button type="button" class="side-link" id="openGuide" title="Help & guide"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.4 9a2.7 2.7 0 1 1 4.8 1.7c-1.3.9-2.2 1.3-2.2 3M12 17h.01"/></svg> Help &amp; guide</button>
       <button class="side-link" id="openSettings">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
         Settings
@@ -108,6 +105,7 @@
       </div>
       </div>
       <div class="spacer"></div>
+      <button type="button" class="icon-btn" id="topHelp" title="Help & guide" aria-label="Help and guide"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.4 9a2.7 2.7 0 1 1 4.8 1.7c-1.3.9-2.2 1.3-2.2 3M12 17h.01"/></svg></button>
       <button class="unified-only top-pill" type="button" data-unified-v2="v2TabPerformance" title="GameGuard and performance"><svg viewBox="0 0 24 24"><path d="m12 3 8 3v7c0 4-4 7-8 9-4-2-8-5-8-9V6zM8 12l3 3 5-6"/></svg><span>Performance</span></button>
       <button class="top-pill" id="canvasBtn" title="Writing canvas: write and edit documents with Athena">
         <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><span>Write</span>
@@ -281,7 +279,8 @@
   <form method="dialog" class="settings-inner">
     <header>
       <h2>Settings</h2>
-      <button class="icon-btn" value="close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <div class="help-header-actions"><button type="button" class="icon-btn" id="settingsHelp" title="Help & guide" aria-label="Help and guide"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.4 9a2.7 2.7 0 1 1 4.8 1.7c-1.3.9-2.2 1.3-2.2 3M12 17h.01"/></svg></button>
+      <button class="icon-btn" value="close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     </header>
     <div class="settings-body">
       <nav class="tabs">
@@ -913,6 +912,18 @@
   </div>
 </dialog>
 
+<dialog class="settings help-guide" id="helpGuide" aria-labelledby="helpTitle">
+  <div class="settings-inner">
+    <header><div><h2 id="helpTitle">Athena Help &amp; Guide</h2><p class="help-subtitle">Discover what Athena can do and jump straight to a feature.</p></div><button type="button" class="icon-btn" id="helpClose" title="Close" aria-label="Close help">✕</button></header>
+    <div class="help-toolbar">
+      <label class="help-search-label" for="helpSearch">Search capabilities</label>
+      <div class="help-search-row"><input type="search" id="helpSearch" placeholder="Search Word, voice, games, privacy…" autocomplete="off"><button type="button" class="ghost" id="helpClear" hidden>Clear</button></div>
+      <div class="help-meta"><span id="helpCount" role="status"></span><a href="guide.html" target="_blank" rel="noopener">Detailed reference ↗</a></div>
+    </div>
+    <div id="helpResults" class="help-results"></div>
+  </div>
+</dialog>
+<link rel="stylesheet" href="help_guide.css">
 <link rel="stylesheet" href="v2.css">
 <script type="module" src="app.js"></script>
 <script type="module" src="v2.js"></script>
