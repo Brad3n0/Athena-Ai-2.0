@@ -84,6 +84,22 @@ function renderProfiles(profiles) {
     root.append(el);
   }
 }
+const pauseBackground=node('button','Pause new Echo jobs');
+pauseBackground.type='button';pauseBackground.className='ghost';
+pauseBackground.setAttribute('aria-pressed','false');
+$('v2Counts').after(pauseBackground);
+pauseBackground.onclick=async()=>{
+  pauseBackground.disabled=true;
+  try {
+    const paused=pauseBackground.getAttribute('aria-pressed')!=='true';
+    const result=await api('v2/background-pause','POST',{paused});
+    pauseBackground.setAttribute('aria-pressed',String(result.paused));
+    pauseBackground.textContent=result.paused?'Resume Echo jobs':'Pause new Echo jobs';
+    message(result.note);
+    await refresh();
+  } catch(e){message(e.message);}
+  finally{pauseBackground.disabled=false;}
+};
 let scannedFolders=null;
 function renderStorage(data){
   if(!data)return;
@@ -110,8 +126,10 @@ async function refresh() {
     $('v2Adaptive').textContent=(s.adaptive?.profile||'assistant')+(s.adaptive?.foreground?' · '+s.adaptive.foreground:'');
     renderStorage(s.storage);
     $('v2Counts').textContent='Nexus activity · '+(s.counts?.queued||0)+' queued · '+(s.counts?.running||0)+' running · '+(s.counts?.done||0)+' completed'+(s.voice_active?' · Voice active':'');
+    pauseBackground.setAttribute('aria-pressed',String(!!s.background_paused));
+    pauseBackground.textContent=s.background_paused?'Resume Echo jobs':'Pause new Echo jobs';
     const r=s.resources;
-    $('v2Status').textContent=(r.gaming||r.voice_call||s.protect?'Protection active':'Background work available')+
+    $('v2Status').textContent=(s.background_paused?'New Echo jobs paused':r.gaming||r.voice_call||s.protect?'Protection active':'Background work available')+
       ' · CPU '+Math.round(r.cpu_percent)+'% · RAM '+Math.round(r.ram_percent)+'%'+
       (r.free_vram_gb==null?' · VRAM not measured':' · Free VRAM '+r.free_vram_gb.toFixed(1)+' GB')+
       (s.active?' · Echo working':' · Echo idle');
