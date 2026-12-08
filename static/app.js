@@ -1457,6 +1457,9 @@ const STEP_TEXT = {
   edit_image: [() => 'Editing the photo', (a, r) => `Edited the photo${r.edits?.length ? `: ${r.edits.join(', ')}` : ''}`],
   watch_youtube: [(a) => `Finding ${a.query} on YouTube`, (a, r) => r.title ? `Playing ${r.title}` : r.channel ? `Opened ${r.channel}'s channel` : 'Opened YouTube'],
   discord_search: [(a) => `Searching Discord for “${a.query}”`, (a) => `Searched Discord for “${a.query}”${a.where ? ` in ${a.where}` : ''}`],
+  queue_studio_document: [() => 'Preparing Studio document', (a,r) => 'Queued '+r.title+' · '+r.format.toUpperCase()],
+  studio_status: [() => 'Checking Studio progress', (a,r) => 'Studio · '+r.status],
+  assistant_status: [() => 'Checking Athena systems', () => 'Athena systems checked'],
   list_home_devices: [() => 'Checking your smart home', (a, r) => `Found ${r.count} devices`],
   control_home_device: [(a) => `${a.action} ${a.device}`, (a, r) => `${r.device}: ${r.action}${r.value != null ? ` ${r.value}` : ''} ✓`],
 };
@@ -1475,7 +1478,12 @@ function stepHtml(t, i, openSteps) {
   const status = !r ? (t.approval ? 'wait' : 'run') : r.denied ? 'denied' : r.error ? 'err' : 'ok';
   const icon = { run: '<span class="spin"></span>', wait: ICONS.warn, ok: ICONS.tool, err: ICONS.warn, denied: ICONS.x }[status];
   let detail = '';
-  if (r?.results?.length && t.name === 'web_search') {
+  if (r && ['queue_studio_document','studio_status'].includes(t.name) && !r.error && /^[0-9a-f]{32}$/.test(r.job_id || '')) {
+    const statusText = escapeHtml(r.message || r.status || '');
+    const link = r.status === 'done' && r.download === '/api/v2/files/' + r.job_id
+      ? `<a href="/api/v2/files/${r.job_id}">Download document</a>` : 'Open Athena Studio / Echo to see progress.';
+    detail = `<div class="small">${statusText}<br>${link}<br>Job ID: ${r.job_id}</div>`;
+  } else if (r?.results?.length && t.name === 'web_search') {
     detail = `<ol>${r.results.map((x) => `<li><a href="${escapeHtml(x.url)}" target="_blank" rel="noopener">${escapeHtml(x.title)}</a><div class="muted small">${escapeHtml(x.snippet)}</div></li>`).join('')}</ol>`;
   } else if (r?.results?.length && t.name === 'find_files') {
     detail = `<ul>${r.results.map((x) => `<li>${escapeHtml(x.path)} <span class="muted small">${escapeHtml(x.size || '')}</span></li>`).join('')}</ul>`;
@@ -2503,6 +2511,9 @@ function handleToolEvent(ev) {
   if (['write_code', 'edit_code', 'undo_code_edit'].includes(ev.name) && state.chat.workspace?.path) setTimeout(checkProblems, 300);
   if (['write_code', 'edit_code', 'undo_code_edit'].includes(ev.name) && state.chat.workspace?.path && !ev.result?.error) {
     api('/api/workspace/open', json('POST', { path: state.chat.workspace.path })).then((info) => { state.chat.workspace = info; renderWorkspaceChip(); }).catch(() => {});
+  }
+  if (ev.name === 'queue_studio_document' && ev.result?.status === 'queued') {
+    toast('Studio document queued', '', {ms: 15000, action: {label:'Open Studio', fn:()=>$('#openV2')?.click()}});
   }
   if (ev.name === 'work_on_myself' && ev.result?.open_self) state.openSelfAfter = ev.result.request || 'Go ahead and make that change to yourself.';
   if (ev.name === 'restart_athena' && ev.result?.restarting) {
