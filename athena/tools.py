@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from . import files, knowledge, pc, scheduler, store
+from . import files, knowledge, pc, scheduler, store, v2_jarvis
 
 
 @dataclass
@@ -891,6 +891,17 @@ TOOLS += [
          ["name", "steps"], run=_ctl(lambda **a: _create_routine(a)), approve=_safe(_approve_routine)),
     Tool("delete_routine", "pc", "Delete a routine.", {"name": S("Routine name")}, ["name"], run=_delete_routine,
          approve=_safe(lambda a: f"Delete the routine \"{a.get('name')}\"")),
+]
+TOOLS += [
+    Tool("queue_studio_document", "tasks", "Create a real downloadable Office or PDF document when the user asks for a file. Supply the actual finished content, not an instruction to write it later. For PowerPoint, separate slides with blank lines; first line is the slide title and following lines are bullets. Studio adds a title slide automatically. For Word and PDF, use # headings and paragraphs; Excel uses CSV. Theme applies to PowerPoint only. This queues a job; never claim the file is ready until studio_status reports done.",
+         {"title": S("Document title"), "content": S("Complete document content, up to 24000 characters"),
+          "format": S("Output file format", enum=["docx", "pptx", "xlsx", "pdf"]),
+          "theme": S("PowerPoint theme", enum=["default", "dark", "navy_gold"])},
+         ["title", "content", "format"], arun=v2_jarvis.queue_document),
+    Tool("studio_status", "tasks", "Check a Studio document job by its exact job ID. A completed job includes its download path; never invent a file link.",
+         {"job_id": S("Job ID previously returned by queue_studio_document")}, ["job_id"], run=v2_jarvis.studio_status),
+    Tool("assistant_status", "core", "Report Athena's current GameGuard profile, last sampled PC resource usage, Echo queue activity, voice state and enabled permission settings. Use for 'Athena, system status' or 'what are you working on'.",
+         run=v2_jarvis.assistant_status),
 ]
 BY_NAME = {t.name: t for t in TOOLS}
 
