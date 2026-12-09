@@ -4,7 +4,7 @@ const feature = (title, description, where, kind, target, example = '', note = '
 
 export const groups = [
   {name:'Chat & intelligence', items:[
-    feature('Assistant chat','Ask questions, analyze attachments, compare answers, edit or branch conversations.','Assistant','mode','assistant','Explain how a GPU works in simple terms.'),
+    feature('Assistant chat','Type any question or follow-up normally; no wake phrase is needed. Analyze attachments, compare answers, edit or branch conversations.','Assistant','mode','assistant','Explain how a GPU works in simple terms.'),
     feature('Models & thinking','Choose the built-in brain or Ollama, change reasoning level, model routing and context size.','Settings → Brain & models','settings','models','','Model availability depends on what is installed.'),
     feature('Personality & answer style','Change Athena’s personality, custom instructions, response length and presentation.','Settings → Personality','settings','answers'),
     feature('Memory & learning','Review memories, lessons, mood history and automatic learning preferences.','Settings → About you','settings','about','Remember that I prefer short answers.'),
@@ -26,7 +26,7 @@ export const groups = [
   ]},
   {name:'Voice & desktop',items:[
     feature('Voice conversation','Speak with Athena, use dictation and interrupt speech.','Settings → Voice','settings','voice','/voice','Voice features may require local speech packages or microphone permission.'),
-    feature('Hey Athena & hotkeys','Enable wake-word listening and configure desktop shortcuts.','Settings → Voice','settings','voice','','Wake-word and global hotkeys require the desktop app.'),
+    feature('Hey Athena & hotkeys','Say Hey Athena to open the compact voice panel; no wake phrase is needed after it opens or in text chat. Configure desktop shortcuts.','Settings → Voice','settings','voice','','Wake-word and global hotkeys require the desktop app. The compact panel is inside the Athena window, and GameGuard may pause listening.'),
     feature('Screen vision','Ask Athena to explain what is on screen or interpret a screenshot.','Settings → Abilities','settings','abilities','/screen What does this error mean?','Requires screen permission and a compatible vision model.'),
     feature('Computer commands','Open apps, change volume, manage windows, media keys and clipboard.','Settings → Abilities','settings','abilities','Open Spotify.','Desktop control is mainly Windows-based; sensitive actions may need approval.'),
     feature('Routines & automation','Create a sequence of supported actions triggered by a phrase.','Settings → Routines & alerts','settings','jarvis','Create a study routine that opens my browser and starts a 25-minute timer.'),
