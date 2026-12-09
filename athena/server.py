@@ -546,6 +546,11 @@ def build_system_prompt(mode: str, settings: dict[str, Any], tools_on: bool, sel
     custom = (settings.get("custom_instructions") or "").strip()
     if custom:
         parts.append("Additional instructions from the user:\n" + custom)
+    # Microphone activation belongs to the desktop listener, not the chat model.
+    parts.append("Every user message submitted to this chat is addressed to you. Respond to it naturally and directly, "
+                 "including short messages, follow-ups, questions and requests that never mention your name. "
+                 "Never require the words 'Hey Athena' or any activation phrase in text chat or an already active voice session. "
+                 "Do not ask the user to wake or address you first; the microphone wake word only opens the voice interface.")
     return "\n\n".join(parts)
 
 
@@ -786,7 +791,8 @@ async def chat(request: Request):
                       + "\nRespond naturally and briefly. You are Athena. Do not claim to have performed actions."
                       + ("\nThe user's name is " + str(settings.get("user_name"))[:100] if settings.get("user_name") else "")
                       + "\n" + language_line(settings, body.get("spoken_language"))
-                      + "\n" + str(settings.get("custom_instructions") or "")[:1000]}
+                      + "\n" + str(settings.get("custom_instructions") or "")[:1000]
+                      + "\nEvery submitted chat message is addressed to you; no wake phrase or name is required."}
         messages: list[dict[str, Any]] = [system, *history]
         note = time_note()
         if not greeting and mode != "code" and not self_open and history and history[-1]["role"] == "user":
