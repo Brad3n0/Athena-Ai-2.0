@@ -2,7 +2,7 @@
 import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools, suggestions } from './v2_chat.js';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
-import { nextReveal } from './v2_motion.js';
+import { nextReveal, readChatEvents } from './v2_motion.js';
 import { installHelp } from './help_guide.mjs';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js';
 import { VoiceOrb } from './orb.js';
@@ -735,8 +735,7 @@ async function openChat(id) {
   } catch (e) { toast(e.message, 'error'); }
 }
 
-async function saveChat() {
-  const c = state.chat;
+async function saveChat(c = state.chat) {
   if (!c.id) c.id = crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '').slice(0, 16) : Math.random().toString(36).slice(2, 18);
   if (!c.title) {
     const first = c.messages.find((m) => m.role === 'user');
@@ -1297,10 +1296,10 @@ function thinkingNow(thinking) {
 
 document.getElementById('messages').addEventListener('input',e=>updateCalculator(e.target));
 
-function updateAssistantEl(el, m) {
+function updateAssistantEl(el, m, displayParts = null) {
   const polished=assistantPresentation(state.mode,state.settings.persona,m);
   el.classList.toggle('assistant-polished',polished);
-  const { content, thinking, stillThinking } = splitThinking(m);
+  const { content, thinking, stillThinking } = displayParts || splitThinking(m);
   const openSteps = new Set($$('.step[open]', el).map((d) => d.dataset.id));
   const steps = (m.tools || []).map((t, i) => stepHtml(t, i, openSteps)).join('');
   let html = steps ? `<div class="activity">${steps}</div>` : '';
@@ -1667,8 +1666,8 @@ input.addEventListener('blur', () => setTimeout(closeSlashMenu, 150));
 $('#stopBtn').onclick = stopGenerating;
 
 function stopGenerating() {
+  // Keep the composer locked until the active request finishes its cleanup.
   state.abort?.abort();
-  state.abort = null;
   updateComposerButtons();
 }
 
@@ -1837,6 +1836,7 @@ async function compareReplies(models) {
 }
 
 async function generateReply({ voice = false, model = null, route = null, think = null, research = false } = {}) {
+  if (state.abort) return;
   const chat = state.chat;
   // With Auto, a routed message uses that specialist's instructions too (code, study); pictures and chat stay general.
   const mode = voice ? 'voice' : route === 'code' || route === 'study' ? route : state.mode;
@@ -1880,30 +1880,28 @@ async function generateReply({ voice = false, model = null, route = null, think 
   const speakThis = voice || state.settings.auto_speak;
   if (speakThis) speaker.reset();
 
-  // Reveal the received text in small batches, including the polished Assistant mode.
-  // Coalesce most paints to about 30/s (10 when protected); never delay stream completion or alter saved text.
-  let raf = 0, paintTimer=0, lastPaint=0;
-  let shown = 0;
-  const noReveal=()=>voice||motionOff()||document.hidden||state.status.gameguard?.protected||state.settings.custom_v2_visual_effects==='minimal';
+  // A single timer reveals the visible answer independently of network chunk size.
+  // GameGuard lowers the paint frequency rather than disabling streaming.
+  let paintTimer = null, shown = 0, lastPaint = 0;
+  const immediate = () => voice || motionOff() || document.hidden || chat !== state.chat;
+  const interval = () => state.status.gameguard?.protected ? 65 : 32;
+  const targetParts = () => splitThinking(reply);
+  const cancelPaint = () => { if(paintTimer !== null) clearTimeout(paintTimer); paintTimer=null; };
   const frame = () => {
-    raf = 0;
-    lastPaint=performance.now();
+    paintTimer=null;
     const live=liveElement();
     if(!live)return;
-    shown=nextReveal(reply.content,shown,noReveal());
-    updateAssistantEl(live, shown < reply.content.length ? { ...reply, content: reply.content.slice(0, shown) } : reply);
+    const parts=targetParts(), now=performance.now();
+    shown=nextReveal(parts.content,shown,immediate(),lastPaint?now-lastPaint:interval());
+    lastPaint=now;
+    updateAssistantEl(live,reply,{...parts,content:parts.content.slice(0,shown)});
     scrollBottom();
-    if(shown<reply.content.length)paint();
+    if(shown<parts.content.length&&!abort.signal.aborted)paint();
   };
   const paint = () => {
-    if(raf||paintTimer)return;
-    // Paint the first received text immediately; subsequent bursts are coalesced.
-    if (!shown && reply.content && !document.hidden) { frame(); return; }
-    const interval=state.status.gameguard?.protected?100:32;
-    const wait=Math.max(0,interval-(performance.now()-lastPaint));
-    if(document.hidden)paintTimer=setTimeout(()=>{paintTimer=0;frame();},wait);
-    else if(wait>0)paintTimer=setTimeout(()=>{paintTimer=0;raf=requestAnimationFrame(frame);},wait);
-    else raf=requestAnimationFrame(frame);
+    if(paintTimer!==null||chat!==state.chat)return;
+    const wait=lastPaint?Math.max(0,interval()-(performance.now()-lastPaint)):0;
+    paintTimer=setTimeout(frame,wait);
   };
   let thinkStart = 0;
   // Let you know when the model has to load into memory first (can take a while on the first message).
@@ -1928,19 +1926,8 @@ async function generateReply({ voice = false, model = null, route = null, think 
     });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `HTTP ${res.status}`);
 
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buf = '';
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      let nl;
-      while ((nl = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, nl).trim();
-        buf = buf.slice(nl + 1);
-        if (!line) continue;
-        const ev = JSON.parse(line);
+    for await (const ev of readChatEvents(res.body)) {
+        if (abort.signal.aborted) break;
         if (reply.warming) delete reply.warming;
         if (ev.type !== 'token' || Math.random() < 0.3) brainSignal(ev.type === 'tool_start' ? 'tool' : ev.type, ev.type === 'token' ? splitThinking(reply).content + ev.content : undefined);
         if (ev.type === 'token') {
@@ -1997,28 +1984,34 @@ async function generateReply({ voice = false, model = null, route = null, think 
           brainSignal('token', splitThinking(reply).content);
         }
         paint();
-      }
     }
   } catch (err) {
     if (err.name !== 'AbortError') reply.error = err.message;
   } finally {
-    // Never leave the last tokens waiting for a subsequent message or animation.
-    // Completion (including Stop/error) always flushes the full received reply.
+    // Drain the visual queue even when the model sends the whole response in one chunk.
+    // Stop, navigation, errors and reduced motion can bypass the animation.
+    cancelPaint();
+    while (!abort.signal.aborted && !reply.error && !immediate() && liveElement() && shown < targetParts().content.length) {
+      frame();
+      cancelPaint();
+      if (shown < targetParts().content.length) await new Promise(resolve => setTimeout(resolve, interval()));
+    }
+    cancelPaint();
     if (state.abort === abort) state.abort = null;
     clearTimeout(warmTimer);
     delete reply.warming;
     closeApproval();
     if (!voice && !abort.signal.aborted && reply.content) sfx('done');
-    cancelAnimationFrame(raf);
-    clearTimeout(paintTimer);
-    raf = 0;
     reply.streaming = false;
     delete reply.hint;
     if (!reply.thinking) delete reply.thinking;
     if (reply.research) reply.research.secs = Math.round((Date.now() - reply.research.started) / 1000);
     if (!reply.tools.length) delete reply.tools;
     const { content } = splitThinking(reply);
-    if (!reply.content && !reply.error && abort.signal.aborted) reply.content = '_(stopped)_';
+    if (!reply.content && !reply.error) {
+      if (abort.signal.aborted) reply.content = '_(stopped)_';
+      else reply.error = 'Athena returned no answer. Please retry.';
+    }
     const live = liveElement();
     if(live) updateAssistantEl(live, reply);
     updateComposerButtons();
@@ -2029,13 +2022,11 @@ async function generateReply({ voice = false, model = null, route = null, think 
     if (voice) state.voice.avatar?.setMood?.(detectMood(content));
     if (reply.error && speakThis) speaker.say(`Sorry, something went wrong. ${reply.error}`);
     // Final UI was flushed before optional preview, speech and persistence work.
-    if (chat === state.chat) {
-      if (!chat.model) chat.model = model;
-      await saveChat();
-    }
+    if (!chat.model) chat.model = model;
+    await saveChat(chat);
     refreshLoaded();
     if (mode === 'study' && !state.streak?.today) refreshDeckBadge(); // first study of the day extends the streak
-    if (!reply.error && !state.status.gameguard?.protected && chat.autoTitle !== false && chat.messages.filter((m) => m.role === 'assistant').length === 1) smartTitle(chat, reply);
+    if (!abort.signal.aborted && !reply.error && !state.status.gameguard?.protected && chat.autoTitle !== false && chat.messages.filter((m) => m.role === 'assistant').length === 1) smartTitle(chat, reply);
     if (!reply.error && !abort.signal.aborted && !state.status.gameguard?.protected && reply.content) learnFrom(chat, reply);
   }
   // She decided the request means changing herself: open her own code and carry on there, with the real tools.
