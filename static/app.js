@@ -1846,12 +1846,31 @@ async function generateReply({ voice = false, model = null, route = null, think 
   const reply = { role: 'assistant', presentation: polished?'assistant':'classic', content: '', thinking: '', tools: [], model, streaming: true, time: Date.now(), hint: statusKind(asked, mode, thinkLevel, research), ...(voice ? { voice: true } : {}), ...(route ? { route } : {}), ...(thinkLevel === 'deep' ? { think: 'deep' } : {}), ...(research ? { research: { steps: [], started: Date.now() } } : {}) };
   chat.messages.push(reply);
 
+  const replyIndex = chat.messages.length - 1;
+  let el;
   const thread = $('.thread', messagesEl);
-  const el = messageEl(reply, chat.messages.length - 1);
-  el.classList.add('message-arrive');
-  thread.append(el);
-  markLast();
-  scrollBottom(true);
+  if (thread) {
+    el = messageEl(reply, replyIndex);
+    el.classList.add('message-arrive');
+    thread.append(el);
+    markLast();
+    scrollBottom(true);
+  } else {
+    renderMessages(replyIndex);
+    el = $(`.msg[data-idx="${replyIndex}"]`, messagesEl);
+  }
+  // A view refresh may replace the original element while the stream is open.
+  // Always paint the currently mounted message, never a stale detached node.
+  function liveElement() {
+    if (chat !== state.chat) return null;
+    if (el?.isConnected) return el;
+    el = $(`.msg[data-idx="${replyIndex}"]`, messagesEl);
+    if (!el && chat.messages[replyIndex] === reply) {
+      renderMessages();
+      el = $(`.msg[data-idx="${replyIndex}"]`, messagesEl);
+    }
+    return el;
+  }
 
   const abort = new AbortController();
   state.abort = abort;
@@ -1860,24 +1879,28 @@ async function generateReply({ voice = false, model = null, route = null, think 
   if (speakThis) speaker.reset();
 
   // Reveal the received text in small batches, including the polished Assistant mode.
-  // Render at most 20 times/s (10 when protected); never slow the network/model or alter the saved reply.
+  // Coalesce most paints to about 30/s (10 when protected); never delay stream completion or alter saved text.
   let raf = 0, paintTimer=0, lastPaint=0;
   let shown = 0;
   const noReveal=()=>voice||motionOff()||document.hidden||state.status.gameguard?.protected||state.settings.custom_v2_visual_effects==='minimal';
   const frame = () => {
     raf = 0;
     lastPaint=performance.now();
-    if(!el.isConnected||chat!==state.chat)return;
+    const live=liveElement();
+    if(!live)return;
     shown=nextReveal(reply.content,shown,noReveal());
-    updateAssistantEl(el, shown < reply.content.length ? { ...reply, content: reply.content.slice(0, shown) } : reply);
+    updateAssistantEl(live, shown < reply.content.length ? { ...reply, content: reply.content.slice(0, shown) } : reply);
     scrollBottom();
     if(shown<reply.content.length)paint();
   };
   const paint = () => {
     if(raf||paintTimer)return;
-    const interval=state.status.gameguard?.protected?100:50;
+    // Paint the first received text immediately; subsequent bursts are coalesced.
+    if (!shown && reply.content && !document.hidden) { frame(); return; }
+    const interval=state.status.gameguard?.protected?100:32;
     const wait=Math.max(0,interval-(performance.now()-lastPaint));
-    if(wait>0)paintTimer=setTimeout(()=>{paintTimer=0;raf=requestAnimationFrame(frame);},wait);
+    if(document.hidden)paintTimer=setTimeout(()=>{paintTimer=0;frame();},wait);
+    else if(wait>0)paintTimer=setTimeout(()=>{paintTimer=0;raf=requestAnimationFrame(frame);},wait);
     else raf=requestAnimationFrame(frame);
   };
   let thinkStart = 0;
@@ -1977,17 +2000,8 @@ async function generateReply({ voice = false, model = null, route = null, think 
   } catch (err) {
     if (err.name !== 'AbortError') reply.error = err.message;
   } finally {
-    // A fast response may arrive all at once. Give its final display a brief, bounded catch-up.
-    // Keep Stop available and skip the effect when hidden, protected or reduced-motion is enabled.
-    if(!abort.signal.aborted&&!reply.error&&!noReveal()&&shown<reply.content.length&&el.isConnected&&chat===state.chat){
-      cancelAnimationFrame(raf);clearTimeout(paintTimer);raf=paintTimer=0;
-      for(let i=0;i<3&&shown<reply.content.length&&!abort.signal.aborted&&!noReveal()&&el.isConnected&&chat===state.chat;i++){
-        shown=nextReveal(reply.content,shown);
-        updateAssistantEl(el,{...reply,content:reply.content.slice(0,shown)});
-        scrollBottom();
-        await new Promise(resolve=>setTimeout(resolve,45));
-      }
-    }
+    // Never leave the last tokens waiting for a subsequent message or animation.
+    // Completion (including Stop/error) always flushes the full received reply.
     if (state.abort === abort) state.abort = null;
     clearTimeout(warmTimer);
     delete reply.warming;
@@ -2002,15 +2016,17 @@ async function generateReply({ voice = false, model = null, route = null, think 
     if (reply.research) reply.research.secs = Math.round((Date.now() - reply.research.started) / 1000);
     if (!reply.tools.length) delete reply.tools;
     const { content } = splitThinking(reply);
+    if (!reply.content && !reply.error && abort.signal.aborted) reply.content = '_(stopped)_';
+    const live = liveElement();
+    if(live) updateAssistantEl(live, reply);
+    updateComposerButtons();
+    if(live) scrollBottom();
     if (!abort.signal.aborted && chat === state.chat && /```canvas/.test(content)) applyCanvasReply(content);
-    if (!voice && !abort.signal.aborted && chat === state.chat && /```(html|htm|svg)\b/i.test(content)) setTimeout(() => autoPreview(el), 50);
+    if (!voice && !abort.signal.aborted && chat === state.chat && /```(html|htm|svg)\b/i.test(content)) setTimeout(() => { const current=liveElement(); if(current) autoPreview(current); }, 50);
     if (speakThis && !abort.signal.aborted) speaker.feed(content, true);
     if (voice) state.voice.avatar?.setMood?.(detectMood(content));
     if (reply.error && speakThis) speaker.say(`Sorry, something went wrong. ${reply.error}`);
-    if (!reply.content && !reply.error && abort.signal.aborted) reply.content = '_(stopped)_';
-    updateAssistantEl(el, reply);
-    updateComposerButtons();
-    scrollBottom();
+    // Final UI was flushed before optional preview, speech and persistence work.
     if (chat === state.chat) {
       if (!chat.model) chat.model = model;
       await saveChat();
