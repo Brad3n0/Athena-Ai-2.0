@@ -434,7 +434,7 @@ document.addEventListener('click', (e) => { if (!e.target.closest('.model-picker
 function setMode(mode, { keepModel = false } = {}) {
   state.mode = mode;
   $('#unifiedModeLabel').textContent=({assistant:'Assistant',code:'Code',study:'Study'})[mode]||'Assistant';
-  $('#modeSwitch button').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+  $$('#modeSwitch button').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
   if (state.chat) {
     state.chat.mode = mode;
     if (!keepModel) state.chat.model = pickDefaultModel(mode);
@@ -1735,7 +1735,7 @@ async function sendMessage(text, { voice = false, display = null, research = fal
   // Preserve existing DOM (including expanded tool results) rather than rebuilding the whole conversation.
   const thread=$('.thread',messagesEl);
   if(thread && thread.querySelectorAll(':scope > .msg').length===state.chat.messages.length-1){
-    $('.followups',thread).forEach(n=>n.remove());
+    $$('.followups',thread).forEach(n=>n.remove());
     const item=messageEl(msg,state.chat.messages.length-1);
     item.classList.add('message-arrive');thread.append(item);markLast();scrollBottom(true);
   }else renderMessages(state.chat.messages.length-1);
