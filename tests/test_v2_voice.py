@@ -15,3 +15,13 @@ class VoicePolicyTests(unittest.TestCase):
         self.assertTrue(strict_address("Okay Athena."))
         self.assertFalse(strict_address("I was talking about Athena"))
         self.assertFalse(strict_address("Athena"))
+
+
+    def test_background_wake_requires_explicit_phrase(self):
+        from athena.wake import match
+        self.assertEqual(match("Hey Athena"), "")
+        self.assertEqual(match("Hey Athena, what time is it?"), "what time is it")
+        self.assertEqual(match("HEY ATENA!"), "")
+        for text in ("Athena", "What is the weather?", "I was talking about Athena",
+                     "I said Hey Athena yesterday", "Okay Athena"):
+            self.assertIsNone(match(text))
