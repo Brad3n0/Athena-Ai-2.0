@@ -28,6 +28,24 @@ def create_artifact(root, name, spec):
                 tf=s.placeholders[1].text_frame; tf.clear()
                 for i,line in enumerate(slide.get('points',[])):
                     (tf.paragraphs[0] if i==0 else tf.add_paragraph()).text=str(line)
+            theme = spec.get("theme", "default")
+            if theme in ("dark", "navy_gold"):
+                from pptx.dml.color import RGBColor
+                from pptx.util import Pt
+                bg, fg, accent = ((18, 18, 18), (245, 245, 245), (245, 245, 245)) if theme == "dark" else ((12, 23, 42), (235, 240, 248), (218, 185, 111))
+                for slide in p.slides:
+                    fill = slide.background.fill
+                    fill.solid()
+                    fill.fore_color.rgb = RGBColor(*bg)
+                    for shape in slide.shapes:
+                        if not shape.has_text_frame:
+                            continue
+                        is_title = shape == slide.shapes.title or (shape.is_placeholder and shape.placeholder_format.idx == 0)
+                        for paragraph in shape.text_frame.paragraphs:
+                            paragraph.font.color.rgb = RGBColor(*(accent if is_title else fg))
+                            paragraph.font.size = Pt(34 if is_title else 22)
+                            for run in paragraph.runs:
+                                run.font.color.rgb = RGBColor(*(accent if is_title else fg))
             p.save(tmp)
         elif target.suffix=='.xlsx':
             from openpyxl import Workbook

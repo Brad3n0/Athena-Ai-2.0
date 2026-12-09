@@ -3,6 +3,7 @@ import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools, suggestions } from './v2_chat.js';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal } from './v2_motion.js';
+import { installHelp } from './help_guide.mjs';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js';
 import { VoiceOrb } from './orb.js';
 import { startStars } from './stars.js';
@@ -433,7 +434,7 @@ document.addEventListener('click', (e) => { if (!e.target.closest('.model-picker
 function setMode(mode, { keepModel = false } = {}) {
   state.mode = mode;
   $('#unifiedModeLabel').textContent=({assistant:'Assistant',code:'Code',study:'Study'})[mode]||'Assistant';
-  $('#modeSwitch button').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+  $$('#modeSwitch button').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
   if (state.chat) {
     state.chat.mode = mode;
     if (!keepModel) state.chat.model = pickDefaultModel(mode);
@@ -1457,6 +1458,9 @@ const STEP_TEXT = {
   edit_image: [() => 'Editing the photo', (a, r) => `Edited the photo${r.edits?.length ? `: ${r.edits.join(', ')}` : ''}`],
   watch_youtube: [(a) => `Finding ${a.query} on YouTube`, (a, r) => r.title ? `Playing ${r.title}` : r.channel ? `Opened ${r.channel}'s channel` : 'Opened YouTube'],
   discord_search: [(a) => `Searching Discord for “${a.query}”`, (a) => `Searched Discord for “${a.query}”${a.where ? ` in ${a.where}` : ''}`],
+  queue_studio_document: [() => 'Preparing Studio document', (a,r) => 'Queued '+r.title+' · '+r.format.toUpperCase()],
+  studio_status: [() => 'Checking Studio progress', (a,r) => 'Studio · '+r.status],
+  assistant_status: [() => 'Checking Athena systems', () => 'Athena systems checked'],
   list_home_devices: [() => 'Checking your smart home', (a, r) => `Found ${r.count} devices`],
   control_home_device: [(a) => `${a.action} ${a.device}`, (a, r) => `${r.device}: ${r.action}${r.value != null ? ` ${r.value}` : ''} ✓`],
 };
@@ -1475,7 +1479,12 @@ function stepHtml(t, i, openSteps) {
   const status = !r ? (t.approval ? 'wait' : 'run') : r.denied ? 'denied' : r.error ? 'err' : 'ok';
   const icon = { run: '<span class="spin"></span>', wait: ICONS.warn, ok: ICONS.tool, err: ICONS.warn, denied: ICONS.x }[status];
   let detail = '';
-  if (r?.results?.length && t.name === 'web_search') {
+  if (r && ['queue_studio_document','studio_status'].includes(t.name) && !r.error && /^[0-9a-f]{32}$/.test(r.job_id || '')) {
+    const statusText = escapeHtml(r.message || r.status || '');
+    const link = r.status === 'done' && r.download === '/api/v2/files/' + r.job_id
+      ? `<a href="/api/v2/files/${r.job_id}">Download document</a>` : 'Open Athena Studio / Echo to see progress.';
+    detail = `<div class="small">${statusText}<br>${link}<br>Job ID: ${r.job_id}</div>`;
+  } else if (r?.results?.length && t.name === 'web_search') {
     detail = `<ol>${r.results.map((x) => `<li><a href="${escapeHtml(x.url)}" target="_blank" rel="noopener">${escapeHtml(x.title)}</a><div class="muted small">${escapeHtml(x.snippet)}</div></li>`).join('')}</ol>`;
   } else if (r?.results?.length && t.name === 'find_files') {
     detail = `<ul>${r.results.map((x) => `<li>${escapeHtml(x.path)} <span class="muted small">${escapeHtml(x.size || '')}</span></li>`).join('')}</ul>`;
@@ -1594,7 +1603,8 @@ const COMMANDS = [
     openCanvas();
     if (r) sendMessage(`Write this in the canvas: ${r}`, { display: `/canvas ${r}` });
   } },
-  { cmd: '/guide', desc: 'Everything Athena can do', action: () => window.open('guide.html', '_blank', 'noopener') },
+  { cmd: '/guide', desc: 'Everything Athena can do', action: () => openHelp() },
+  { cmd: '/help', desc: 'Search Athena capabilities', action: () => openHelp() },
   { cmd: '/shortcuts', desc: 'Keyboard shortcuts', action: () => $('#shortcutsDlg').showModal() },
 ];
 const slash = { open: false, items: [], index: 0 };
@@ -1725,7 +1735,7 @@ async function sendMessage(text, { voice = false, display = null, research = fal
   // Preserve existing DOM (including expanded tool results) rather than rebuilding the whole conversation.
   const thread=$('.thread',messagesEl);
   if(thread && thread.querySelectorAll(':scope > .msg').length===state.chat.messages.length-1){
-    $('.followups',thread).forEach(n=>n.remove());
+    $$('.followups',thread).forEach(n=>n.remove());
     const item=messageEl(msg,state.chat.messages.length-1);
     item.classList.add('message-arrive');thread.append(item);markLast();scrollBottom(true);
   }else renderMessages(state.chat.messages.length-1);
@@ -1836,12 +1846,31 @@ async function generateReply({ voice = false, model = null, route = null, think 
   const reply = { role: 'assistant', presentation: polished?'assistant':'classic', content: '', thinking: '', tools: [], model, streaming: true, time: Date.now(), hint: statusKind(asked, mode, thinkLevel, research), ...(voice ? { voice: true } : {}), ...(route ? { route } : {}), ...(thinkLevel === 'deep' ? { think: 'deep' } : {}), ...(research ? { research: { steps: [], started: Date.now() } } : {}) };
   chat.messages.push(reply);
 
+  const replyIndex = chat.messages.length - 1;
+  let el;
   const thread = $('.thread', messagesEl);
-  const el = messageEl(reply, chat.messages.length - 1);
-  el.classList.add('message-arrive');
-  thread.append(el);
-  markLast();
-  scrollBottom(true);
+  if (thread) {
+    el = messageEl(reply, replyIndex);
+    el.classList.add('message-arrive');
+    thread.append(el);
+    markLast();
+    scrollBottom(true);
+  } else {
+    renderMessages(replyIndex);
+    el = $(`.msg[data-idx="${replyIndex}"]`, messagesEl);
+  }
+  // A view refresh may replace the original element while the stream is open.
+  // Always paint the currently mounted message, never a stale detached node.
+  function liveElement() {
+    if (chat !== state.chat) return null;
+    if (el?.isConnected) return el;
+    el = $(`.msg[data-idx="${replyIndex}"]`, messagesEl);
+    if (!el && chat.messages[replyIndex] === reply) {
+      renderMessages();
+      el = $(`.msg[data-idx="${replyIndex}"]`, messagesEl);
+    }
+    return el;
+  }
 
   const abort = new AbortController();
   state.abort = abort;
@@ -1850,24 +1879,28 @@ async function generateReply({ voice = false, model = null, route = null, think 
   if (speakThis) speaker.reset();
 
   // Reveal the received text in small batches, including the polished Assistant mode.
-  // Render at most 20 times/s (10 when protected); never slow the network/model or alter the saved reply.
+  // Coalesce most paints to about 30/s (10 when protected); never delay stream completion or alter saved text.
   let raf = 0, paintTimer=0, lastPaint=0;
   let shown = 0;
   const noReveal=()=>voice||motionOff()||document.hidden||state.status.gameguard?.protected||state.settings.custom_v2_visual_effects==='minimal';
   const frame = () => {
     raf = 0;
     lastPaint=performance.now();
-    if(!el.isConnected||chat!==state.chat)return;
+    const live=liveElement();
+    if(!live)return;
     shown=nextReveal(reply.content,shown,noReveal());
-    updateAssistantEl(el, shown < reply.content.length ? { ...reply, content: reply.content.slice(0, shown) } : reply);
+    updateAssistantEl(live, shown < reply.content.length ? { ...reply, content: reply.content.slice(0, shown) } : reply);
     scrollBottom();
     if(shown<reply.content.length)paint();
   };
   const paint = () => {
     if(raf||paintTimer)return;
-    const interval=state.status.gameguard?.protected?100:50;
+    // Paint the first received text immediately; subsequent bursts are coalesced.
+    if (!shown && reply.content && !document.hidden) { frame(); return; }
+    const interval=state.status.gameguard?.protected?100:32;
     const wait=Math.max(0,interval-(performance.now()-lastPaint));
-    if(wait>0)paintTimer=setTimeout(()=>{paintTimer=0;raf=requestAnimationFrame(frame);},wait);
+    if(document.hidden)paintTimer=setTimeout(()=>{paintTimer=0;frame();},wait);
+    else if(wait>0)paintTimer=setTimeout(()=>{paintTimer=0;raf=requestAnimationFrame(frame);},wait);
     else raf=requestAnimationFrame(frame);
   };
   let thinkStart = 0;
@@ -1967,17 +2000,8 @@ async function generateReply({ voice = false, model = null, route = null, think 
   } catch (err) {
     if (err.name !== 'AbortError') reply.error = err.message;
   } finally {
-    // A fast response may arrive all at once. Give its final display a brief, bounded catch-up.
-    // Keep Stop available and skip the effect when hidden, protected or reduced-motion is enabled.
-    if(!abort.signal.aborted&&!reply.error&&!noReveal()&&shown<reply.content.length&&el.isConnected&&chat===state.chat){
-      cancelAnimationFrame(raf);clearTimeout(paintTimer);raf=paintTimer=0;
-      for(let i=0;i<3&&shown<reply.content.length&&!abort.signal.aborted&&!noReveal()&&el.isConnected&&chat===state.chat;i++){
-        shown=nextReveal(reply.content,shown);
-        updateAssistantEl(el,{...reply,content:reply.content.slice(0,shown)});
-        scrollBottom();
-        await new Promise(resolve=>setTimeout(resolve,45));
-      }
-    }
+    // Never leave the last tokens waiting for a subsequent message or animation.
+    // Completion (including Stop/error) always flushes the full received reply.
     if (state.abort === abort) state.abort = null;
     clearTimeout(warmTimer);
     delete reply.warming;
@@ -1992,15 +2016,17 @@ async function generateReply({ voice = false, model = null, route = null, think 
     if (reply.research) reply.research.secs = Math.round((Date.now() - reply.research.started) / 1000);
     if (!reply.tools.length) delete reply.tools;
     const { content } = splitThinking(reply);
+    if (!reply.content && !reply.error && abort.signal.aborted) reply.content = '_(stopped)_';
+    const live = liveElement();
+    if(live) updateAssistantEl(live, reply);
+    updateComposerButtons();
+    if(live) scrollBottom();
     if (!abort.signal.aborted && chat === state.chat && /```canvas/.test(content)) applyCanvasReply(content);
-    if (!voice && !abort.signal.aborted && chat === state.chat && /```(html|htm|svg)\b/i.test(content)) setTimeout(() => autoPreview(el), 50);
+    if (!voice && !abort.signal.aborted && chat === state.chat && /```(html|htm|svg)\b/i.test(content)) setTimeout(() => { const current=liveElement(); if(current) autoPreview(current); }, 50);
     if (speakThis && !abort.signal.aborted) speaker.feed(content, true);
     if (voice) state.voice.avatar?.setMood?.(detectMood(content));
     if (reply.error && speakThis) speaker.say(`Sorry, something went wrong. ${reply.error}`);
-    if (!reply.content && !reply.error && abort.signal.aborted) reply.content = '_(stopped)_';
-    updateAssistantEl(el, reply);
-    updateComposerButtons();
-    scrollBottom();
+    // Final UI was flushed before optional preview, speech and persistence work.
     if (chat === state.chat) {
       if (!chat.model) chat.model = model;
       await saveChat();
@@ -2503,6 +2529,9 @@ function handleToolEvent(ev) {
   if (['write_code', 'edit_code', 'undo_code_edit'].includes(ev.name) && state.chat.workspace?.path) setTimeout(checkProblems, 300);
   if (['write_code', 'edit_code', 'undo_code_edit'].includes(ev.name) && state.chat.workspace?.path && !ev.result?.error) {
     api('/api/workspace/open', json('POST', { path: state.chat.workspace.path })).then((info) => { state.chat.workspace = info; renderWorkspaceChip(); }).catch(() => {});
+  }
+  if (ev.name === 'queue_studio_document' && ev.result?.status === 'queued') {
+    toast('Studio document queued', '', {ms: 15000, action: {label:'Open Studio', fn:()=>$('#openV2')?.click()}});
   }
   if (ev.name === 'work_on_myself' && ev.result?.open_self) state.openSelfAfter = ev.result.request || 'Go ahead and make that change to yourself.';
   if (ev.name === 'restart_athena' && ev.result?.restarting) {
@@ -4930,3 +4959,48 @@ $('#openBrain').addEventListener('click', async () => {
     brainMod.openBrain(opts);
   }
 });
+
+ // In-app guide routes through existing controls; examples never send a message.
+ const openHelp = installHelp({
+   navigate: async f => {
+     if (dlg.open) dlg.close();
+     closeUnifiedMenus();
+     if (f.kind === 'settings') {
+       openSettings(f.target);
+       const focusIds = {'Daily briefing & weather':'secConnections','Screen vision':'setScreen2','Computer commands':'setPc','Phone access':'setPhone','Desktop app & shortcuts':'secDesktop','PC health & alerts':'pcStatusBtn','Privacy, PIN & backups':'secPrivacy','Updates & health check':'secUpdates','Knowledge folders':'secDocs','Image generation & editing':'setImagesEnabled','GitHub integration':'ghStatus','Smart home':'setHaUrl','Hey Athena & hotkeys':'setWake'};
+       const target = document.getElementById(focusIds[f.title]);
+       if(target) requestAnimationFrame(()=>target.scrollIntoView({block:'center'}));
+       return;
+     }
+     if (f.kind === 'v2' || f.kind === 'studio') {
+       $('#openV2').click();
+       document.getElementById(f.target)?.click();
+       if (f.kind === 'studio') {
+         $('#v2Kind').value='studio';
+         $('#v2Format').value=f.format;
+         $('#v2Kind').dispatchEvent(new Event('change',{bubbles:true}));
+       }
+       return;
+     }
+     if (f.kind === 'mode') {await switchMode(f.target);if(isNarrow())toggleSidebar(false);$('#input').focus();return;}
+     if (f.kind === 'canvas') {if(!canvasOpen())openCanvas();return;}
+     if (f.kind === 'drawer') {if(f.target==='openSaved')openSaved();else openDecks();return;}
+     if (f.kind === 'research') {setResearch(true);$('#input').focus();return;}
+     const target=document.getElementById(f.target);
+     if (!target) {toast('This feature is not available in the current layout.','error');return;}
+     if (f.kind === 'dialog') {if(!target.open)target.showModal();return;}
+     if (f.kind === 'focus') {toggleSidebar(true);target.scrollIntoView({block:'nearest'});if(target.tabIndex<0)target.tabIndex=-1;target.focus();return;}
+     if (isNarrow())toggleSidebar(false);
+     target.click();
+   },
+   draft: text => {
+     if (dlg.open) dlg.close();
+     closeUnifiedMenus();
+     if(isNarrow())toggleSidebar(false);
+     const input=$('#input');
+     if(input.value.trim() && !confirm('Replace the current unsent draft with this example?')) {input.focus();return;}
+     input.value=text;
+     input.dispatchEvent(new Event('input',{bubbles:true}));
+     input.focus();
+   }
+ });

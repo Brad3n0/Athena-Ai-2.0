@@ -973,13 +973,13 @@ pre.diff .d-file { color: var(--text-3); font-weight: 600; }
   box-shadow: 0 0 0 1px rgba(var(--accent-rgb), .18), 0 0 26px rgba(var(--accent-rgb), .16);
 }
 
-/* Glowing gold cursor at the end of her words while she writes */
+/* Small, quiet streaming cursor; the answer itself is always fully legible. */
 .msg.streaming .md > :is(p, h1, h2, h3, h4):last-child::after,
 .msg.streaming .md > :is(ul, ol):last-child > li:last-child::after {
-  content: ''; display: inline-block; width: .55em; height: 1.05em; margin-left: 3px; vertical-align: -.15em; border-radius: 2px;
-  background: var(--accent); box-shadow: 0 0 10px rgba(var(--accent-rgb), .8); animation: goldCaret 1s steps(1) infinite;
+  content: ''; display: inline-block; width: .45em; height: .45em; margin-left: .35em; vertical-align: .08em; border-radius: 50%;
+  background: currentColor; opacity: .72; animation: goldCaret 1.2s ease-in-out infinite;
 }
-@keyframes goldCaret { 50% { opacity: .15; } }
+@keyframes goldCaret { 50% { opacity: .32; } }
 @media (prefers-reduced-motion: reduce) { .msg.streaming .md > *::after { animation: none !important; } }
 
 /* ---------------- Edit a sent message in place ---------------- */
@@ -1594,11 +1594,11 @@ dialog::backdrop {transition:background-color 180ms ease,overlay 200ms allow-dis
 
 /* Chat motion: animate only new messages, not the whole history or every streamed token. */
 @keyframes athena-message-arrive {from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
-@keyframes athena-answer-reveal {from{opacity:.45;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+@keyframes athena-answer-reveal {from{opacity:.85}to{opacity:1}}
 @keyframes athena-actions-arrive {from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
 #messages .msg.message-arrive {animation:athena-message-arrive 210ms cubic-bezier(.2,.75,.25,1) both;}
 #messages .msg.message-arrive.assistant {animation-duration:240ms;}
-#messages .content.answer-reveal {animation:athena-answer-reveal 170ms ease-out both;}
+#messages .content.answer-reveal {animation:athena-answer-reveal 110ms ease-out both;}
 #messages .msg.last .actions-arrive {animation:athena-actions-arrive 170ms ease-out both;}
 #messages .msg.streaming .content {min-height:25px;}
 :root:is([data-gameguard="on"],[data-motion="reduce"],[data-effects="minimal"]) #messages :is(.message-arrive,.answer-reveal,.actions-arrive) {animation:none!important;}

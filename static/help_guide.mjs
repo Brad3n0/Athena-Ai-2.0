@@ -1,0 +1,121 @@
+// Local, searchable feature catalog. Destinations are fixed application controls.
+const feature = (title, description, where, kind, target, example = '', note = '', format = '') =>
+  ({title, description, where, kind, target, example, note, format});
+
+export const groups = [
+  {name:'Chat & intelligence', items:[
+    feature('Assistant chat','Ask questions, analyze attachments, compare answers, edit or branch conversations.','Assistant','mode','assistant','Explain how a GPU works in simple terms.'),
+    feature('Models & thinking','Choose the built-in brain or Ollama, change reasoning level, model routing and context size.','Settings → Brain & models','settings','models','','Model availability depends on what is installed.'),
+    feature('Personality & answer style','Change Athena’s personality, custom instructions, response length and presentation.','Settings → Personality','settings','answers'),
+    feature('Memory & learning','Review memories, lessons, mood history and automatic learning preferences.','Settings → About you','settings','about','Remember that I prefer short answers.'),
+    feature('Athena’s Brain','Explore the existing brain visualization and its activity.','Sidebar → Athena’s Brain','button','openBrain'),
+    feature('Search conversations','Find previous messages, projects and chat titles.','Sidebar → Search','focus','searchChats'),
+    feature('Saved replies','Star useful responses and revisit them.','Workspace → Saved replies','drawer','openSaved'),
+    feature('Projects','Organize chats and shared project context.','Sidebar → Projects','focus','projectList','Help me plan a cybersecurity project.'),
+  ]},
+  {name:'Studio & productivity',items:[
+    feature('Word documents','Create editable .docx files from content or ask Athena to draft one in chat.','Studio → Word','studio','v2TabStudio','Create a Word document explaining computer security with headings.','Chat generation needs enabled tools and a tool-capable model. Files appear in Echo history.','docx'),
+    feature('PowerPoint presentations','Create editable .pptx slides; request dark or navy-and-gold themes through chat.','Studio → PowerPoint','studio','v2TabStudio','Create a 6-slide PowerPoint about GPUs with a navy-and-gold theme.','Studio automatically adds a title slide.','pptx'),
+    feature('Excel spreadsheets','Export tables as .xlsx using CSV or tab-separated content.','Studio → Excel','studio','v2TabStudio','Create an Excel spreadsheet for my monthly expenses.','Input text is not executed as formulas.','xlsx'),
+    feature('PDF documents','Generate downloadable PDF reports or notes.','Studio → PDF','studio','v2TabStudio','Create a PDF study guide about photosynthesis.','','pdf'),
+    feature('Writing canvas','Write, revise, proofread, and use the Mortalize and Oracle writing tools.','Workspace → Writing canvas','canvas','canvasBtn','Help me revise my essay.'),
+    feature('PDF viewer','Read PDFs alongside the chat.','Workspace → PDF viewer','pdf','pdfBtn'),
+    feature('Echoes & scheduled tasks','Queue drafts, reminders, recurring public research and lightweight system reports. Review history and downloads.','Echo → Echoes','v2','v2TabEcho','','Jobs wait for resource protection; pausing stops new jobs, not running work.'),
+    feature('Reminders & timers','Set alerts, timers, tasks and focus sessions by asking Athena.','Assistant chat','mode','assistant','Remind me tomorrow at 9 AM to check my assignments.'),
+    feature('Daily briefing & weather','Set your home city, units and morning briefing time.','Settings → Abilities','settings','abilities','/brief','Weather needs internet access.'),
+  ]},
+  {name:'Voice & desktop',items:[
+    feature('Voice conversation','Speak with Athena, use dictation and interrupt speech.','Settings → Voice','settings','voice','/voice','Voice features may require local speech packages or microphone permission.'),
+    feature('Hey Athena & hotkeys','Enable wake-word listening and configure desktop shortcuts.','Settings → Voice','settings','voice','','Wake-word and global hotkeys require the desktop app.'),
+    feature('Screen vision','Ask Athena to explain what is on screen or interpret a screenshot.','Settings → Abilities','settings','abilities','/screen What does this error mean?','Requires screen permission and a compatible vision model.'),
+    feature('Computer commands','Open apps, change volume, manage windows, media keys and clipboard.','Settings → Abilities','settings','abilities','Open Spotify.','Desktop control is mainly Windows-based; sensitive actions may need approval.'),
+    feature('Routines & automation','Create a sequence of supported actions triggered by a phrase.','Settings → Routines & alerts','settings','jarvis','Create a study routine that opens my browser and starts a 25-minute timer.'),
+    feature('Contacts & messaging','Manage contacts and ask Athena to prepare or send messages through supported apps.','Settings → Routines & alerts','settings','jarvis','Draft a message to my friend saying I am running late.','Keep confirmations enabled for actions that send or change things.'),
+    feature('Phone access','Connect a phone to your running desktop Athena instance using supported network access.','Settings → Privacy & system','settings','system','','Requires a configured PIN and network setup.'),
+    feature('Desktop app & shortcuts','Configure launch at startup, tray behavior and hotkeys.','Settings → Privacy & system','settings','system'),
+    feature('Keyboard shortcuts','See built-in keyboard shortcuts.','Keyboard shortcuts','dialog','shortcutsDlg'),
+  ]},
+  {name:'System health & security',items:[
+    feature('GameGuard & Adaptive','Protect gaming and Discord sessions from demanding background jobs; adjust performance policy.','Echo & Studio → GameGuard','v2','v2TabPerformance','Athena, what is your system status?','Discord detection is based on the running app, not call state.'),
+    feature('StorageGuard','Check disk space, storage reserve and built-in model storage limits.','Echo & Studio → Storage','v2','v2TabStorage'),
+    feature('PC health & alerts','Check CPU, RAM, GPU, disk usage and download notifications.','Settings → Routines & alerts','settings','jarvis','How is my PC doing?','Some hardware sensors are unavailable depending on the operating system and GPU.'),
+    feature('Permissions & offline mode','Control screen, file, web, PC and code access, confirmations and offline mode.','Settings → Abilities','settings','abilities'),
+    feature('Privacy, PIN & backups','Manage the PIN, auto-lock and local backup or restore controls.','Settings → Privacy & system','settings','system'),
+    feature('Updates & health check','Check for updates, diagnose setup problems and manage the desktop installation.','Settings → Privacy & system','settings','system'),
+  ]},
+  {name:'Research, files & integrations',items:[
+    feature('Deep research','Plan searches, read sources and produce a cited report.','Assistant → Research','research','researchBtn','/research Compare the benefits of AMD and NVIDIA GPUs.','Requires web access.'),
+    feature('Web search & sports','Look up current information, weather, scores, teams and statistics.','Settings → Abilities','settings','abilities','/search Latest PC hardware news','Requires internet access.'),
+    feature('File search & organization','Find, read and organize files in permitted folders.','Settings → Abilities','settings','abilities','/find my resume','Review file changes before approving them.'),
+    feature('Knowledge folders','Index local documents and search their contents.','Settings → Abilities','settings','abilities','/docs Summarize my class notes.','Index the relevant folders first.'),
+    feature('Image generation & editing','Create or edit pictures using compatible configured image backends.','Settings → Abilities','settings','abilities','/image A gold owl on a navy background','Requires a supported local image backend.'),
+    feature('Smart home','Connect to Home Assistant and control configured devices.','Settings → Abilities','settings','abilities','','Requires Home Assistant configuration and authorization.'),
+    feature('GitHub integration','Connect an account and publish supported projects with approval.','Settings → Abilities','settings','abilities'),
+  ]},
+  {name:'Code & study',items:[
+    feature('Code mode','Create and debug code, preview websites and work with project files.','Code mode','mode','code','Build a simple HTML calculator.'),
+    feature('Open code project','Choose a real project folder, review changes and use code tools.','Workspace → Open code project','button','folderBtn','','Only open folders you intend to let Athena inspect.'),
+    feature('Study mode','Get step-by-step explanations, graphs, quizzes and study guides.','Study mode','mode','study','Quiz me on cellular respiration.'),
+    feature('Flashcard decks','Open saved decks and review due flashcards.','Workspace → Flashcard decks','drawer','openDecks','/review'),
+  ]},
+  {name:'Appearance',items:[
+    feature('Themes, layout & backgrounds','Change themes, accent colors, visual effects, unified or classic layout and text size.','Settings → Appearance','settings','appearance'),
+    feature('Accessibility & motion','Reduce animations, change text size, compact mode and sound effects.','Settings → Appearance','settings','appearance'),
+  ]},
+];
+
+export function searchGroups(query='') {
+  const terms=String(query).toLowerCase().trim().split(/\s+/).filter(Boolean);
+  return groups.map(g=>({...g,items:g.items.filter(f=>{
+    const hay=[g.name,f.title,f.description,f.where,f.example,f.note].join(' ').toLowerCase();
+    return terms.every(t=>hay.includes(t));
+  })})).filter(g=>g.items.length);
+}
+
+export function installHelp({navigate, draft}) {
+  const dialog=document.getElementById('helpGuide');
+  const search=document.getElementById('helpSearch');
+  const root=document.getElementById('helpResults');
+  const count=document.getElementById('helpCount');
+  const clear=document.getElementById('helpClear');
+  const el=(tag, text, cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;};
+  const button=(text,cls,action)=>{const b=el('button',text,cls);b.type='button';b.onclick=action;return b;};
+  const total=groups.reduce((n,g)=>n+g.items.length,0);
+  function render(){
+    const found=searchGroups(search.value);
+    const n=found.reduce((sum,g)=>sum+g.items.length,0);
+    count.textContent=n===total?total+' features':n+' of '+total+' features';
+    clear.hidden=!search.value;
+    root.replaceChildren();
+    if(!n){root.append(el('p','No matching features. Try “Word”, “voice”, “games” or “privacy”.','help-empty'));return;}
+    for(const g of found){
+      const section=el('div','','help-category');
+      section.append(el('h3',g.name));
+      const grid=el('div','','help-grid');
+      for(const f of g.items){
+        const card=el('article','','help-card');
+        const heading=el('h4');
+        const go=button(f.title,'help-heading',()=>{dialog.close();navigate(f);});
+        go.append(el('span','↗','help-arrow'));
+        go.setAttribute('aria-label',f.title+' — open '+f.where);
+        heading.append(go);card.append(heading,el('p',f.description),el('p',f.where,'help-location'));
+        if(f.note)card.append(el('p',f.note,'help-note'));
+        if(f.example){
+          const tryButton=button('Try: '+f.example,'help-example',()=>{dialog.close();draft(f.example);});
+          tryButton.title='Put this example in the chat box; does not send it';
+          card.append(tryButton);
+        }
+        grid.append(card);
+      }
+      section.append(grid);root.append(section);
+    }
+  }
+  function open(){if(dialog.open)return;search.value='';render();dialog.showModal();root.scrollTop=0;search.focus();}
+  search.addEventListener('input',render);
+  clear.onclick=()=>{search.value='';render();search.focus();};
+  document.getElementById('helpClose').onclick=()=>dialog.close();
+  for(const id of ['openGuide','settingsHelp','topHelp']){
+    document.getElementById(id).addEventListener('click',e=>{e.preventDefault();open();});
+  }
+  return open;
+}

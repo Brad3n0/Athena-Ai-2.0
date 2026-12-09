@@ -2,6 +2,14 @@
 
 What's new in Athena, newest first.
 
+## December 2026 — assistant foundation and help
+
+- Fixed single-element selector errors that could leave a sent message or mode change incomplete. Stream updates now locate the mounted reply and flush the complete response immediately on finish.
+- Smoother chat text reveal and a small unobtrusive streaming indicator; respects reduced motion and GameGuard.
+- Searchable Help & Guide (45 capabilities), question-mark shortcuts, clickable destinations and unsent example prompts.
+- Chat-facing Studio jobs, verified completion/download links, dark and navy-gold PowerPoint themes, assistant status and a pause for new Echo tasks.
+- Added regression checks; the existing brain visualization and theme options are unchanged.
+
 ## October 2026
 
 - **Smarter ATH-X**: ATH-X is now built on Qwen3-VL 30B, about 4× bigger and much smarter, and still sees pictures. PCs with a 12 GB+ graphics card and 32 GB of memory get a one-click upgrade; the engine fits it on the graphics card with the rest in memory. The 8B brain is now ATH-X Lite.
