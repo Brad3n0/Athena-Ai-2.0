@@ -16,5 +16,5 @@ test('stream rendering rebinds detached elements and flushes the final reply',()
   const completion=stream.slice(stream.indexOf('} finally {'));
   assert.ok(completion.includes('reply.streaming = false;'));
   assert.ok(completion.includes('if(live) updateAssistantEl(live, reply);'));
-  assert.ok(completion.indexOf('if(live) updateAssistantEl(live, reply);') < completion.indexOf('await saveChat();'));
+  assert.ok(completion.indexOf('if(live) updateAssistantEl(live, reply);') < completion.indexOf('await saveChat(chat);'));
 });
