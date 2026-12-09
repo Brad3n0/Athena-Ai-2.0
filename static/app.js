@@ -2715,7 +2715,7 @@ function hideAvatar() {
 }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.voice.active) endVoice(); });
 
-async function startVoice(firstCommand = '') {
+async function startVoice(firstCommand = '', { popup = false } = {}) {
   if (typeof firstCommand !== 'string') firstCommand = '';
   if (state.voice.active) return;
   if (state.abort) { toast('Finish the current chat reply or press Stop before starting voice.'); return; }
@@ -2735,6 +2735,8 @@ async function startVoice(firstCommand = '') {
   pauseWake(true);
   mic.muted = false;
   $('#voiceMute').classList.remove('off');
+  // The same original VoiceOrb is used in both layouts; only the surrounding panel changes.
+  overlay.classList.toggle('voice-wake-popup', popup);
   overlay.hidden = false;
   $('#voiceModel').textContent = `Voice chat · ${model}${state.status.whisper ? ' · Whisper (offline)' : ''}`;
   $('#voiceCaption').textContent = '';
@@ -2788,6 +2790,7 @@ function endVoice() {
   mic.close();
   hideAvatar();
   overlay.hidden = true;
+  overlay.classList.remove('voice-wake-popup');
   pauseWake(false);
 }
 
@@ -3869,9 +3872,9 @@ function connectEvents() {
       if (state.voice.sleeping) { state.voice.wakeUp?.(); return; }
       if (state.voice.active) return;
       chime();
-      startVoice(ev.command || '');
+      startVoice(ev.command || '', { popup: true });
     }
-    else if (ev.type === 'start_voice') startVoice('');
+    else if (ev.type === 'start_voice') startVoice('', { popup: true });
   };
 }
 
@@ -4932,7 +4935,7 @@ async function init() {
   $('#lockBtn').hidden = !state.settings.pin_set;
   if (new URLSearchParams(location.search).get('voice') === '1') {
     history.replaceState(null, '', location.pathname);
-    startVoice('');
+    startVoice('', { popup: true });
   }
 
   // Reconnect automatically if Ollama starts later, and pick up newly pulled models.
