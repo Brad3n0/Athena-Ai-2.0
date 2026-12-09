@@ -648,9 +648,15 @@ $('#chatList').onclick = async (e) => {
 };
 $('#searchChats').oninput = renderSidebar;
 
+let chatListVersion=0;
 async function loadChats() {
-  state.chats = await api('/api/conversations').catch(() => []);
-  renderSidebar();
+  const version=++chatListVersion;
+  try {
+    const chats=await api('/api/conversations');
+    if(version!==chatListVersion)return;
+    state.chats=chats;
+    renderSidebar();
+  } catch { /* A temporary connection error must not erase the visible chat list. */ }
 }
 
 function toggleSidebar(open) {
@@ -662,7 +668,9 @@ $('#scrim').onclick = () => toggleSidebar(false);
 const isNarrow = () => matchMedia('(max-width: 860px)').matches;
 
 // ------------------------------------------------------------ chats
+let chatLoadVersion=0;
 function newChat() {
+  ++chatLoadVersion;
   stopGenerating();
   state.chat = { id: null, title: '', mode: state.mode, model: '', messages: [], project_id: state.project || null };
   animateSwap('up');
@@ -719,10 +727,13 @@ $('#canvasBtn').onclick = () => (canvasOpen() ? closeCanvas() : openCanvas());
 $('#pdfBtn').onclick = () => togglePdfView();
 
 async function openChat(id) {
+  const version=++chatLoadVersion;
+  if (state.chat?.id===id) return;
   stopGenerating();
   if (state.chat?.id !== id) rememberModeChat();
   try {
     const chat = await api(`/api/conversations/${id}`);
+    if(version!==chatLoadVersion)return; // a newer chat selection wins
     state.chat = { ...chat, messages: chat.messages || [] };
     animateSwap('up');
     setMode(['code', 'study'].includes(chat.mode) ? chat.mode : 'assistant', { keepModel: true });
@@ -1691,6 +1702,8 @@ const SELF_EDIT = new RegExp([
 ].join('|'), 'i');
 
 async function sendMessage(text, { voice = false, display = null, research = false } = {}) {
+  if (state.abort) return;
+  const initialChat=state.chat;
   const otherProject = state.chat?.workspace?.path && state.chat.workspace.path !== state.status.athena_root;
   const wantsSelf = SELF_EDIT.test(text) || (!otherProject && APP_EDIT.test(text));
   if (!voice && state.chat && wantsSelf && state.status.athena_root && state.chat.workspace?.path !== state.status.athena_root) {
@@ -1718,6 +1731,7 @@ async function sendMessage(text, { voice = false, display = null, research = fal
     else if (newImage) toast('To understand images, download a vision model like qwen3-vl:8b or gemma3:4b (Settings → Brain & models).', 'error');
   }
 
+  if (state.abort || initialChat!==state.chat) return;
   state.pendingKeep?.(0); // sent again without picking a side: keep the left answer
   const msg = { role: 'user', content: text, display: display ?? text, time: Date.now() };
   if (!voice) sfx('send');
