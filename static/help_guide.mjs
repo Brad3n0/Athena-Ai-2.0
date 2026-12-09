@@ -26,7 +26,7 @@ export const groups = [
   ]},
   {name:'Voice & desktop',items:[
     feature('Voice conversation','Speak with Athena, use dictation and interrupt speech.','Settings → Voice','settings','voice','/voice','Voice features may require local speech packages or microphone permission.'),
-    feature('Hey Athena & hotkeys','Say Hey Athena to open the original voice orb; no wake phrase is needed after it opens or in text chat. Configure desktop shortcuts.','Settings → Voice','settings','voice','','Wake-word and global hotkeys require the desktop app. The voice overlay opens inside the Athena window, and GameGuard may pause listening.'),
+    feature('Hey Athena & hotkeys','Say Hey Athena to summon the original animated voice orb in a small pop-up; no wake phrase is needed after it opens or in text chat. Configure desktop shortcuts.','Settings → Voice','settings','voice','','Wake-word and global hotkeys require the desktop app. The pop-up opens inside the Athena window, and GameGuard may pause listening.'),
     feature('Screen vision','Ask Athena to explain what is on screen or interpret a screenshot.','Settings → Abilities','settings','abilities','/screen What does this error mean?','Requires screen permission and a compatible vision model.'),
     feature('Computer commands','Open apps, change volume, manage windows, media keys and clipboard.','Settings → Abilities','settings','abilities','Open Spotify.','Desktop control is mainly Windows-based; sensitive actions may need approval.'),
     feature('Routines & automation','Create a sequence of supported actions triggered by a phrase.','Settings → Routines & alerts','settings','jarvis','Create a study routine that opens my browser and starts a 25-minute timer.'),
