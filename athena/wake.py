@@ -1,7 +1,7 @@
 """"Hey Athena" wake word — listens in the background, fully offline.
 
 A lightweight loudness detector waits for speech; each short phrase is transcribed by the tiny
-Whisper model and checked for Athena's name. Anything said right after the name
+Whisper model and checked for the explicit spoken phrase "Hey Athena". Anything said right after the phrase
 ("Hey Athena, what's the weather?") is passed along as the first request.
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ from typing import Any, Callable
 
 from . import events, v2_voice
 
-PATTERN = re.compile(r"\b(?:(?:hey|hi|hello|okay|ok|yo)[\s,]+)?(?:athena|athina|atena|athene|atheena|athenna|a thena|at hena)\b[\s,.!?]*(.*)", re.I)
+PATTERN = re.compile(r"^\s*hey[\s,]+(?:athena|athina|atena|athene|atheena|athenna|a thena|at hena)\b[\s,.!?]*(.*)", re.I)
 RATE = 16000
 BLOCK = 480  # 30 ms
 
@@ -35,7 +35,7 @@ def available() -> bool:
 
 def match(text: str) -> str | None:
     """Return the command after the wake word ('' if just the name), or None if not addressed."""
-    m = PATTERN.search(text or "")
+    m = PATTERN.match(text or "")
     if not m:
         return None
     return m.group(1).strip(" .,!?")
