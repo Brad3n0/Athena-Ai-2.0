@@ -1605,3 +1605,27 @@ dialog::backdrop {transition:background-color 180ms ease,overlay 200ms allow-dis
 :root:is([data-gameguard="on"],[data-motion="reduce"],[data-effects="minimal"]) .msg.streaming .md > :is(p,h1,h2,h3,h4):last-child::after,
 :root:is([data-gameguard="on"],[data-motion="reduce"],[data-effects="minimal"]) .msg.streaming .md > :is(ul,ol):last-child > li:last-child::after {animation:none!important;box-shadow:none!important;}
 @media(prefers-reduced-motion:reduce){#messages :is(.message-arrive,.answer-reveal,.actions-arrive){animation:none!important;}}
+
+/* Spoken wake word uses a compact, theme-aware panel within the desktop app.
+   The regular voice button retains its immersive full-screen view. */
+.voice-overlay.voice-compact {
+  inset:auto 20px 20px auto;
+  width:min(340px,calc(100vw - 32px));
+  max-height:calc(100dvh - 40px);
+  padding:16px 16px 18px;
+  gap:10px;
+  border:1px solid var(--border);
+  border-radius:20px;
+  background:var(--bg-elev);
+  color:var(--text);
+  box-shadow:0 12px 38px rgba(0,0,0,.32);
+  overflow:auto;
+}
+.voice-compact .voice-top {position:static;font-size:11px;opacity:.8;}
+.voice-compact .avatar-stage {width:112px;height:112px;flex-shrink:0;}
+.voice-compact .voice-state {font-size:15px;text-align:center;}
+.voice-compact .voice-caption {width:100%;max-height:100px;min-height:1.4em;padding:0 5px;font-size:13px;}
+.voice-compact .voice-controls {gap:12px;}
+.voice-compact .round {width:38px;height:38px;border-width:1px;}
+.voice-compact .round svg {width:18px;height:18px;}
+@media(max-width:600px){.voice-overlay.voice-compact{right:12px;bottom:12px;width:min(320px,calc(100vw - 24px));}}
