@@ -121,7 +121,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "tts_rate": 0.97,
     # "auto" uses Kokoro (natural offline voice) when installed, else the system voices
     "tts_engine": "auto",
-    "kokoro_voice": "athena_velvet",
+    "kokoro_voice": "af_heart",
     "custom_voice_id": "",  # which saved custom voice to use
     "persona_voices": {},  # personality id -> voice ("" = usual, a Kokoro voice, or "custom:<id>")
     "voice_pitch": 0.95,
@@ -182,8 +182,12 @@ def get_settings() -> dict[str, Any]:
         saved = _read(SETTINGS_FILE, {})
     merged = {**DEFAULT_SETTINGS, **{k: v for k, v in saved.items() if k in DEFAULT_SETTINGS or k.startswith("custom_")}}
     merged["models"] = {**DEFAULT_SETTINGS["models"], **(saved.get("models") or {})}
-    if merged.get("tts_engine") not in ("auto", "system", "custom"):
-        merged["tts_engine"] = "auto"
+    merged["tts_engine"] = "auto"
+    allowed_voices = ("af_heart", "af_nicole", "pocket_eve", "pocket_jane", "pocket_mary")
+    if merged.get("kokoro_voice") not in allowed_voices:
+        merged["kokoro_voice"] = "af_heart"
+    if isinstance(merged.get("persona_voices"), dict):
+        merged["persona_voices"] = {k:v for k,v in merged["persona_voices"].items() if v in allowed_voices}
     merged.pop("custom_xai_voice", None)
     if merged.get("think_level") not in ("auto", "quick", "cognition", "deep"):
         merged["think_level"] = "auto"
@@ -206,7 +210,7 @@ def update_settings(patch: dict[str, Any]) -> dict[str, Any]:
     with _lock:
         current = get_settings()
         for key, value in patch.items():
-            if key == "custom_xai_voice" or (key == "tts_engine" and value not in ("auto", "system", "custom")):
+            if key == "custom_xai_voice" or (key == "tts_engine" and value != "auto"):
                 continue
             if key not in DEFAULT_SETTINGS and not _custom_ok(key, value):
                 continue
