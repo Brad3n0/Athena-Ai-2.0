@@ -126,7 +126,9 @@ async function api(path, opts = {}) {
   if (res.status === 401) showLock();
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || `${res.status} ${res.statusText}`);
+    const error=new Error(typeof err.detail==='string'?err.detail:`${res.status} ${res.statusText}`);
+    error.status=res.status;
+    throw error;
   }
   return res.json();
 }
@@ -3701,16 +3703,21 @@ function selfModel({ automatic = false } = {}) {
 
 /** Athena is restarting (update or a change to herself): reload the page once she's back. */
 function waitForRestart() {
-  const started = Date.now();
-  let wentDown = false;
-  const poll = async () => {
-    const up = await fetch('/api/settings', { cache: 'no-store' }).then((x) => x.ok).catch(() => false);
-    if (!up) wentDown = true;
-    if (up && (wentDown || Date.now() - started > 15000)) { location.reload(); return; }
-    if (Date.now() - started > 180000) { toast('Athena is taking a while to restart. If nothing happens, double-click start.bat.', 'error', { ms: 20000 }); return; }
-    setTimeout(poll, 1500);
+  const started=Date.now(), previous=state.settings.server_instance||state.status.server_instance||null;
+  let wentDown=false;
+  const poll=async()=>{
+    const res=await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout?.(5000)}).then(r=>r.ok?r.json():null).catch(()=>null);
+    if(!res)wentDown=true;
+    const changed=res?.server_instance&&(previous?res.server_instance!==previous:true);
+    // Legacy servers have no instance id. Require an observed shutdown in that case.
+    if(res&&(changed||(!previous&&wentDown&&!res.server_instance))){location.reload();return;}
+    if(Date.now()-started>90000){
+      toast('Restart not confirmed. Quit Athena from the Windows tray, reopen it, then try again. Your chats are preserved.','error',{ms:20000});
+      return;
+    }
+    setTimeout(poll,1500);
   };
-  setTimeout(poll, 2500);
+  setTimeout(poll,1000);
 }
 
 $('#folderBtn').onclick = openWorkspaceDialog;
@@ -4089,8 +4096,18 @@ function personaName(id) {  // "companion" -> "Companion", or a custom personali
   return (BUILTIN_PERSONAS[id] || '').split(' — ')[0] || (state.settings.personas || []).find((p) => p.id === id)?.name || id;
 }
 const BUILTIN_PERSONAS = { assistant: 'Assistant — clear, direct, straight to the point', companion: 'Companion — flirty, savage, foul-mouthed', study: 'Study Buddy — patient tutor', unknown: 'Unknown — locked' };
-function openUnknownPin(){
-  const d=$('#unknownPinDialog'), setup=!state.settings.unknown_pin_set;
+async function openUnknownPin(){
+  const d=$('#unknownPinDialog');
+  if(d.open)return;
+  let settings;
+  try{settings=await api('/api/settings',{cache:'no-store'});}
+  catch(err){toast(err.message,'error');return;}
+  if(!Object.hasOwn(settings,'unknown_pin_set')){
+    toast('The older Athena backend is still running. Right-click Athena in the Windows tray, choose Quit Athena, then reopen. The PIN was not submitted.','error',{ms:20000});
+    return;
+  }
+  state.settings=settings;
+  const setup=!settings.unknown_pin_set;
   $('#unknownPinHint').textContent=setup?'Create your private PIN for Unknown.':'Enter your private PIN to activate Unknown.';
   $('#unknownPinConfirmLabel').hidden=!setup;
   $('#unknownPinConfirm').required=setup;
@@ -4109,7 +4126,7 @@ $('#unknownPinForm').onsubmit=async e=>{
     $('#unknownPinDialog').close();
     fillPersonas();
     toast('Unknown is now active');
-  }catch(err){$('#unknownPinError').textContent=err.message;}
+  }catch(err){$('#unknownPinError').textContent=[404,405].includes(err.status)?'The running backend does not support Unknown yet. Quit Athena from its tray icon, reopen it, then try again.':err.message;}
   finally{b.disabled=false;}
 };
 function fillPersonas() {
