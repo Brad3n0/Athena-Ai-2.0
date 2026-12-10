@@ -22,6 +22,8 @@ from . import store
 WIN = sys.platform.startswith("win")
 MAC = sys.platform == "darwin"
 TITLE = "Athena AI"
+VOICE_TITLE = "Athena Voice"
+VOICE_WIDTH, VOICE_HEIGHT = 280, 240
 PROFILE_DIR = store.DATA_DIR / "browser-profile"
 ICON_FILE = store.DATA_DIR / "athena.ico"
 running = {"active": False}
@@ -151,12 +153,26 @@ def _bring_to_front(hwnd: int) -> None:
     user32.SetForegroundWindow(hwnd)
 
 
+def voice_popup_position(screen_width: int) -> tuple[int, int]:
+    return max(0, (screen_width - VOICE_WIDTH) // 2), 12
+
+
+def close_voice_popup() -> None:
+    if WIN:
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        for hwnd in _windows_with_title(VOICE_TITLE):
+            user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+
+
 class DesktopApp:
     def __init__(self, url: str):
         self.url = url
         self.proc: subprocess.Popen | None = None
         self.icon = None
         self.browser = find_browser()
+        self._voice_lock = threading.Lock()
 
     def window_open(self) -> bool:
         if WIN:
@@ -191,6 +207,47 @@ class DesktopApp:
         ])
         if WIN:
             threading.Thread(target=_apply_titlebar_when_open,daemon=True,name="athena-titlebar").start()
+
+    def show_wake(self, command: str = "") -> None:
+        """Open a tiny independent topmost window; leave Discord/the main chat alone."""
+        if not WIN or not self.browser:
+            self.show(voice=True, wake_request=True)
+            return
+        with self._voice_lock:
+            if _windows_with_title(VOICE_TITLE):
+                return
+            from ctypes import wintypes
+            user32 = ctypes.windll.user32
+            user32.GetForegroundWindow.restype = wintypes.HWND
+            previous = user32.GetForegroundWindow()
+            x, y = voice_popup_position(user32.GetSystemMetrics(0))
+            PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+            subprocess.Popen([
+                self.browser, f"--app={self.url}?voice=1&voice_popup=1",
+                f"--user-data-dir={PROFILE_DIR}", f"--window-size={VOICE_WIDTH},{VOICE_HEIGHT}",
+                f"--window-position={x},{y}", "--autoplay-policy=no-user-gesture-required",
+                "--no-first-run", "--no-default-browser-check", "--disable-features=Translate",
+            ])
+            threading.Thread(target=self._position_voice_popup,args=(previous,),daemon=True,
+                             name="athena-voice-popup").start()
+
+    def _position_voice_popup(self, previous) -> None:
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int,
+                                      ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        x, y = voice_popup_position(user32.GetSystemMetrics(0))
+        for _ in range(120):
+            windows = _windows_with_title(VOICE_TITLE)
+            if windows:
+                hwnd = windows[0]
+                user32.SetWindowPos(hwnd, wintypes.HWND(-1), x, y, VOICE_WIDTH, VOICE_HEIGHT, 0x0010 | 0x0040)
+                if previous and user32.GetForegroundWindow() == hwnd:
+                    user32.SetForegroundWindow(previous)
+                return
+            time.sleep(.1)
 
     def notify(self, text: str, title: str = TITLE) -> None:
         try:
@@ -429,7 +486,8 @@ def main(host: str = "127.0.0.1", port: int = 8765, hidden: bool = False) -> Non
         return
 
     # Hook Athena's background features into the desktop.
-    wake.on_wake.append(lambda command: app.show(voice=True, wake_request=True))
+    running["voice_popup"] = bool(WIN and app.browser)
+    wake.on_wake.append(app.show_wake)
     from . import v2_inbox
     v2_inbox.on_notice = lambda count: app.notify(f"{count} new unread email(s). Open Echo to review.", "Athena Echo") if not app.window_open() else None
     scheduler.on_fire.append(lambda r: None if app.window_open() else app.notify(f"⏰ {r['text']}", "Athena reminder"))
@@ -478,6 +536,7 @@ def main(host: str = "127.0.0.1", port: int = 8765, hidden: bool = False) -> Non
     def quit_app(icon, _item):
         srv.should_exit = True
         wake.stop()
+        close_voice_popup()
         app.close_window()
         icon.stop()
 
@@ -503,6 +562,7 @@ def main(host: str = "127.0.0.1", port: int = 8765, hidden: bool = False) -> Non
         if secure:secure.should_exit=True
         wake.stop()
         if hotkeys[0]:hotkeys[0].stop()
+        close_voice_popup()
         app.close_window()
         server_thread.join(timeout=8)
         if secure_thread:secure_thread.join(timeout=3)

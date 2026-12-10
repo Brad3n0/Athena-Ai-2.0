@@ -3311,11 +3311,21 @@ async def wake_status():
     return {"available": wake.available(), **{k: v for k, v in wake.state.items() if k != "last_wake"}, "paused":wake.paused(), "desktop_running":bool(desktop.running["active"])}
 
 @app.post("/api/wake/claim")
-async def wake_claim(request: Request):
-    from . import wake
+async def wake_claim(request: Request, popup: bool = False):
+    from . import wake, desktop
     if not request.client or request.client.host not in ("127.0.0.1","::1","localhost"):
         raise HTTPException(403,"Wake commands are local to this PC")
+    if desktop.running.get("voice_popup") and not popup:
+        return {"command":None}
     return {"command":wake.take_pending()}
+
+@app.post("/api/wake/close-popup")
+async def wake_close_popup(request: Request):
+    from . import desktop
+    if not request.client or request.client.host not in ("127.0.0.1","::1","localhost"):
+        raise HTTPException(403,"Voice popup is local to this PC")
+    desktop.close_voice_popup()
+    return {"ok":True}
 
 @app.get("/api/wake/inputs")
 async def wake_inputs():

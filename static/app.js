@@ -15,6 +15,11 @@ import { hydrateGraphs } from './graph.js';
 import { initCanvas, openCanvas, closeCanvas, syncCanvas, canvasOpen, canvasForChat, applyCanvasReply } from './canvas.js';
 import { initPdfView, openPdf, togglePdfView, pdfViewHit, pdfFiles, isPdf } from './pdfview.js';
 
+const nativeVoicePopup = new URLSearchParams(location.search).get('voice_popup') === '1';
+if (nativeVoicePopup) {
+  document.title = 'Athena Voice';
+  document.documentElement.dataset.nativeVoicePopup = 'true';
+}
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -1381,7 +1386,7 @@ function updateAssistantEl(el, m, displayParts = null) {
     <button data-msg-act="deeper" title="Think harder: redo this answer, thinking longer and double-checking">${ICONS.brain}</button>
     <button data-msg-act="up" title="Good answer" class="${m.rating === 'up' ? 'rated' : ''}">${ICONS.up}</button>
     <button data-msg-act="down" title="Bad answer — tell Athena what to do better" class="${m.rating === 'down' ? 'rated' : ''}">${ICONS.down}</button>
-    <span class="stats">${(m.reasoningMode || m.think === 'deep' || m.research) ? '<span class="think-tag" title="Reasoning mode">' + ({quick:'⚡ Reflex',cognition:'Cognition',deep:'🧠 Ascendant'}[m.reasoningMode] || '🧠 Ascendant') + '</span>' : ''}${m.route ? `<span class="route-tag" title="Auto picked ${escapeHtml(shownModel(m.model))} for this">${ROUTE_LABEL[m.route] || ''}</span>` : ''}${escapeHtml([m.time && fmtTime(m.time), shownModel(m.model), tps].filter(Boolean).join(' · '))}</span>`;
+    <span class="stats" data-reasoning="${({auto:"auto",quick:"quick",cognition:"cognition",deep:"deep"}[m.reasoningMode] || (m.think === "deep" || m.research ? "deep" : ""))}">${(m.reasoningMode || m.think === 'deep' || m.research) ? '<span class="think-tag" title="Reasoning mode">' + ({auto:'Auto',quick:'⚡ Reflex',cognition:'Cognition',deep:'🧠 Ascendant'}[m.reasoningMode] || '🧠 Ascendant') + '</span>' : ''}${m.route ? `<span class="route-tag" title="Auto picked ${escapeHtml(shownModel(m.model))} for this">${ROUTE_LABEL[m.route] || ''}</span>` : ''}${escapeHtml([m.time && fmtTime(m.time), shownModel(m.model), tps].filter(Boolean).join(' · '))}</span>`;
   const idx = Number(el.dataset.idx);
   const isLast = state.chat && idx === state.chat.messages.length - 1;
   if (isLast && content && !m.error && !m.voice) {
@@ -2758,9 +2763,9 @@ async function startVoice(firstCommand = '', { popup = false } = {}) {
   if (state.abort) { toast('Finish the current chat reply or press Stop before starting voice.'); return; }
   state.voice.starting=true;
   try{if (!state.status.ollama) {await refreshStatus();await refreshModels();}}finally{state.voice.starting=false;}
-  if (!state.status.ollama) { toast('Athena’s local AI engine is not ready. Check Brain & models.', 'error'); return; }
+  if (!state.status.ollama) { toast('Athena’s local AI engine is not ready. Check Brain & models.', 'error'); if(nativeVoicePopup){overlay.hidden=false;setVoiceState('muted','AI engine not ready');} return; }
   const model = pickDefaultModel('voice');
-  if (!model) { toast('Download a model first (Settings → Brain & models).', 'error'); return; }
+  if (!model) { toast('Download a model first (Settings → Brain & models).', 'error'); if(nativeVoicePopup){overlay.hidden=false;setVoiceState('muted','No voice model installed');} return; }
   // A spoken command may be a direct desktop action; don't load the AI speculatively.
   if(!firstCommand&&!popup&&state.settings.preload_model===true&&!state.status.gameguard?.protected)warmModel(model,{quiet:true});
   state.voice.active = true;
@@ -2847,6 +2852,10 @@ function endVoice() {
   overlay.hidden = true;
   overlay.classList.remove('voice-wake-popup');
   pauseWake(false);
+  if(nativeVoicePopup){
+    fetch('/api/wake/close-popup',{method:'POST',keepalive:true}).catch(()=>{});
+    window.close();
+  }
 }
 
 async function voiceLoop() {
@@ -2963,6 +2972,7 @@ function nudgeRate(delta, reply) {
 
 // After a minute of silence the orb dims and waits; tap it or say "Hey Athena" to continue.
 async function voiceDoze() {
+  if(nativeVoicePopup){endVoice();return;}
   state.voice.sleeping = true;
   setVoiceState('sleeping', state.settings.wake_enabled ? 'Dozing — tap the orb or say “Hey Athena”' : 'Dozing — tap the orb to wake me');
   pauseWake(false);
@@ -3993,7 +4003,7 @@ async function handleWake(openWithoutCommand=false){
   // A minimized page must not consume the command before the native window is restored.
   if(document.hidden&&!openWithoutCommand)return;
   if(state.voice.starting)return;
-  const data=await api('/api/wake/claim',json('POST',{})).catch(()=>({command:null}));
+  const data=await api('/api/wake/claim'+(nativeVoicePopup?'?popup=true':''),json('POST',{})).catch(()=>({command:null}));
   if(data.command===null&&!openWithoutCommand)return;
   if(state.voice.sleeping){state.voice.wakeCommand=data.command||'';state.voice.wakeUp?.();return;}
   if(state.voice.active)return;
@@ -5106,11 +5116,11 @@ async function init() {
     const note = sessionStorage.getItem('athena-update-note');
     if (note) { sessionStorage.removeItem('athena-update-note'); toast(note, '', { ms: 12000 }); }
   } catch { /* ignore */ }
-  if (!state.settings.setup_done) openWizard();
+  if (!state.settings.setup_done && !nativeVoicePopup) openWizard();
   else if (state.settings.update_check !== false) setTimeout(() => checkUpdate({ quiet: true }), 8000);
   $('#lockBtn').hidden = !state.settings.pin_set;
   if (new URLSearchParams(location.search).get('voice') === '1') {
-    history.replaceState(null, '', location.pathname);
+    if(!nativeVoicePopup) history.replaceState(null, '', location.pathname);
     handleWake(true);
   }
 

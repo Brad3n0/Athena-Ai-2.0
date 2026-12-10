@@ -1677,3 +1677,27 @@ dialog::backdrop {transition:background-color 180ms ease,overlay 200ms allow-dis
 #replyLengthBtn.reply-length-select option {background:var(--bg-elev);color:var(--text);}
 #replyLengthBtn.reply-length-select:focus-visible {outline:2px solid var(--accent);outline-offset:2px;}
 @media(max-width:480px){#replyLengthBtn.reply-length-select{max-width:82px;font-size:12px;padding:0 4px;}}
+
+/* Match the reply badges to the composer reasoning colors, without animated effects. */
+.stats[data-reasoning="auto"] {--reply-glow:115,190,255;--reply-ink:#d9f1ff;}
+.stats[data-reasoning="quick"] {--reply-glow:255,255,255;--reply-ink:#ffffff;}
+.stats[data-reasoning="cognition"] {--reply-glow:157,93,255;--reply-ink:#e1caff;}
+.stats[data-reasoning="deep"] {--reply-glow:255,213,85;--reply-ink:#ffe38a;}
+:root[data-theme="light"] .stats[data-reasoning="auto"] {--reply-ink:#17395f;}
+:root[data-theme="light"] .stats[data-reasoning="quick"] {--reply-ink:#34343a;}
+:root[data-theme="light"] .stats[data-reasoning="cognition"] {--reply-ink:#6325a6;}
+:root[data-theme="light"] .stats[data-reasoning="deep"] {--reply-ink:#795300;}
+.stats[data-reasoning]:not([data-reasoning=""]) .think-tag {color:var(--reply-ink);text-shadow:0 0 8px rgba(var(--reply-glow),.65);}
+.stats[data-reasoning]:not([data-reasoning=""]) .route-tag {color:var(--reply-ink);background:rgba(var(--reply-glow),.10);border-color:rgba(var(--reply-glow),.7);box-shadow:0 0 9px rgba(var(--reply-glow),.36);text-shadow:0 0 6px rgba(var(--reply-glow),.45);}
+/* The normal full voice interface is unchanged. The wake window uses the same original orb. */
+.voice-overlay.voice-wake-popup {inset:12px auto auto 50%;transform:translateX(-50%);width:min(280px,calc(100vw - 24px));gap:6px;padding:10px;}
+.voice-wake-popup .avatar-stage {width:88px;height:88px;}
+:root[data-native-voice-popup="true"] body {background:#070b16;overflow:hidden;}
+:root[data-native-voice-popup="true"] .voice-overlay {inset:0;transform:none;width:100%;height:100%;max-height:none;border:0;border-radius:0;box-shadow:none;padding:4px 8px;gap:4px;overflow:auto;}
+:root[data-native-voice-popup="true"] .voice-top,:root[data-native-voice-popup="true"] .voice-quick-form,:root[data-native-voice-popup="true"] .voice-quick-actions {display:none;}
+:root[data-native-voice-popup="true"] .avatar-stage {width:80px;height:80px;flex-shrink:0;}
+:root[data-native-voice-popup="true"] .voice-state {font-size:12px;text-align:center;}
+:root[data-native-voice-popup="true"] .voice-caption {font-size:11px;min-height:0;max-height:34px;width:100%;padding:0 4px;}
+:root[data-native-voice-popup="true"] .voice-controls {gap:10px;}
+:root[data-native-voice-popup="true"] .round {width:30px;height:30px;border-width:1px;}
+:root[data-native-voice-popup="true"] .round svg {width:15px;height:15px;}
