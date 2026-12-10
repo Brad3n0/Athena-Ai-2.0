@@ -32,8 +32,8 @@ VOICES = {
     "athena_whisper": "Athena Whisper — soft, breathy, ASMR-style (US)",
     "athena_honey": "Athena Honey — sweet, playful, flirty",
     "af_bella": "Bella — bright, energetic (US)",
-    "af_heart": "Heart — warm, expressive (US)",
-    "af_nicole": "Nicole — whispery, ASMR-like (US)",
+    "af_heart": "Violet — warm, expressive (US)",
+    "af_nicole": "Natasha — soft-spoken, ASMR-like (US)",
     "af_sky": "Sky — light, youthful (US)",
     "af_sarah": "Sarah — friendly, clear (US)",
     "af_nova": "Nova — calm, confident (US)",
@@ -54,7 +54,7 @@ DELIVERY = {"athena_velvet": (0.92, 0.96), "athena_whisper": (0.85, 0.88)}
 
 # Expose only the curated American female voices in settings. Keep internal legacy
 # presets for old saved conversations, not as selectable options.
-CURATED_VOICES = {"af_heart": "Heart — natural (Kokoro, US)", "af_nicole": "Nicole — soft-spoken (Kokoro, US)"}
+CURATED_VOICES = {"af_heart": "Violet", "af_nicole": "Natasha"}
 
 # Other languages Kokoro can speak: language -> (voice, phonemizer language)
 LANG_VOICES = {
