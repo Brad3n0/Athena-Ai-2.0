@@ -5,7 +5,8 @@ const feature = (title, description, where, kind, target, example = '', note = '
 export const groups = [
   {name:'Chat & intelligence', items:[
     feature('Assistant chat','Type any question or follow-up normally; no wake phrase is needed. Analyze attachments, compare answers, edit or branch conversations.','Assistant','mode','assistant','Explain how a GPU works in simple terms.'),
-    feature('Models & thinking','Choose the built-in brain or Ollama, change reasoning level, model routing and context size.','Settings → Brain & models','settings','models','','Model availability depends on what is installed.'),
+    feature('Reasoning modes','Auto chooses for you. Reflex is fast, Cognition is for everyday answers, and Ascendant is for harder tasks.','Chat bar → Auto','settings','answers','','You can also choose a mode under Settings → Personality.'),
+    feature('Models & speed','Choose the built-in brain or Ollama and manage model speed.','Settings → Brain & speed','settings','models'),
     feature('Personality & answer style','Change Athena’s personality, custom instructions, response length and presentation.','Settings → Personality','settings','answers'),
     feature('Memory & learning','Review memories, lessons, mood history and automatic learning preferences.','Settings → About you','settings','about','Remember that I prefer short answers.'),
     feature('Athena’s Brain','Explore the existing brain visualization and its activity.','Sidebar → Athena’s Brain','button','openBrain'),
@@ -26,7 +27,7 @@ export const groups = [
   ]},
   {name:'Voice & desktop',items:[
     feature('Voice conversation','Speak with Athena, use dictation and interrupt speech.','Settings → Voice','settings','voice','/voice','Voice features may require local speech packages or microphone permission.'),
-    feature('Hey Athena & hotkeys','Say Hey Athena to summon the original animated voice orb in a small pop-up; no wake phrase is needed after it opens or in text chat. Configure desktop shortcuts.','Settings → Voice','settings','voice','','Wake-word and global hotkeys require the desktop app. The pop-up opens inside the Athena window, and GameGuard may pause listening.'),
+    feature('Hey Athena & hotkeys','Say Hey Athena to summon the original animated voice orb in a small pop-up; no wake phrase is needed after it opens or in text chat. Configure desktop shortcuts.','Settings → Voice','settings','voice','','Open Athena.exe, enable Hey Athena, and select the working Windows microphone. Closing the window leaves Athena in the tray. Quitting the tray app stops listening. Enable Start with Windows to listen after signing in.'),
     feature('Screen vision','Ask Athena to explain what is on screen or interpret a screenshot.','Settings → Abilities','settings','abilities','/screen What does this error mean?','Requires screen permission and a compatible vision model.'),
     feature('Computer commands','Open apps, change volume, manage windows, media keys and clipboard.','Settings → Abilities','settings','abilities','Open Spotify.','Desktop control is mainly Windows-based; sensitive actions may need approval.'),
     feature('Routines & automation','Create a sequence of supported actions triggered by a phrase.','Settings → Routines & alerts','settings','jarvis','Create a study routine that opens my browser and starts a 25-minute timer.'),
@@ -78,41 +79,56 @@ export function installHelp({navigate, draft}) {
   const root=document.getElementById('helpResults');
   const count=document.getElementById('helpCount');
   const clear=document.getElementById('helpClear');
-  const el=(tag, text, cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;};
+  const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;};
   const button=(text,cls,action)=>{const b=el('button',text,cls);b.type='button';b.onclick=action;return b;};
-  const total=groups.reduce((n,g)=>n+g.items.length,0);
+  const descriptions=['Talk, ask questions and choose a reasoning mode.','Create files, write and organize your day.','Talk hands-free and control your PC.','Gaming performance, privacy and updates.','Find answers, files and connected tools.','Learn a subject or build an app.','Make Athena look and feel like yours.'];
+  const icons=['✦','▤','◉','◇','⌕','⌘','◐'];
+  let selected=null;
+  function showCategory(name){selected=name;search.value='';render();root.scrollTop=0;}
   function render(){
-    const found=searchGroups(search.value);
+    const query=search.value.trim();
+    const found=query?searchGroups(query):selected?groups.filter(g=>g.name===selected):[];
     const n=found.reduce((sum,g)=>sum+g.items.length,0);
-    count.textContent=n===total?total+' features':n+' of '+total+' features';
-    clear.hidden=!search.value;
+    count.textContent=query?n+' matching features':selected?selected:'Choose a category';
+    clear.hidden=!query;
     root.replaceChildren();
-    if(!n){root.append(el('p','No matching features. Try “Word”, “voice”, “games” or “privacy”.','help-empty'));return;}
+    if(!query&&!selected){
+      root.append(el('h3','What would you like to do?','help-home-title'));
+      const home=el('div','','help-home');
+      groups.forEach((g,i)=>{
+        const b=button('','help-category-tile',()=>showCategory(g.name));
+        const copy=el('div','','help-tile-copy');
+        copy.append(el('strong',g.name),el('small',descriptions[i]));
+        b.append(el('span',icons[i],'help-tile-icon'),copy,el('span','›','help-chevron'));
+        home.append(b);
+      });
+      root.append(home);
+      return;
+    }
+    root.append(button('‹ All categories','help-back',()=>showCategory(null)));
+    if(!n){root.append(el('p','No matches. Try “voice”, “Word”, “games” or “privacy”.','help-empty'));return;}
     for(const g of found){
-      const section=el('div','','help-category');
+      const section=el('section','','help-category');
       section.append(el('h3',g.name));
-      const grid=el('div','','help-grid');
+      const list=el('div','','help-feature-list');
       for(const f of g.items){
-        const card=el('article','','help-card');
-        const heading=el('h4');
-        const go=button(f.title,'help-heading',()=>{dialog.close();navigate(f);});
-        go.append(el('span','↗','help-arrow'));
-        go.setAttribute('aria-label',f.title+' — open '+f.where);
-        heading.append(go);card.append(heading,el('p',f.description),el('p',f.where,'help-location'));
-        if(f.note)card.append(el('p',f.note,'help-note'));
-        if(f.example){
-          const tryButton=button('Try: '+f.example,'help-example',()=>{dialog.close();draft(f.example);});
-          tryButton.title='Put this example in the chat box; does not send it';
-          card.append(tryButton);
-        }
-        grid.append(card);
+        const details=el('details','','help-feature');
+        const summary=el('summary',f.title);
+        const body=el('div','','help-feature-body');
+        body.append(el('p',f.description),el('p',f.where,'help-location'));
+        if(f.note)body.append(el('p',f.note,'help-note'));
+        const actions=el('div','','help-feature-actions');
+        actions.append(button('Open feature ↗','help-open-feature',()=>{dialog.close();navigate(f);}));
+        if(f.example){const b=button('Try example','help-example',()=>{dialog.close();draft(f.example);});b.title=f.example;actions.append(b);}
+        body.append(actions);details.append(summary,body);list.append(details);
+        details.addEventListener('toggle',()=>{if(details.open)for(const other of root.querySelectorAll('details[open]'))if(other!==details)other.open=false;});
       }
-      section.append(grid);root.append(section);
+      section.append(list);root.append(section);
     }
   }
-  function open(){if(dialog.open)return;search.value='';render();dialog.showModal();root.scrollTop=0;search.focus();}
-  search.addEventListener('input',render);
-  clear.onclick=()=>{search.value='';render();search.focus();};
+  function open(){if(dialog.open)return;selected=null;search.value='';render();dialog.showModal();root.scrollTop=0;}
+  search.addEventListener('input',()=>{selected=null;render();root.scrollTop=0;});
+  clear.onclick=()=>{showCategory(null);search.focus();};
   document.getElementById('helpClose').onclick=()=>dialog.close();
   for(const id of ['openGuide','settingsHelp','topHelp']){
     document.getElementById(id).addEventListener('click',e=>{e.preventDefault();open();});
