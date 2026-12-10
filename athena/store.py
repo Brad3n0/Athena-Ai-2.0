@@ -182,6 +182,9 @@ def get_settings() -> dict[str, Any]:
         saved = _read(SETTINGS_FILE, {})
     merged = {**DEFAULT_SETTINGS, **{k: v for k, v in saved.items() if k in DEFAULT_SETTINGS or k.startswith("custom_")}}
     merged["models"] = {**DEFAULT_SETTINGS["models"], **(saved.get("models") or {})}
+    if merged.get("tts_engine") not in ("auto", "system", "custom"):
+        merged["tts_engine"] = "auto"
+    merged.pop("custom_xai_voice", None)
     if merged.get("think_level") not in ("auto", "quick", "cognition", "deep"):
         merged["think_level"] = "auto"
     # The old shortcuts popped Athena open during games (crouch + jump): move anyone still on them to the new ones.
@@ -203,6 +206,8 @@ def update_settings(patch: dict[str, Any]) -> dict[str, Any]:
     with _lock:
         current = get_settings()
         for key, value in patch.items():
+            if key == "custom_xai_voice" or (key == "tts_engine" and value not in ("auto", "system", "custom")):
+                continue
             if key not in DEFAULT_SETTINGS and not _custom_ok(key, value):
                 continue
             if key == "models" and isinstance(value, dict):
