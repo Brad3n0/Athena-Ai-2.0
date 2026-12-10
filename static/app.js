@@ -2351,7 +2351,7 @@ function renderThinkBtn() {
   const b = $('#thinkBtn');
   b.value = level;
   b.title = THINK_LEVELS[level][1];
-  b.className = `think-btn reasoning-select ${level === 'auto' || level === 'cognition' ? 'normal' : level}`;
+  b.className = `think-btn reasoning-select ${level}`;
 }
 $('#thinkBtn').onchange = async (event) => {
   const next = event.target.value;
@@ -2751,7 +2751,7 @@ async function startVoice(firstCommand = '', { popup = false } = {}) {
   if(!firstCommand&&!popup&&state.settings.preload_model===true&&!state.status.gameguard?.protected)warmModel(model,{quiet:true});
   state.voice.active = true;
   const session = state.voice.session = (globalThis.crypto?.randomUUID?.() || ('voice-' + Date.now() + '-' + Math.random().toString(36).slice(2)));
-  const heartbeat = () => {api('/api/v2/voice-session', json('POST', { session, active: true })).catch(() => {});if(!state.voice.sleeping)pauseWake(true);};
+  const heartbeat = () => {api('/api/v2/voice-session', json('POST', { session, active: true })).catch(() => {});if(!state.voice.sleeping&&!document.hidden)pauseWake(true);};
   heartbeat();
   state.voice.heartbeat = setInterval(heartbeat, 5000);
   state.voice.chimeNext = true;
@@ -3425,7 +3425,16 @@ document.addEventListener('click', (e) => {
   if (a) { e.preventDefault(); switchTab(a.dataset.gotoTab); }
 });
 bind('#setVoice', 'tts_voice');
-bind('#setPersona', 'persona');
+$('#setPersona').addEventListener('change', async e=>{
+  const next=e.target.value;
+  if(next==='unknown'){
+    e.target.value=state.settings.persona||'assistant';
+    if(state.settings.persona!=='unknown')openUnknownPin();
+    return;
+  }
+  await saveSettings({persona:next});
+  fillPersonas();
+});
 $('#setKokoroVoice').addEventListener('change',async e=>{
   // Picking a natural voice activates the local neural engine.
   await saveSettings({kokoro_voice:e.target.value,tts_engine:'auto'});
@@ -3958,6 +3967,9 @@ function connectEvents() {
 }
 
 async function handleWake(openWithoutCommand=false){
+  // A minimized page must not consume the command before the native window is restored.
+  if(document.hidden&&!openWithoutCommand)return;
+  if(state.voice.starting)return;
   const data=await api('/api/wake/claim',json('POST',{})).catch(()=>({command:null}));
   if(data.command===null&&!openWithoutCommand)return;
   if(state.voice.sleeping){state.voice.wakeCommand=data.command||'';state.voice.wakeUp?.();return;}
@@ -4079,7 +4091,30 @@ $('#exportMenu').onclick = async (e) => {
 function personaName(id) {  // "companion" -> "Companion", or a custom personality's name
   return (BUILTIN_PERSONAS[id] || '').split(' — ')[0] || (state.settings.personas || []).find((p) => p.id === id)?.name || id;
 }
-const BUILTIN_PERSONAS = { assistant: 'Assistant — clear, direct, straight to the point', companion: 'Companion — flirty, savage, foul-mouthed', study: 'Study Buddy — patient tutor' };
+const BUILTIN_PERSONAS = { assistant: 'Assistant — clear, direct, straight to the point', companion: 'Companion — flirty, savage, foul-mouthed', study: 'Study Buddy — patient tutor', unknown: 'Unknown — locked' };
+function openUnknownPin(){
+  const d=$('#unknownPinDialog'), setup=!state.settings.unknown_pin_set;
+  $('#unknownPinHint').textContent=setup?'Create your private PIN for Unknown.':'Enter your private PIN to activate Unknown.';
+  $('#unknownPinConfirmLabel').hidden=!setup;
+  $('#unknownPinConfirm').required=setup;
+  $('#unknownPinSubmit').textContent=setup?'Set PIN and unlock':'Unlock';
+  $('#unknownPinInput').value=$('#unknownPinConfirm').value=$('#unknownPinError').textContent='';
+  d.showModal();
+  $('#unknownPinInput').focus();
+}
+$('#unknownPinCancel').onclick=()=>$('#unknownPinDialog').close();
+$('#unknownPinDialog').addEventListener('close',()=>{$('#unknownPinInput').value=$('#unknownPinConfirm').value='';});
+$('#unknownPinForm').onsubmit=async e=>{
+  e.preventDefault();
+  const b=$('#unknownPinSubmit');b.disabled=true;
+  try{
+    state.settings=await api('/api/persona/unknown',json('POST',{pin:$('#unknownPinInput').value,confirm:$('#unknownPinConfirm').value}));
+    $('#unknownPinDialog').close();
+    fillPersonas();
+    toast('Unknown is now active');
+  }catch(err){$('#unknownPinError').textContent=err.message;}
+  finally{b.disabled=false;}
+};
 function fillPersonas() {
   const custom = state.settings.personas || [];
   $('#setPersona').innerHTML = Object.entries(BUILTIN_PERSONAS).map(([id, label]) => `<option value="${id}">${escapeHtml(label)}</option>`).join('') +
@@ -4726,9 +4761,9 @@ async function renderWizard() {
   } else if (name === 'you') {
     body.innerHTML = `<h2>About you</h2><p class="lead">So Athena can make it personal.</p>
       <label style="display:block;margin-bottom:12px">Your name<input id="wzName" class="wz-input" placeholder="What should Athena call you?" value="${escapeHtml(state.settings.user_name || '')}"></label>
-      <label style="display:block;margin-bottom:12px">Personality<select id="wzPersona" class="wz-input">${Object.entries(BUILTIN_PERSONAS).map(([id, l]) => `<option value="${id}">${escapeHtml(l)}</option>`).join('')}</select></label>
+      <label style="display:block;margin-bottom:12px">Personality<select id="wzPersona" class="wz-input">${Object.entries(BUILTIN_PERSONAS).filter(([id])=>id!=='unknown').map(([id, l]) => `<option value="${id}">${escapeHtml(l)}</option>`).join('')}</select></label>
       <label style="display:block">Accent colour</label><div class="swatches" id="wzAccents"></div>`;
-    $('#wzPersona').value = state.settings.persona || 'assistant';
+    $('#wzPersona').value = state.settings.persona==='unknown'?'assistant':state.settings.persona||'assistant';
     const drawAccents = () => {
       $('#wzAccents').innerHTML = Object.entries(ACCENTS).map(([id, a]) => `<button type="button" class="swatch${id === (state.settings.accent || 'gold') ? ' active' : ''}" data-accent="${id}"><span style="background:linear-gradient(135deg, ${a.logo[0]}, ${a.logo[1]})"></span>${a.name}</button>`).join('');
     };
@@ -5052,7 +5087,15 @@ async function init() {
     }finally{checkingStatus=false;}
   };
   setInterval(checkStatus,8000);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkStatus();});
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){
+      if(state.voice.active)endVoice();
+      return;
+    }
+    checkStatus();
+    if(state.settings.wake_enabled)handleWake();
+  });
+  window.addEventListener('focus',()=>{if(state.settings.wake_enabled&&!document.hidden)handleWake();});
 }
 
 init().then(()=>{document.documentElement.dataset.bootReady='true';}).catch(error=>{
