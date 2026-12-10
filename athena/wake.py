@@ -208,6 +208,11 @@ def _run() -> None:
                             segments, _ = model.transcribe(audio, language="en", beam_size=1, vad_filter=False,
                                                            initial_prompt="Hey Athena.")
                             text = " ".join(s.text for s in segments).strip()
+                            # Drop stale frames accumulated during CPU transcription.
+                            for _ in range(80):
+                                try:audio_q.get_nowait()
+                                except queue.Empty:break
+                            pre_roll=[]
                             # Do not retain ambient conversations. Only show recognized addresses.
                             protected = v2_voice.protected()
                             if paused() or not v2_voice.wake_allowed(protection=protected):

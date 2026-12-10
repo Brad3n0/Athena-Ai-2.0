@@ -176,6 +176,10 @@ def find_files(query: str = "", folder: str = "", kind: str = "", contains: str 
     exts = CATEGORIES.get(kind.strip().capitalize()) if kind else None
     needle = contains.strip().lower()
     results, scanned = [], 0
+    inspected=0
+    deadline=time.monotonic()+5
+    allowed=roots()
+    from .v2_file_content import OFFICE_EXT,extract
     squashed = re.sub(r"[^a-z0-9]", "", pattern)  # "crimson desert" also finds "CrimsonDesert" and "crimson_desert"
 
     def matches(name: str) -> bool:
@@ -186,27 +190,42 @@ def find_files(query: str = "", folder: str = "", kind: str = "", contains: str 
 
     for base in bases:
         for dirpath, dirnames, filenames in os.walk(base):
-            dirnames[:] = [d for d in dirnames if not d.startswith((".", "$")) and d not in ("node_modules", "__pycache__", "AppData")]
+            if scanned>=MAX_WALK or time.monotonic()>deadline:
+                return {"results":results,"count":len(results),"truncated":True}
+            dirnames[:] = [d for d in dirnames if not d.startswith((".", "$")) and d not in ("node_modules", "__pycache__", "AppData") and _inside((Path(dirpath)/d).resolve(),allowed)]
             if pattern and not exts and not needle:  # folders count too ("the folder my game is in")
                 for d in dirnames:
                     if matches(d):
                         results.append({"path": pretty(Path(dirpath) / d), "type": "folder"})
             for name in filenames:
                 scanned += 1
-                if scanned > MAX_WALK:
-                    break
+                if scanned > MAX_WALK or time.monotonic()>deadline:
+                    return {"results":results,"count":len(results),"truncated":True}
                 if pattern and not matches(name):
                     continue
                 p = Path(dirpath) / name
+                try:
+                    if not _inside(p.resolve(),allowed):continue
+                except (OSError,RuntimeError):
+                    continue
                 if exts is not None and p.suffix.lower() not in exts:
                     continue
                 if needle:
-                    if p.suffix.lower() not in TEXT_EXT or p.stat().st_size > 2_000_000:
-                        continue
+                    if p.suffix.lower() not in TEXT_EXT|OFFICE_EXT|{".pdf"}:continue
+                    if inspected>=150:return {"results":results,"count":len(results),"truncated":True}
+                    inspected+=1
                     try:
-                        if needle not in p.read_text(encoding="utf-8", errors="ignore").lower():
-                            continue
-                    except OSError:
+                        if p.suffix.lower() in OFFICE_EXT:
+                            text=extract(p)
+                        elif p.suffix.lower()==".pdf":
+                            if p.stat().st_size>10_000_000:continue
+                            from pypdf import PdfReader
+                            text="\n".join(page.extract_text() or "" for page in PdfReader(str(p)).pages[:15])
+                        else:
+                            if p.stat().st_size>2_000_000:continue
+                            text=p.read_text(encoding="utf-8",errors="ignore")
+                        if needle not in text.lower():continue
+                    except Exception:
                         continue
                 try:
                     results.append({"path": pretty(p), **_info(p)})
@@ -221,7 +240,11 @@ def read_file(path: str) -> dict[str, Any]:
     p = resolve(path)
     if p.is_dir():
         return list_folder(path)
-    if p.suffix.lower() == ".pdf":
+    from .v2_file_content import OFFICE_EXT,extract
+    if p.suffix.lower() in OFFICE_EXT:
+        try:text=extract(p)
+        except Exception as exc:raise FileError("Cannot read Office file: "+str(exc)[:150]) from exc
+    elif p.suffix.lower() == ".pdf":
         try:
             from pypdf import PdfReader  # optional
             text = "\n".join((page.extract_text() or "") for page in PdfReader(str(p)).pages[:30])

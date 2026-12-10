@@ -616,7 +616,10 @@ async def fit_history(raw: list[Any], summary: str, model: str, settings: dict[s
         text = re.sub(r"<think>.*?</think>", "", (resp.json().get("message") or {}).get("content", ""), flags=re.S).strip()
     except (httpx.HTTPError, ValueError):
         text = ""
-    return raw[k:], (text or summary), k
+    if not text:
+        from .v2_context import fallback_summary
+        text=fallback_summary(summary,raw[:k])
+    return raw[k:], text, k
 
 
 def summary_prompt(summary: str) -> str:
@@ -693,6 +696,9 @@ async def chat(request: Request):
     explicit_doc=v2_doc_requests.request_format(request_text) if document_actions else None
     save_downloads=document_actions and v2_doc_requests.wants_downloads(request_text)
     confirm_doc=document_actions and v2_doc_requests.confirmation(request_text)
+    if document_actions and settings.get("tools_enabled",True) and v2_doc_requests.briefing_request(request_text):
+        if not _from_this_pc(request):raise HTTPException(403,"Echo inbox briefing is local-only")
+        return StreamingResponse(_echo_briefing_stream(),media_type="application/x-ndjson")
     if save_downloads and not _from_this_pc(request):
         raise HTTPException(403,"Saving to PC Downloads is local-only")
     if save_downloads and not explicit_doc and body.get("studio_job_id"):
@@ -1144,7 +1150,7 @@ async def _document_stream(model, text, fmt, settings, history, save_downloads=F
         context="\n\n".join(m["content"][:10000] for m in recent[:-1])
         response=await client.post(f"{OLLAMA}/api/chat",json={
             "model":model,"stream":False,"keep_alive":keep_alive(settings),
-            "messages":[{"role":"system","content":docs.prompt_for(fmt)},
+            "messages":[{"role":"system","content":docs.prompt_for(fmt)+(" Add one final line beginning Notes: with brief presenter notes for each slide." if fmt=="pptx" and re.search(r"\b(?:speaker|presenter) notes\b",text,re.I) else "")},
                         {"role":"user","content":("Earlier user context:\n"+context+"\n\n" if context else "")+text}],
             "options":{"num_predict":3000,"temperature":0.4}
         },timeout=httpx.Timeout(10.0,read=300))
@@ -1171,6 +1177,13 @@ async def _document_stream(model, text, fmt, settings, history, save_downloads=F
         answer=f"Your document is {out.get('status','not ready')}. {out.get('message','Check Studio for details.')} No download is available yet."
     yield _event("token",content=answer)
     yield _event("done",stats={})
+
+
+async def _echo_briefing_stream():
+    from . import v2_inbox
+    text=await run_in_threadpool(v2_inbox.briefing)
+    yield _event("token",content=text)
+    yield _event("done",stats={},direct=True)
 
 
 async def _save_document_stream(ident):

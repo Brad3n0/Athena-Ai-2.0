@@ -38,7 +38,10 @@ def recall(memories, query, limit=20):
         return items
     q=words(query)
     recent=set(range(max(0,len(items)-min(5,limit)),len(items)))
-    ranked=sorted(range(len(items)),key=lambda i:(len(q&words(items[i]["text"])),i),reverse=True)
+    from collections import Counter
+    tokens=[words(item["text"]) for item in items]
+    freq=Counter(word for terms in tokens for word in terms)
+    ranked=sorted(range(len(items)),key=lambda i:(sum(1.0/freq[word] for word in q&tokens[i]),i),reverse=True)
     for i in ranked:
         if len(recent)>=limit: break
         recent.add(i)

@@ -159,8 +159,14 @@ def make_spec(title, text, fmt):
             lines = [line.strip().lstrip("#").strip() for line in block.splitlines() if line.strip()]
             if not lines:
                 continue
-            slides.append({"title": lines[0][:120],
-                           "points": [line.lstrip("-*• ").strip()[:300] for line in lines[1:9]]})
+            points=[];notes=[]
+            for line in lines[1:]:
+                value=line.lstrip("-*• ").strip()
+                match=re.match(r"(?:speaker |presenter )?notes\s*:\s*(.*)",value,re.I)
+                if match:notes.append(match.group(1))
+                elif notes:notes.append(value)
+                elif len(points)<8:points.append(value[:300])
+            slides.append({"title":lines[0][:120],"points":points,"notes":"\n".join(notes)[:2000]})
         return {"title": title, "slides": slides}
     sections = []
     for block in blocks[:100]:

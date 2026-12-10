@@ -131,7 +131,7 @@ $('v2ScanStorage').onclick=async()=>{
   try{renderStorage(await api('v2/storage?scan=true'));}catch(e){message(e.message);}finally{b.disabled=false;}
 };
 async function refresh() {
-  if (refreshing || !dialog.open) return;
+  if (refreshing || !dialog.open || document.hidden) return;
   refreshing=true;
   try {
     const [s,j,p,day]=await Promise.all([api('v2/status'),api('v2/jobs'),api('v2/profiles'),api('v2/echo/day')]);

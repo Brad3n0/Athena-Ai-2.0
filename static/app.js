@@ -1728,7 +1728,7 @@ async function sendMessage(text, { voice = false, display = null, research = fal
   if (autoOn() && !voice && !state.compare && !research) {
     route = routeMessage(text, state.chat);
     if (route === 'assistant' && state.status.gameguard?.profile === 'developer' && /\b(this|it|file|project|fix|build|review)\b/i.test(text)) route='code';
-    model = (route === 'assistant' ? (state.status.gameguard?.protected ? pickDefaultModel('assistant') : currentModel()) : pickDefaultModel(route)) || model;
+    model = (state.status.gameguard?.protected ? pickDefaultModel('assistant') : route === 'assistant' ? pickDefaultModel('assistant') : pickDefaultModel(route)) || model;
   }
   // A new picture, or a follow-up right after one ("what's the answer?"), goes to a model that can see it.
   const newImage = state.attachments.some((a) => a.kind === 'image');
@@ -5074,14 +5074,21 @@ async function init() {
   }
 
   // Reconnect automatically if Ollama starts later, and pick up newly pulled models.
-  setInterval(async () => {
-    const was = state.status.ollama;
-    await refreshStatus();
-    if (state.status.ollama !== was) {
-      await refreshModels();
-      if (state.chat && !state.chat.messages.length) renderMessages();
-    }
-  }, 8000);
+  let checkingStatus=false;
+  const checkStatus=async()=>{
+    if(checkingStatus || document.hidden)return;
+    checkingStatus=true;
+    try{
+      const was=state.status.ollama;
+      await refreshStatus();
+      if(state.status.ollama!==was){
+        await refreshModels();
+        if(state.chat&&!state.chat.messages.length)renderMessages();
+      }
+    }finally{checkingStatus=false;}
+  };
+  setInterval(checkStatus,8000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkStatus();});
 }
 
 init().then(()=>{document.documentElement.dataset.bootReady='true';}).catch(error=>{

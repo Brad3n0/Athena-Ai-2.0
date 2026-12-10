@@ -18,3 +18,16 @@ def can_retry_context(text, round_index, retried, content, calls):
     # Never replay a tool round or discard already streamed answers.
     return (round_index == 0 and not retried and not content and not calls
             and is_context_error(text))
+
+
+def fallback_summary(previous, messages, limit=6000):
+    """Retain exact excerpts when the summarizer is unavailable."""
+    lines=[]
+    for m in messages:
+        if not isinstance(m,dict) or m.get("role") not in ("user","assistant"):continue
+        text=str(m.get("content") or "").strip()
+        if text:lines.append(m["role"].title()+": "+text[:550])
+    prefix=(previous or "")[:2000]
+    budget=max(0,limit-len(prefix)-60)
+    recent="\n".join(lines)[-budget:] if budget else ""
+    return (prefix+"\nEarlier message excerpts (summary unavailable):\n"+recent).strip()[:limit]

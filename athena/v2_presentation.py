@@ -81,6 +81,9 @@ def create_presentation(path,spec):
         heading=clean(item.get('title','')) or 'Overview'
         points=[clean(v) for v in item.get('points',[]) if clean(v)][:8]
         slide=deck.slides.add_slide(deck.slide_layouts[5]);bg(slide,base)
+        if item.get("notes"):
+            frame=slide.notes_slide.notes_text_frame
+            if frame is not None:frame.text=str(item["notes"])[:2000]
         rect(slide,0,0,13.333,0.13,accent)
         title_shape(slide,heading,0.7,0.43,11.9,1.07,fitsize(heading,11.9,1.07,34,18),ink)
         rect(slide,0.72,1.56,1.0,0.07,accent)

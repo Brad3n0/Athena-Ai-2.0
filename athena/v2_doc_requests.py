@@ -61,3 +61,7 @@ def presentation_theme(text):
     for color in ("blue","green","purple","red","heritage"):
         if re.search(r"\b"+color+r"\s+(?:theme|style|palette|background|colors?)\b",t):return color
     return "default"
+
+
+def briefing_request(text):
+    return bool(re.fullmatch(PREFIX+r"(?:give me (?:my |a )?(?:daily |morning |echo )?briefing|(?:my |daily |morning |echo )briefing|what(?:'s| is) on my schedule|summari[sz]e my (?:unread )?emails|check my (?:unread )?emails)[.!? ]*",text.strip(),re.I))

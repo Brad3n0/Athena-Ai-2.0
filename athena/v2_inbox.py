@@ -136,3 +136,28 @@ def start():
 def stop():
     _stop.set()
     _refresh.set()
+
+
+def briefing():
+    """Cached opt-in metadata only; no model call or network operation."""
+    from . import scheduler
+    state=snapshot()
+    def safe(value):
+        return re.sub(r"[\r\n<>]", " ",str(value or ""))[:200]
+    lines=["## Your Echo briefing","", "### Reminders"]
+    reminders=[scheduler.describe(r) for r in scheduler.pending()[:12]]
+    lines.extend(["- "+safe(r["text"])+" — "+safe(r["when"]) for r in reminders] or ["No pending reminders."])
+    lines.extend(["","### Email and calendar",safe(state["status"])])
+    if not state["enabled"]:
+        lines.append("Connect your accounts in Echo to include unread mail and calendar events.")
+        return "\n".join(lines)
+    if state.get("checked"):
+        lines.append("Last checked "+datetime.fromtimestamp(state["checked"]).strftime("%b %d, %I:%M %p")+". Cached results only.")
+    else:lines.append("No successful inbox check yet.")
+    for m in state.get("mail",[])[:10]:
+        lines.append("- "+("Watched: " if m.get("important") else "")+safe(m["subject"])+" — "+safe(m["sender"])+(" ("+safe(m["account"])+")" if m.get("account") else ""))
+    for event in state.get("agenda",[])[:10]:
+        lines.append("- Calendar: "+safe(event["title"])+" — "+safe(event["when"]))
+    if state.get("checked") and not state.get("mail") and not state.get("agenda"):
+        lines.append("No unread messages or upcoming calendar events in the last snapshot.")
+    return "\n".join(lines)
