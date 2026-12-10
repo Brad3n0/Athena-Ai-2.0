@@ -2013,30 +2013,6 @@ async def prepare_speech(request: Request):
     return {"ok": True, "model": name}
 
 
-@app.get("/api/expressive-voice")
-async def expressive_status(request: Request):
-    from . import expressive_voice
-    if not _from_this_pc(request):
-        raise HTTPException(403, "Configure expressive voices from the PC.")
-    return {"configured":bool(expressive_voice.key())}
-
-
-@app.post("/api/expressive-voice")
-async def expressive_config(request: Request):
-    from . import expressive_voice
-    if not _from_this_pc(request):
-        raise HTTPException(403, "Configure expressive voices from the PC.")
-    body = await request.json()
-    try:
-        if body.get("clear") is True:
-            expressive_voice.clear_key()
-        else:
-            expressive_voice.set_key(str(body.get("key") or ""))
-    except (expressive_voice.VoiceError, OSError) as exc:
-        raise HTTPException(400, str(exc)) from None
-    return {"configured":bool(expressive_voice.key())}
-
-
 @app.post("/api/tts")
 async def text_to_speech(request: Request):
     from . import custom_voice
@@ -2049,17 +2025,9 @@ async def text_to_speech(request: Request):
     lang = str(body.get("lang") or "en")[:2]
     # Custom voice (English): used when chosen and set up; otherwise the natural Kokoro voice below.
     engine = str(body.get("engine") or settings.get("tts_engine") or "")
+    if engine not in ("auto", "system", "custom"):
+        engine = "auto"
     strict = bool(body.get("strict"))  # the ▶ Test button: say what went wrong instead of quietly using another voice
-    if engine == "xai":
-        from . import expressive_voice
-        if not _from_this_pc(request):
-            raise HTTPException(403, "Expressive voice requests are local to this PC.")
-        try:
-            audio = await expressive_voice.synthesize(text, str(body.get("expressive_voice") or settings.get("custom_xai_voice") or "ara"),
-                                                       body.get("speed", 1.0), str(body.get("lang") or "en"), settings)
-            return Response(audio, media_type="audio/mpeg", headers={"Cache-Control":"no-store"})
-        except expressive_voice.VoiceError as exc:
-            raise HTTPException(503, str(exc)) from None
     if engine == "custom" and strict and not custom_voice.installed():
         raise HTTPException(400, "The custom voice isn't installed yet. Close Athena, run install-custom-voice, then start Athena again.")
     if engine == "custom" and custom_voice.ready() and (lang == "en" or strict):
