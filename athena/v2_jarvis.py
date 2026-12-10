@@ -89,7 +89,7 @@ def open_document(ident):
             for root in (winreg.HKEY_CURRENT_USER,winreg.HKEY_LOCAL_MACHINE):
                 for view in (0,winreg.KEY_WOW64_64KEY,winreg.KEY_WOW64_32KEY):
                     try:
-                        with winreg.OpenKey(root,r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\"+app,0,winreg.KEY_READ|view) as key:
+                        with winreg.OpenKey(root,r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths"+chr(92)+app,0,winreg.KEY_READ|view) as key:
                             exe=Path(winreg.QueryValueEx(key,None)[0].strip('"'))
                         if exe.is_file() and exe.name.lower()==app.lower():
                             subprocess.Popen([str(exe),str(path)])

@@ -1,6 +1,6 @@
 """Explicit document requests use a deterministic route, not model-selected file tools."""
 import re
-FORMATS=r"powerpoint(?: presentation)?|slide deck|pptx|word(?: document)?|docx|excel(?: spreadsheet| workbook)?|xlsx|pdf"
+FORMATS=r"powerpoint(?: presentation)?|slide deck|pptx|word(?: document| file)|docx|excel(?: spreadsheet| workbook| file)?|xlsx|pdf"
 PREFIX=r"^(?:(?:hey\s+)?athena[, ]+)?(?:(?:please|can you|could you|would you|i want you to)\s+)*"
 def request_format(text):
     text=text.strip()
@@ -8,6 +8,8 @@ def request_format(text):
     if not m:return None
     # Avoid treating a request to explain how to create a file as a creation request.
     hit=re.search(r"\b("+FORMATS+r")\b",m.group("rest")[:180],re.I)
+    if not hit:
+        hit=re.search(r"\b(?:a|an|as|in)\s+(word)\b(?!\s+(?:count|limit|essay))",m.group("rest")[:180],re.I)
     if not hit:return None
     val=hit.group(1).lower()
     if val.startswith(("powerpoint","slide","pptx")):return "pptx"

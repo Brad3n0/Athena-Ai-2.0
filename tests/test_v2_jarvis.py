@@ -39,7 +39,11 @@ class JarvisTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("download", v2_jarvis.studio_status({"job_id": ident}))
                 job["status"] = "done"
                 self.assertNotIn("download", v2_jarvis.studio_status({"job_id": ident}))
-                (svc.root / (ident+".docx")).write_bytes(b"test")
+                fake=svc.root / (ident+".docx")
+                fake.write_bytes(b"test")
+                self.assertNotIn("download",v2_jarvis.studio_status({"job_id":ident}))
+                fake.unlink()
+                create_artifact(svc.root,ident+".docx",{"title":"Test","sections":[{"text":"Actual document"}]})
                 self.assertEqual(v2_jarvis.studio_status({"job_id": ident})["download"], "/api/v2/files/" + ident)
                 self.assertIn("error", v2_jarvis.studio_status({"job_id": "../test"}))
 

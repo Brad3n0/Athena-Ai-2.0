@@ -627,6 +627,7 @@ def _start() -> None:
         if not ok:
             raise EngineError("The engine stopped while loading her brain: " + (reasons[0] if reasons else "no reason given")
                               + ". Restarting the PC usually fixes this; if not, send the end of data\\engine.log.")
+        _last_used[0] = time.time()  # a slow cold load must not immediately expire its idle timer
         _set(state="ready", what="", error="")
         _log("ready")
         if _cleanup_after_ready[0]:  # an upgrade worked: the old brain isn't needed any more

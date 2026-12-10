@@ -690,7 +690,7 @@ async def chat(request: Request):
     last_raw=raw_history[-1] if raw_history and isinstance(raw_history[-1],dict) else {}
     request_text=last_raw.get("content") if last_raw.get("role")=="user" and isinstance(last_raw.get("content"),str) else ""
     explicit_doc=v2_doc_requests.request_format(request_text) if not no_tools and not body.get("research") and not last_raw.get("images") else None
-    open_doc=not no_tools and not body.get("research") and not last_raw.get("images") and v2_doc_requests.open_request(request_text)
+    open_doc=not no_tools and not body.get("research") and not last_raw.get("images") and v2_doc_requests.open_request(request_text) and (body.get("studio_job_id") or not re.search(r"\b(?:it)$",request_text.strip(" .!?"),re.I))
     # Resolve obvious direct commands before any long-chat summarization can wake the model.
     direct=commands.match(request_text) if not no_tools and not body.get("research") and not last_raw.get("images") and not explicit_doc and not open_doc else None
     if direct:
@@ -704,6 +704,8 @@ async def chat(request: Request):
     if explicit_doc:
         return StreamingResponse(_document_stream(model,request_text,explicit_doc,settings,raw_history),media_type="application/x-ndjson")
     if open_doc:
+        if not _from_this_pc(request):
+            raise HTTPException(403,"Open on PC is local-only")
         return StreamingResponse(_open_document_stream(body.get("studio_job_id"),settings),media_type="application/x-ndjson")
     if len(raw_history) > 8:  # a long chat: fold the oldest part into a summary if it no longer fits
         raw_history, chat_summary, covered = await fit_history(raw_history, chat_summary, model, settings)
@@ -1166,7 +1168,7 @@ async def _open_document_stream(ident,settings):
         out={"error":str(exc)}
     yield _event("tool",id=step,name="studio_status",args={"job_id":ident},result=out)
     yield _event("token",content=out.get("error") or out["message"])
-    yield _event("done",stats={})
+    yield _event("done",stats={},direct=True)
 
 
 VISION_HINTS = ("qwen3-vl", "qwen2.5vl", "qwen2.5-vl", "llava", "minicpm-v", "llama3.2-vision", "moondream",
@@ -1427,7 +1429,7 @@ async def _quick_stream(calls: list[tuple[str, dict[str, Any]]], settings: dict[
         if isinstance(result, dict) and result.get("error"):
             break
     yield _event("token", content=commands.confirm(results))
-    yield _event("done", stats={})
+    yield _event("done", stats={}, direct=True)
 
 
 async def _research_stream(model: str, mode: str, settings: dict[str, Any], history: list[dict[str, Any]],

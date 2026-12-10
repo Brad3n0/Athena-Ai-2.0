@@ -302,7 +302,7 @@ class Service:
                 view["file_path"] = str(path.resolve())
                 view["size_bytes"] = path.stat().st_size
             else:
-                view["reason"] = "Saved file is missing; recreate the document."
+                view["reason"] = "Saved file is missing or invalid; recreate the document."
         return view
 
     def render(self, job, content):

@@ -2003,6 +2003,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
         } else if (ev.type === 'error') {
           reply.error = ev.message;
         } else if (ev.type === 'done') {
+          if(ev.direct)reply.direct=true;
           reply.stats = ev.stats;
           brainSignal('token', splitThinking(reply).content);
         }
@@ -2049,8 +2050,8 @@ async function generateReply({ voice = false, model = null, route = null, think 
     await saveChat(chat);
     refreshLoaded();
     if (mode === 'study' && !state.streak?.today) refreshDeckBadge(); // first study of the day extends the streak
-    if (!abort.signal.aborted && !reply.error && !state.status.gameguard?.protected && chat.autoTitle !== false && chat.messages.filter((m) => m.role === 'assistant').length === 1) smartTitle(chat, reply);
-    if (!reply.error && !abort.signal.aborted && !state.status.gameguard?.protected && reply.content) learnFrom(chat, reply);
+    if (!reply.direct && !abort.signal.aborted && !reply.error && !state.status.gameguard?.protected && chat.autoTitle !== false && chat.messages.filter((m) => m.role === 'assistant').length === 1) smartTitle(chat, reply);
+    if (!reply.direct && !reply.error && !abort.signal.aborted && !state.status.gameguard?.protected && reply.content) learnFrom(chat, reply);
   }
   // She decided the request means changing herself: open her own code and carry on there, with the real tools.
   const selfRequest = state.openSelfAfter;

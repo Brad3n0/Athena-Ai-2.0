@@ -223,9 +223,12 @@ async function refreshStudioCards(){
         let link=actions.querySelector('a');
         if(j.download==='/api/v2/files/'+card.dataset.studioId){
           if(!link){link=node('a','Download '+(j.payload.format||'file').toUpperCase());link.className='side-link';link.download='';link.href=j.download;actions.prepend(link);}
+          if(!actions.querySelector('[data-studio-open]')){
+            const open=node('button','Open file');open.type='button';open.className='ghost';open.dataset.studioOpen=card.dataset.studioId;actions.prepend(open);
+          }
           card.dataset.terminal='true';
         }else{
-          link?.remove();
+          link?.remove();actions.querySelector('[data-studio-open]')?.remove();
           if(['done','review','cancelled'].includes(j.status))card.dataset.terminal='true';
         }
       }catch(e){/* Keep the last known state; Studio can be opened to retry. */}
