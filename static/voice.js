@@ -222,7 +222,7 @@ export class Speaker {
 
   _useKokoro() {
     const { settings, kokoro, lang } = this.getConfig();
-    return kokoro && settings.tts_engine !== 'system' && !this.badLangs?.has(lang);
+    return settings.tts_engine === 'xai' || (kokoro && settings.tts_engine !== 'system' && !this.badLangs?.has(lang));
   }
 
   _say(chunk) {
@@ -248,19 +248,27 @@ export class Speaker {
 
   _queueKokoro(text) {
     const { settings, lang } = this.getConfig();
-    const pitch = settings.tts_engine === 'custom' ? 1 : Number(settings.voice_pitch) || 1; // a real person's voice: don't reshape it
+    const pitch = ['custom','xai'].includes(settings.tts_engine) ? 1 : Number(settings.voice_pitch) || 1; // a real person's voice: don't reshape it
     const rate = Number(settings.tts_rate) || 1;
     const gen = this.gen;
     // Start synthesizing right away so the next sentence is ready when this one ends.
     const audio = fetch('/api/tts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, voice: settings.kokoro_voice, speed: rate / pitch, lang, engine: settings.tts_engine, custom_voice: settings.custom_voice_id }),
+      body: JSON.stringify({ text, voice: settings.kokoro_voice, speed: rate / pitch, lang, engine: settings.tts_engine, custom_voice: settings.custom_voice_id, expressive_voice: settings.custom_xai_voice || 'ara' }),
       // If the natural voice doesn't answer in time, this sentence falls back to the Windows voice instead of silence.
       signal: AbortSignal.timeout?.(settings.tts_engine === 'custom' ? 120000 : 25000),
-    }).then((r) => {
-      if (r.status === 422) (this.badLangs ||= new Set()).add(lang); // natural voice can't speak it: system voices from now on
-      return r.ok ? r.arrayBuffer() : Promise.reject(new Error('tts failed'));
+    }).then(async (r) => {
+      if (r.ok) return r.arrayBuffer();
+      if(settings.tts_engine==='xai'){
+        const detail=await r.json().catch(()=>({}));
+        if(gen===this.gen)this.onFail?.(detail.detail||'Expressive voice unavailable; using offline speech');
+        // One offline retry; never retry a paid cloud request automatically.
+        const local=await fetch('/api/tts',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({text,voice:settings.kokoro_voice,speed:rate,lang,engine:'auto'}),signal:AbortSignal.timeout?.(25000)});
+        if(local.ok)return local.arrayBuffer();
+      } else if (r.status===422) (this.badLangs ||= new Set()).add(lang);
+      throw new Error('tts failed');
     })
       .then((b) => this._ctx().decodeAudioData(b));
     this.queue.push({ text, audio, pitch, gen });
