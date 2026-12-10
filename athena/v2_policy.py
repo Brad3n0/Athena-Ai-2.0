@@ -29,20 +29,19 @@ def idle_seconds(original, protected, mode, tray_standby=False):
     return min(original,limit) if original is not None else limit
 
 def recall(memories, query, limit=20):
-    """Rank by lexical overlap; no embeddings, GPU, or extra inference.
-    Reserve a few slots for recent memories and preserve original order.
-    """
-    words=lambda s:set(re.findall(r"[a-z0-9]{3,}",str(s).lower()))-{"the","and","for","that","with","this","you","your","are","was","have","can","what","how","about"}
+    """Retrieve only matching saved facts; broad explicit recall can include recent facts."""
+    words=lambda s:set(re.findall(r"[a-z0-9]{3,}",str(s).lower()))-{"the","and","for","that","with","this","you","your","are","was","have","can","what","how","about","from","remember","know","tell","please","could","would","should"}
     items=[x for x in memories if isinstance(x,dict) and isinstance(x.get("text"),str)]
-    if len(items)<=limit:
-        return items
+    if limit<=0 or not items:
+        return []
     q=words(query)
-    recent=set(range(max(0,len(items)-min(5,limit)),len(items)))
+    if re.search(r"\b(?:what do you (?:know|remember) about me|what have you remembered|list (?:my |your )?(?:saved )?memories|what do you remember about (?:my life|me))\b",str(query),re.I):
+        return items[-limit:]
+    if not q:
+        return []
     from collections import Counter
     tokens=[words(item["text"]) for item in items]
     freq=Counter(word for terms in tokens for word in terms)
-    ranked=sorted(range(len(items)),key=lambda i:(sum(1.0/freq[word] for word in q&tokens[i]),i),reverse=True)
-    for i in ranked:
-        if len(recent)>=limit: break
-        recent.add(i)
-    return [items[i] for i in sorted(recent)]
+    ranked=sorted((i for i in range(len(items)) if q&tokens[i]),
+                  key=lambda i:(sum(1.0/freq[word] for word in q&tokens[i]),i),reverse=True)
+    return [items[i] for i in sorted(ranked[:limit])]
