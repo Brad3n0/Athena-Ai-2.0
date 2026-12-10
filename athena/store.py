@@ -183,7 +183,7 @@ def get_settings() -> dict[str, Any]:
     merged = {**DEFAULT_SETTINGS, **{k: v for k, v in saved.items() if k in DEFAULT_SETTINGS or k.startswith("custom_")}}
     merged["models"] = {**DEFAULT_SETTINGS["models"], **(saved.get("models") or {})}
     merged["tts_engine"] = "auto"
-    allowed_voices = ("af_heart", "af_nicole", "pocket_eve", "pocket_jane", "pocket_mary")
+    allowed_voices = ("af_heart", "af_nicole")
     if merged.get("kokoro_voice") not in allowed_voices:
         merged["kokoro_voice"] = "af_heart"
     if isinstance(merged.get("persona_voices"), dict):
