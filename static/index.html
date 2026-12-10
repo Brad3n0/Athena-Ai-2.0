@@ -159,7 +159,6 @@
             <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
           </button>
           <button type="button" class="think-btn research-btn" id="researchBtn" title="Deep research: she searches the web, reads many sources while you watch, and writes a cited report">🔭<span class="lbl"> Research</span></button>
-          <button type="button" class="think-btn" id="thinkBtn" title="How hard Athena thinks (click to change)"></button>
 
               <div class="unified-only unified-tool-extras">
                 <button type="button" class="unified-option" data-unified-v2="v2TabStudio" data-unified-kind="studio">Create a document</button>
@@ -171,6 +170,12 @@
               </div>
             </div>
           </div>
+          <select class="think-btn reasoning-select" id="thinkBtn" aria-label="Reasoning mode" title="Choose Athena's reasoning mode">
+            <option value="auto">Auto</option>
+            <option value="quick">Reflex</option>
+            <option value="cognition">Cognition</option>
+            <option value="deep">Ascendant</option>
+          </select>
           <div class="spacer"></div>
           <button type="button" class="icon-btn" id="micBtn" title="Dictate">
             <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
@@ -333,7 +338,7 @@
         <label class="check"><input type="checkbox" id="setAutoPreview" /> Show websites, games and apps she builds running right away (live preview)</label>
         <label class="check"><input type="checkbox" id="setDirect" /> Direct mode — straight answers, no lecturing or unnecessary disclaimers</label>
 
-        <label>Thinking
+        <label>Reasoning mode
           <select id="setThinkLevel"><option value="auto">Auto — chooses the right mode</option><option value="quick">⚡ Reflex — fastest answers</option><option value="cognition">Cognition — everyday intelligence</option><option value="deep">🧠 Ascendant — advanced reasoning</option></select>
         </label>
       </section>
