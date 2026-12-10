@@ -2419,16 +2419,24 @@ const THINK_LEVELS = { auto: ['Auto', 'Automatically chooses Reflex, Cognition o
 function renderThinkBtn() {
   const level = THINK_LEVELS[state.settings.think_level] ? state.settings.think_level : 'auto';
   const b = $('#thinkBtn');
-  b.textContent = THINK_LEVELS[level][0];
-  b.title = `${THINK_LEVELS[level][1]}. Click to change.`;
-  b.className = `think-btn ${level === 'auto' || level === 'cognition' ? 'normal' : level}`;
+  b.value = level;
+  b.title = THINK_LEVELS[level][1];
+  b.className = `think-btn reasoning-select ${level === 'auto' || level === 'cognition' ? 'normal' : level}`;
 }
-$('#thinkBtn').onclick = async () => {
-  const order = ['auto', 'quick', 'cognition', 'deep'];
-  const next = order[(order.indexOf(state.settings.think_level || 'auto') + 1) % order.length];
-  await saveSettings({ think_level: next });
-  renderThinkBtn();
-  if ($('#setThinkLevel')) $('#setThinkLevel').value = next;
+$('#thinkBtn').onchange = async (event) => {
+  const next = event.target.value;
+  if (!Object.hasOwn(THINK_LEVELS, next)) return;
+  const b = event.target;
+  b.disabled = true;
+  try {
+    await saveSettings({ think_level: next });
+  } catch (err) {
+    toast(err.message || 'Could not save reasoning mode', 'error');
+  } finally {
+    b.disabled = false;
+    renderThinkBtn();
+    $('#setThinkLevel').value = b.value;
+  }
 };
 
 // ------------------------------------------------------------ smart titles
