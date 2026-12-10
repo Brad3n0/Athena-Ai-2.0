@@ -10,6 +10,8 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(idle_seconds(2,True,"auto"),2)
         self.assertEqual(idle_seconds(1800,False,"auto"),1800)
         self.assertEqual(idle_seconds(900,True,"auto"),5)
+        self.assertEqual(idle_seconds(None,False,"auto",tray_standby=True),30)
+        self.assertEqual(idle_seconds(None,True,"auto",tray_standby=True),5)
         self.assertEqual(idle_seconds(1800,False,"balanced"),1800)
     def test_recall(self):
         items=[{"text":"GPU Radeon memory"}]+[{"text":f"Unrelated item {i}"} for i in range(40)]

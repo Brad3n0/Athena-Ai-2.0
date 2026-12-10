@@ -21,8 +21,9 @@ def resource_mode(settings):
     value=settings.get("custom_v2_mode","auto")
     return value if isinstance(value,str) and value in MODES else "auto"
 
-def idle_seconds(original, protected, mode):
-    limit = 5 if protected else None
+def idle_seconds(original, protected, mode, tray_standby=False):
+    # Keep ordinary chat responsive, but release the built-in model when no window is connected.
+    limit = 5 if protected else 30 if tray_standby else None
     if limit is None:
         return original
     return min(original,limit) if original is not None else limit

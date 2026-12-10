@@ -84,9 +84,12 @@ def _idle_watch() -> None:
         time.sleep(5)
         limit = _idle_limit()
         try:
-            from . import v2_service, v2_policy
+            from . import v2_service, v2_policy, events, desktop
+            settings=store.get_settings()
             game, discord = v2_service.protection()
-            limit = v2_policy.idle_seconds(limit, game or discord, v2_policy.resource_mode(store.get_settings()))
+            tray=bool(desktop.running["active"] and settings.get("custom_v2_tray_standby",True)
+                      and not events.listener_count() and not v2_service.voice_active() and not v2_service.background_busy())
+            limit = v2_policy.idle_seconds(limit,game or discord,v2_policy.resource_mode(settings),tray_standby=tray)
         except Exception:
             pass
         # Serialize the idle release with the shim's request counter. Never interrupt an active reply.

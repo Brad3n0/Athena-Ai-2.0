@@ -387,7 +387,7 @@ async function warmModel(model, { quiet = false } = {}) {
 $('#readyDot').addEventListener('click', (e) => { e.stopPropagation(); warmModel(currentModel()); });
 // Get the model ready while you're still reading or typing: when Athena opens and when you switch tabs.
 function preloadCurrentModel() {
-  if (state.settings.preload_model !== true || state.abort || state.status.gameguard?.protected) return;
+  if (state.settings.preload_model !== true || state.abort || state.status.gameguard?.protected || state.voice.active || new URLSearchParams(location.search).get('voice')==='1') return;
   setTimeout(() => {if(!state.abort&&!state.status.gameguard?.protected&&!document.hidden)warmModel(currentModel(), {quiet:true});},300);
 }
 $('#input').addEventListener('focus', preloadCurrentModel); // you're about to type: get her ready

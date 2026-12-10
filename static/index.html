@@ -484,6 +484,7 @@
         <h3 class="cap-heading">Performance &amp; speed</h3>
         <div class="capability-list">
           <label class="check capability-row"><span><b>Preload brain</b><small>Warm up when opening Athena or focusing chat, if GameGuard permits.</small></span><input type="checkbox" id="setPreload" role="switch" /></label>
+          <label class="check capability-row"><span><b>Low-resource tray standby</b><small>Release the built-in model after closing Athena; wake listening stays available if enabled.</small></span><input type="checkbox" data-setting="custom_v2_tray_standby" data-default-on role="switch" /></label>
           <label class="cap-select"><span><b>Keep brain ready</b><small>How long to retain the model after use.</small></span>
             <select id="setKeepAlive">
               <option value="0s">Unload immediately</option><option value="2m">2 minutes · low resource</option>
