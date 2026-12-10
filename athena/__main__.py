@@ -66,19 +66,6 @@ def main() -> None:
         print(f"\n  Another program is using port {args.port}, so Athena can't start there.\n"
               f"  Close it, or start Athena on another port: start.bat --port {args.port + 1}")
         sys.exit(4)
-    # Normal Windows launches also handle the first update from older launchers.
-    # Hidden boot must not start downloading or loading speech models.
-    if sys.platform.startswith("win") and args.desktop and not args.hidden and not _port_busy(args.port):
-        try:
-            import subprocess
-            setup = Path(__file__).resolve().parent.parent / "setup_windows.py"
-            py = Path(sys.executable)
-            if py.name.lower() == "pythonw.exe":
-                py = py.with_name("python.exe")
-            subprocess.run([str(py), str(setup), "--pocket-only"], cwd=setup.parent,
-                           timeout=3600, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        except (OSError, subprocess.SubprocessError):
-            pass
     # Load the server first: if a change Athena made to her own code broke it, say so clearly, and exit with
     # code 3 so start.bat can offer to undo those changes.
     try:
