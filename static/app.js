@@ -1864,7 +1864,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
   const mode = voice ? 'voice' : route === 'code' || route === 'study' ? route : state.mode;
   model = model || currentModel();
   // Think harder: Quick / Normal / Deep. Voice keeps it quick so she answers straight away.
-  const thinkLevel = voice ? 'normal' : think || state.settings.think_level || 'normal';
+  const thinkLevel = voice ? 'auto' : think || state.settings.think_level || 'auto';
   const asked = [...chat.messages].reverse().find((x) => x.role === 'user');
   const polished=!voice&&assistantPresentation(state.mode,state.settings.persona);
   const reply = { role: 'assistant', presentation: polished?'assistant':'classic', content: '', thinking: '', tools: [], model, streaming: true, time: Date.now(), hint: statusKind(asked, mode, thinkLevel, research), ...(voice ? { voice: true } : {}), ...(route ? { route } : {}), ...(thinkLevel === 'deep' ? { think: 'deep' } : {}), ...(research ? { research: { steps: [], started: Date.now() } } : {}) };
@@ -1971,6 +1971,9 @@ async function generateReply({ voice = false, model = null, route = null, think 
           reply.thinking = '';
           delete reply.thinkSecs;
           thinkStart = 0;
+        } else if (ev.type === 'reasoning_mode') {
+          reply.reasoningMode = ev.level;
+          if (ev.level === 'deep') reply.hint = 'deep';
         } else if (ev.type === 'summary') {
           chat.summary = { text: ev.text, upto: (summaryFor(chat)?.upto || 0) + ev.covered };
         } else if (ev.type === 'mood') {  // how you seem in this message: her voice follows it (adaptive voice)
@@ -2004,7 +2007,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
         } else if (ev.type === 'error') {
           reply.error = ev.message;
         } else if (ev.type === 'done') {
-          if(ev.direct)reply.direct=true;
+          if(ev.direct){reply.direct=true;reply.reasoningMode='quick';}
           reply.stats = ev.stats;
           brainSignal('token', splitThinking(reply).content);
         }
@@ -2412,17 +2415,17 @@ async function rateReply(msg, idx, rating) {
 }
 
 // Composer button: ⚡ Quick → Normal → 🧠 Deep
-const THINK_LEVELS = { quick: ['⚡ Quick', 'Quick answers: fastest, thinks less'], normal: ['Think', 'Normal thinking. Click for 🧠 Deep (thinks longer, double-checks)'], deep: ['🧠 Deep', 'Deep: thinks longer and double-checks. Slower, but best for hard problems'] };
+const THINK_LEVELS = { auto: ['Auto', 'Automatically chooses Reflex, Cognition or Ascendant'], quick: ['⚡ Reflex', 'Fast, direct responses'], cognition: ['Cognition', 'Balanced everyday intelligence'], deep: ['🧠 Ascendant', 'Advanced reasoning and double-checking for complex tasks'] };
 function renderThinkBtn() {
-  const level = THINK_LEVELS[state.settings.think_level] ? state.settings.think_level : 'normal';
+  const level = THINK_LEVELS[state.settings.think_level] ? state.settings.think_level : 'auto';
   const b = $('#thinkBtn');
   b.textContent = THINK_LEVELS[level][0];
   b.title = `${THINK_LEVELS[level][1]}. Click to change.`;
-  b.className = `think-btn ${level}`;
+  b.className = `think-btn ${level === 'auto' || level === 'cognition' ? 'normal' : level}`;
 }
 $('#thinkBtn').onclick = async () => {
-  const order = ['normal', 'deep', 'quick'];
-  const next = order[(order.indexOf(state.settings.think_level || 'normal') + 1) % order.length];
+  const order = ['auto', 'quick', 'cognition', 'deep'];
+  const next = order[(order.indexOf(state.settings.think_level || 'auto') + 1) % order.length];
   await saveSettings({ think_level: next });
   renderThinkBtn();
   if ($('#setThinkLevel')) $('#setThinkLevel').value = next;
@@ -3028,7 +3031,7 @@ function openSettings(tab = 'answers') {
   api('/api/folders').then((f) => { $('#setFolders').placeholder = f.defaults.join('\n'); }).catch(() => {});
   loadMemories();
   $('#setAutoLearn').checked = s.auto_learn !== false;
-  $('#setThinkLevel').value = s.think_level || 'normal';
+  $('#setThinkLevel').value = s.think_level || 'auto';
   $('#setDirect').checked = !!s.direct_mode;
   $('#setReplyLength').value = s.reply_length || 'normal';
   $('#setAnswerStyle').value = s.answer_style || 'classic';
