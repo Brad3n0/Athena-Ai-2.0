@@ -290,8 +290,8 @@
         <button type="button" data-tab="appearance">Appearance</button>
         <button type="button" data-tab="about">About you</button>
         <button type="button" data-tab="voice">Voice</button>
-        <button type="button" data-tab="models">Brain &amp; models</button>
-        <button type="button" data-tab="abilities">Abilities</button>
+        <button type="button" data-tab="models">Brain &amp; speed</button>
+        <button type="button" data-tab="abilities">Capabilities</button>
         <button type="button" data-tab="jarvis">Routines &amp; alerts</button>
         <button type="button" data-tab="system">Privacy &amp; system</button>
       </nav>
@@ -481,16 +481,19 @@
           <button type="button" class="ghost" id="engineCleanup">Free space: delete brains I'm not using</button>
         </div>
         <label class="check"><input type="checkbox" id="setAutoRoute" /> <span><b>✨ Auto</b>: in the Assistant tab, pick the best model for each message (code → Code model, math &amp; school → Study model, pictures → Vision model, everything else → Assistant model)</span></label>
-        <label class="check"><input type="checkbox" id="setPreload" /> Load my model in the background when Athena opens (so the first reply is fast)</label>
-        <label>Keep models loaded after use
-          <select id="setKeepAlive">
-            <option value="5m">5 minutes (frees graphics memory sooner)</option>
-            <option value="30m">30 minutes (recommended)</option>
-            <option value="1h">1 hour</option>
-            <option value="-1">Always (until you restart the PC or quit Ollama)</option>
-          </select>
-        </label>
-        <p class="muted small" style="margin-top:-6px">A loaded model answers right away. It uses graphics card memory, so games may run slower while it's loaded; pick a shorter time if you game a lot.</p>
+        <h3 class="cap-heading">Performance &amp; speed</h3>
+        <div class="capability-list">
+          <label class="check capability-row"><span><b>Preload brain</b><small>Warm up when opening Athena or focusing chat, if GameGuard permits.</small></span><input type="checkbox" id="setPreload" role="switch" /></label>
+          <label class="cap-select"><span><b>Keep brain ready</b><small>How long to retain the model after use.</small></span>
+            <select id="setKeepAlive">
+              <option value="0s">Unload immediately</option><option value="2m">2 minutes · low resource</option>
+              <option value="5m">5 minutes</option><option value="15m">15 minutes · recommended</option>
+              <option value="30m">30 minutes</option><option value="1h">1 hour</option><option value="-1">Until exit</option>
+            </select>
+          </label>
+        </div>
+        <p class="muted small">GameGuard can still unload the brain quickly during games or protected apps. Longer retention uses more memory.</p>
+        <button type="button" class="ghost" id="settingsGameGuard">GameGuard settings</button>
         <label class="check"><input type="checkbox" id="setOllamaBoost" /> <span><b>⚡ Speed boost</b>: flash attention + compact chat memory, for her own engine and Ollama. Uses about half the graphics memory for the chat, so more of her brain fits on the card and replies come out faster. Takes effect the next time her brain loads (Ollama restarts once).</span></label>
         <label class="check"><input type="checkbox" id="setAutoRecover" /> <span><b>🩹 Self-repair</b>: if Ollama crashes or freezes in the middle of a reply, restart it and try again automatically</span></label>
         <label>Chat memory (how much of the chat she reads at once)
@@ -529,19 +532,33 @@
       </section>
 
       <section data-panel="abilities" hidden>
-        <label class="check offline-switch"><input type="checkbox" id="setOffline" /> <span><b>✈️ Offline mode</b>: nothing reaches the internet. No web search or research, no update checks, YouTube, GitHub, weather or messaging. Chat, voice, files, PC control, photos, pictures and your models keep working.</span></label>
-        <p class="muted small" style="margin-top:0">What Athena can do for you. These need a tool-capable model (gpt-oss, qwen3, llama3.1…).</p>
-        <label class="check"><input type="checkbox" id="setTools" /> Reminders &amp; timers</label>
-        <label class="check"><input type="checkbox" id="setMemory" /> Memory — remembers things you tell her, across all chats</label>
-        <label class="check"><input type="checkbox" id="setFiles" /> Files — find, read, move, organize, create and delete files</label>
-        <label class="check"><input type="checkbox" id="setWeb" /> Web — search the internet, read pages, check the weather (when you're online)</label>
-        <label class="check"><input type="checkbox" data-setting="sports_enabled" data-default-on /> Sports — live scores, stats, injuries, and pick checks for PrizePicks / Underdog (needs Web)</label>
-        <label class="check"><input type="checkbox" id="setPc" /> PC control — open apps, volume, music, lock/shutdown, clipboard</label>
-        <label class="check"><input type="checkbox" id="setScreen2" /> Screen — "what's on my screen?" (needs a vision model)</label>
-        <label class="check"><input type="checkbox" id="setCode" /> Run code — she can run Python to check her work (always asks first)</label>
-        <label class="check"><input type="checkbox" id="setDocs" /> Documents — search your Knowledge folders</label>
-        <label class="check"><input type="checkbox" id="setConfirm" /> Ask me before she moves, writes or deletes anything</label>
-        <label class="check"><input type="checkbox" id="setScreen" /> Show her work on my screen (opens folders in File Explorer and pages in the browser as she works)</label>
+        <h3 class="cap-heading">Capabilities</h3>
+        <p class="muted small cap-intro">Choose what Athena can use. Changes save automatically.</p>
+        <div class="capability-list">
+          <label class="check capability-row"><span><b>Tasks &amp; Studio</b><small>Reminders, timers and chat document tools.</small></span><input type="checkbox" id="setTools" role="switch" /></label>
+          <label class="check capability-row"><span><b>File system access</b><small>Find, read and organize permitted folders.</small></span><input type="checkbox" id="setFiles" role="switch" /></label>
+          <label class="check capability-row"><span><b>Computer control</b><small>Apps, windows, clipboard and routines.</small></span><input type="checkbox" id="setPc" role="switch" /></label>
+          <label class="check capability-row"><span><b>Screen vision</b><small>Look at your screen when asked.</small></span><input type="checkbox" id="setScreen2" role="switch" /></label>
+          <label class="check capability-row"><span><b>Web access</b><small>Search and read online information.</small></span><input type="checkbox" id="setWeb" role="switch" /></label>
+          <label class="check capability-row"><span><b>Memory</b><small>Use saved facts in conversations.</small></span><input type="checkbox" id="setMemory" role="switch" /></label>
+          <label class="check capability-row"><span><b>Image generation</b><small>Requires a compatible local image engine.</small></span><input type="checkbox" id="setImagesEnabled" role="switch" /></label>
+          <label class="check capability-row"><span><b>Hey Athena</b><small>Listen for the wake phrase in the background.</small></span><input type="checkbox" data-cap-mirror="setWake" role="switch" /></label>
+          <label class="check capability-row"><span><b>PC notifications</b><small>System heads-ups and alerts.</small></span><input type="checkbox" data-cap-mirror="setAlerts" role="switch" /></label>
+          <label class="check capability-row"><span><b>Background Echo tasks</b><small>Run scheduled tasks when allowed.</small></span><input type="checkbox" data-cap-invert="custom_v2_pause_background" role="switch" /></label>
+        </div>
+        <h3 class="cap-heading cap-secondary">Safety</h3>
+        <div class="capability-list">
+          <label class="check capability-row"><span><b>Confirm sensitive changes</b><small>Ask before supported file changes and computer actions.</small></span><input type="checkbox" id="setConfirm" role="switch" /></label>
+          <label class="check capability-row"><span><b>Offline mode</b><small>Disable supported internet tools.</small></span><input type="checkbox" id="setOffline" role="switch" /></label>
+        </div>
+        <details class="settings-advanced cap-advanced">
+          <summary>Advanced capabilities &amp; connections</summary>
+          <div class="capability-list">
+            <label class="check capability-row"><span><b>Sports</b><small>Live scores and statistics; requires web access.</small></span><input type="checkbox" data-setting="sports_enabled" data-default-on role="switch" /></label>
+            <label class="check capability-row"><span><b>Run code</b><small>Execute local Python when requested.</small></span><input type="checkbox" id="setCode" role="switch" /></label>
+            <label class="check capability-row"><span><b>Knowledge folders</b><small>Search your indexed documents.</small></span><input type="checkbox" id="setDocs" role="switch" /></label>
+            <label class="check capability-row"><span><b>Show work on screen</b><small>Open files and pages as Athena works.</small></span><input type="checkbox" id="setScreen" role="switch" /></label>
+          </div>
         <label>Folders Athena may use <span class="muted small">(one per line)</span>
           <textarea id="setFolders" rows="5" spellcheck="false"></textarea>
         </label>
@@ -582,7 +599,7 @@
 
         <h3>Image generation</h3>
         <p class="muted small">Athena makes pictures with an image generator on your PC and finds it by herself. Easiest: install the free <b>ComfyUI Desktop</b> app (<a href="https://www.comfy.org/download" target="_blank" rel="noopener">comfy.org/download</a>; works with AMD Radeon and NVIDIA cards), open it, and download an image model from its <b>Templates</b> (e.g. SDXL or Flux). Keep ComfyUI open and just ask Athena: “make a picture of…”. Stable Diffusion WebUI Forge (started with <code>--api</code>) works too.</p>
-        <label class="check"><input type="checkbox" id="setImagesEnabled" /> Let Athena make pictures</label>
+
         <label>Image model <select id="setImageModel"><option value="">Best one found</option></select></label>
         <label>Address <span class="muted small">(only if Athena doesn't find it)</span> <input id="setImageApi" placeholder="found automatically" /></label>
         <button type="button" class="ghost" id="testImages">Find my image generator</button>
@@ -600,6 +617,7 @@
         <label>Access token <input id="setHaToken" type="password" autocomplete="off" /></label>
         <button type="button" class="ghost" id="testHome">Test connection</button>
         <p class="muted small" id="homeStatus"></p>
+        </details>
       </section>
 
       <section data-panel="jarvis" hidden>

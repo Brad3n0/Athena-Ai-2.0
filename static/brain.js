@@ -145,8 +145,9 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle } = {})
   const $b = (k) => el.querySelector(`[data-b="${k}"]`);
   const canvas = el.querySelector('canvas');
   const ctx = canvas.getContext('2d');
+  if(!ctx){el.remove();throw new Error('Canvas rendering is unavailable');}
   const view = { yaw: 0.6, pitch: -0.25, zoom: 1, drag: null, mouse: null, energy: 0.2, hidden: new Set(), cutoff: Infinity };
-  let map = { nodes: [], hubs: {}, links: [], t0: 0 };
+  let map = build({},THEMES[style]||THEMES.athena);
   let theme = THEMES[style] || THEMES.holo;
   function setStyle(key) {
     theme = THEMES[key] || THEMES.holo;
@@ -177,7 +178,7 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle } = {})
   }
 
   function paintPanels() {
-    const c = data.core;
+    const c = {brain:'Athena',engine:'Local',state:'unknown',persona:'assistant',...(data.core||{})};
     $b('sub').textContent = `${c.brain.toUpperCase()} · ${c.engine.toUpperCase()} · ${c.state === 'ready' || c.engine === 'Ollama' ? 'ONLINE' : c.state.toUpperCase()}`;
     const count = (k) => (data[k] || []).length;
     $b('stats').innerHTML = '<button type="button" class="bs-head" title="Show or hide">VITALS <i>▾</i></button>' + [['MEMORIES', count('memories'), 'about'], ['LESSONS', count('lessons'), 'lessons'],
@@ -264,7 +265,9 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle } = {})
   document.addEventListener('visibilitychange', wake);
   function draw(now) {
     if (el.hidden || asleep()) { raf = 0; return; }
-    const dt = Math.min(50, now - last); last = now;
+    const protectedMode=document.documentElement.dataset.gameguard==='on';
+    if(protectedMode&&now-last<100){raf=requestAnimationFrame(draw);return;}
+    const dt = Math.min(100, now - last); last = now;
     if (!view.drag && !reduce) view.yaw += dt * 0.00012;
     view.energy = Math.max(0.15, view.energy * 0.985);
     view.boot = Math.min(1, (view.boot ?? 0) + dt / 1700); // her mind assembles itself when the view opens
@@ -273,6 +276,7 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle } = {})
     const R = Math.min(innerWidth, innerHeight * 0.92) * 0.28 * view.zoom;
     const t = now / 1000;
     const boot = ease(view.boot);
+    el.dataset.rendered='true';
     const H = theme.hud;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -612,3 +616,5 @@ export function brainSignal(kind, text) {
 }
 
 export const brainOpen = () => !!ui && !ui.el.hidden;
+
+export function closeBrain(){if(ui)ui.el.hidden=true;}

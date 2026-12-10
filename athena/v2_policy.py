@@ -22,7 +22,7 @@ def resource_mode(settings):
     return value if isinstance(value,str) and value in MODES else "auto"
 
 def idle_seconds(original, protected, mode):
-    limit = 5 if protected else 120 if mode=="auto" else None
+    limit = 5 if protected else None
     if limit is None:
         return original
     return min(original,limit) if original is not None else limit

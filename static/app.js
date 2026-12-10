@@ -367,7 +367,7 @@ function renderReadyDot() {
   dot.hidden = !model || !state.status.ollama;
   dot.classList.toggle('on', on);
   dot.classList.toggle('loading', state.warming === model);
-  dot.title = on ? `${model} is loaded and ready` : state.warming === model ? `Loading ${model}…` : `${model} isn't loaded yet, so the first reply takes a few seconds. Click the dot to load it now.`;
+  dot.title = on ? `${model} is loaded and ready` : state.warming === model ? `Loading ${model}…` : `${model} is unloaded to save memory. Click the dot to load it now.`;
 }
 async function refreshLoaded() {
   const r = await fetch('/api/models/loaded').then((x) => x.json()).catch(() => ({ models: [] }));
@@ -388,7 +388,7 @@ $('#readyDot').addEventListener('click', (e) => { e.stopPropagation(); warmModel
 // Get the model ready while you're still reading or typing: when Athena opens and when you switch tabs.
 function preloadCurrentModel() {
   if (state.settings.preload_model !== true || state.abort || state.status.gameguard?.protected) return;
-  setTimeout(() => warmModel(currentModel(), { quiet: true }), 300);
+  setTimeout(() => {if(!state.abort&&!state.status.gameguard?.protected&&!document.hidden)warmModel(currentModel(), {quiet:true});},300);
 }
 $('#input').addEventListener('focus', preloadCurrentModel); // you're about to type: get her ready
 
@@ -1339,7 +1339,7 @@ function updateAssistantEl(el, m, displayParts = null) {
   }
   if (m.error) html += `<p class="error-text">⚠ ${escapeHtml(m.error)}</p>`;
   if (m.streaming && !content && !m.error && !stillThinking && !(m.tools || []).length && m.warming) {
-    html += `<span class="warming"><span class="spin"></span>Waking up ${escapeHtml(shownModel(m.model) || 'the model')}… the first reply takes a moment</span>`;
+    html += `<span class="warming"><span class="spin"></span>Loading ${escapeHtml(shownModel(m.model) || 'the model')} into memory…</span>`;
   } else if (m.streaming && !content && !m.error && !stillThinking) html += typingHtml(m);
   if (m.streaming && stillThinking && !thinking.trim()) html += typingHtml(m);
   const contentEl=el.querySelector('.content');
@@ -1929,7 +1929,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
   // "Waking up…" only when the model really isn't loaded yet; otherwise the typing dots show while she reads.
   const warmTimer = 0;
   fetch('/api/models/loaded').then((r) => r.json()).then((l) => {
-    if (reply.streaming && !l.unknown && !l.models.includes(model) && !reply.content && !reply.thinking) { reply.warming = true; paint(); }
+    if (reply.streaming && !l.unknown && Array.isArray(l.models) && !l.models.some(n=>n===model||n.replace(/:latest$/,'')===model.replace(/:latest$/,'')) && !reply.content && !reply.thinking && !(reply.tools||[]).length) { reply.warming = true; paint(); }
   }).catch(() => {});
 
   try {
@@ -3029,10 +3029,12 @@ function openSettings(tab = 'answers') {
   $('#setAnswerStyle').value = s.answer_style || 'classic';
   $('#setShooting').checked = s.shooting_stars !== false;
   $('#setAutoPreview').checked = s.auto_preview !== false;
-  $('#setKeepAlive').value = s.keep_alive || '30m';
+  const retention=$('#setKeepAlive'),savedRetention=String(s.keep_alive??'15m');
+  if(![...retention.options].some(o=>o.value===savedRetention))retention.add(new Option(savedRetention+' (custom)',savedRetention));
+  retention.value=savedRetention;
   $('#setContextSize').value = String(s.context_size || 16384);
   $('#setAutoRoute').checked = s.auto_route !== false;
-  $('#setPreload').checked = s.preload_model !== false;
+  $('#setPreload').checked = s.preload_model === true;
   $('#setAlerts').checked = s.alerts_enabled !== false;
   $('#setAlertsSpeak').checked = s.alerts_speak !== false;
   $$('[data-alert]').forEach((el) => { el.checked = s[`alert_${el.dataset.alert}`] !== false; });
@@ -3055,6 +3057,7 @@ function openSettings(tab = 'answers') {
   $('#setSounds').checked = !!s.sound_effects;
   $('#setBirthday').value = s.birthday ? `${new Date().getFullYear()}-${s.birthday}` : '';
   fillDataSettings();
+  syncCapabilityMirrors();
   if (state.status.engine) fillEngine(state.status.engine);
   $('#setBargeIn').checked = s.voice_barge_in !== false;
   $('#setVoiceSleep').checked = s.voice_sleep !== false;
@@ -3152,6 +3155,7 @@ function switchTab(tab) {
   $$('[data-panel]', dlg).forEach((p) => (p.hidden = p.dataset.panel !== tab));
   const panel = $(`[data-panel="${tab}"]`, dlg);
   const target = jump && $(jump, dlg);
+  if(target)target.closest('details')?.setAttribute('open','');
   requestAnimationFrame(() => { if (target) target.scrollIntoView({ block: 'start' }); else panel.scrollTop = 0; });
 }
 $('.tabs', dlg).onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) switchTab(b.dataset.tab); };
@@ -3298,8 +3302,19 @@ async function saveSettings(patch) {
   try {
     state.settings = await api('/api/settings', json('PUT', patch));
     applyTheme();
-  } catch (e) { toast(e.message, 'error'); }
+    syncCapabilityMirrors();
+  } catch (e) { toast(e.message, 'error'); syncCapabilityMirrors(); }
 }
+function syncCapabilityMirrors(){
+  for(const el of $('[data-cap-mirror]',dlg))el.checked=el.dataset.capMirror==='setWake'?!!state.settings.wake_enabled:state.settings.alerts_enabled!==false;
+  for(const el of $('[data-cap-invert]',dlg))el.checked=!state.settings[el.dataset.capInvert];
+}
+for(const el of $('[data-cap-mirror]',dlg))el.addEventListener('change',()=>{
+  const original=document.getElementById(el.dataset.capMirror);
+  original.checked=el.checked;original.dispatchEvent(new Event('change',{bubbles:true}));
+});
+for(const el of $('[data-cap-invert]',dlg))el.addEventListener('change',()=>saveSettings({[el.dataset.capInvert]:!el.checked}));
+$('#settingsGameGuard').onclick=()=>{dlg.close();$('#openV2').click();$('#v2TabPerformance').click();};
 
 // Any settings control with data-setting="key" loads and saves by itself: adding a setting (or a whole Settings
 // section) only needs HTML in index.html. Keys Athena adds to herself start with custom_ (e.g. data-setting="custom_team").
@@ -5074,11 +5089,17 @@ $('#openBrain').addEventListener('click', async () => {
   if (isNarrow()) toggleSidebar(false);
   const opts = { api, toast, onAsk: (text) => sendMessage(text), style: 'athena', // her own look; the other styles are kept in brain.js but not offered
     onStyle: (k) => saveSettings({ brain_style: k }) };
-  if (!brainMod) brainMod = await import('./brain3d.js').catch(() => null);
-  if (!brainMod || brainMod.openBrain(opts) === false) {
-    brainMod = await import('./brain.js');
-    brainMod.openBrain(opts);
+  const flat=async()=>{
+    try{brainMod=await import('./brain.js');brainMod.openBrain(opts);}
+    catch(e){document.querySelectorAll('.brain-view').forEach(el=>el.remove());brainMod=null;toast('Brain display could not start: '+e.message,'error');}
+  };
+  if(state.status.gameguard?.protected||document.documentElement.dataset.gameguard==='on'){
+    brainMod?.closeBrain?.();await flat();return;
   }
+  try{
+    if(!brainMod)brainMod=await import('./brain3d.js');
+    if(brainMod.openBrain({...opts,onFailure:()=>{brainMod?.closeBrain?.();flat();}})===false)await flat();
+  }catch(e){brainMod?.closeBrain?.();document.querySelectorAll('.brain-view.brain-3d').forEach(el=>el.remove());await flat();}
 });
 
  // In-app guide routes through existing controls; examples never send a message.

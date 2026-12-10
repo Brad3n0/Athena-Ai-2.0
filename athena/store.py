@@ -81,7 +81,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "shooting_stars": True,
     "auto_preview": True,
     "auto_route": True,  # Assistant tab picks the best model per message
-    "keep_alive": "2m",  # how long models stay loaded after use
+    "keep_alive": "15m",  # how long models stay loaded after use
     "ollama_boost": True,  # flash attention + compressed chat memory for Ollama (faster, less graphics memory)
     "reduce_motion": False,  # turn off animations
     "emotion_tracking": True,  # notice how you seem in each message, adapt to it, keep a mood history

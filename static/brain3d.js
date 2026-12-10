@@ -61,7 +61,7 @@ function pointsMaterial(map, { size = 1, twinkle = 1 } = {}) {
   });
 }
 
-export function openBrain({ api, onAsk, toast, style = 'athena', onStyle } = {}) {
+export function openBrain({ api, onAsk, toast, style = 'athena', onStyle, onFailure } = {}) {
   if (ui) { ui.el.hidden = false; ui.setStyle(style); ui.start(); ui.reload(); return true; }
   const el = document.createElement('div');
   el.className = 'brain-view brain-3d';
@@ -108,6 +108,8 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle } = {})
     scene.remove(world);
     world.traverse((o) => { o.geometry?.dispose?.(); o.material?.dispose?.(); });
     world = new THREE.Group(); scene.add(world);
+    nodePoints=null;hover=null;pinned=null;$b('card').hidden=true;
+    for(const pulse of pulses){scene.remove(pulse.m);pulse.m.material.dispose();}pulses=[];
     scene.background = col3(theme.spiral ? [8, 10, 20] : theme.node === 'dot' ? [2, 7, 14] : [9, 11, 22]);
     scene.fog = new THREE.FogExp2(scene.background, theme.spiral ? 0.075 : 0.035); // far lines fade into the dark: depth
     const cl = theme.clusters;
@@ -491,7 +493,7 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle } = {})
     paintPanels();
   }
   function paintPanels() {
-    const c = data.core;
+    const c = {brain:'Athena',engine:'Local',state:'unknown',persona:'assistant',...(data.core||{})};
     $b('sub').textContent = `${c.brain.toUpperCase()} · ${c.engine.toUpperCase()} · ${c.state === 'ready' || c.engine === 'Ollama' ? 'ONLINE' : c.state.toUpperCase()}`;
     const count = (k) => (data[k] || []).length;
     $b('stats').innerHTML = '<button type="button" class="bs-head" title="Show or hide">VITALS <i>▾</i></button>' + [['MEMORIES', count('memories'), 'about'], ['LESSONS', count('lessons'), 'lessons'],
@@ -621,8 +623,12 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle } = {})
   const wake = () => { if (!el.hidden && !raf && !asleep()) { clock.getDelta(); raf = requestAnimationFrame(frame); } };
   addEventListener('focus', wake);
   document.addEventListener('visibilitychange', wake);
-  new MutationObserver(wake).observe(document.documentElement,{attributes:true,attributeFilter:['data-gameguard']});
-  function frame() {
+  new MutationObserver(()=>{if(!el.hidden&&document.documentElement.dataset.gameguard==='on'){fail();return;}wake();}).observe(document.documentElement,{attributes:true,attributeFilter:['data-gameguard']});
+  let failed=false;
+  function fail(){if(failed)return;failed=true;if(raf)cancelAnimationFrame(raf);raf=0;el.hidden=true;if(ui?.el===el)ui=null;el.remove();try{composer.dispose();renderer.dispose();}catch{}onFailure?.();}
+  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();if(!el.hidden)fail();});
+  function frame(){try{renderFrame();}catch(e){console.warn('Brain renderer failed',e);fail();}}
+  function renderFrame() {
     if (el.hidden || asleep()) { raf = 0; return; }
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.05, clock.getDelta()), t = clock.elapsedTime;
@@ -693,6 +699,7 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle } = {})
     }
     composer.render();
     drawHud(t, 1 - Math.pow(1 - view.boot, 3));
+    el.dataset.rendered='true';
   }
   const start = () => { view.boot = 0; view.dist = 13; if (!raf) { clock.getDelta(); raf = requestAnimationFrame(frame); } };
 
@@ -725,3 +732,5 @@ export function brainSignal(kind, text) {
 }
 
 export const brainOpen = () => !!ui && !ui.el.hidden;
+
+export function closeBrain(){if(ui)ui.el.hidden=true;}
