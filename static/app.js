@@ -76,14 +76,28 @@ const state = {
   voice: { active: false, abort: null },
 };
 
+// The UI owns the approved catalog; older running servers must never reintroduce removed voices.
+const FEMALE_VOICES = Object.freeze({
+  af_heart: 'Heart — natural (Kokoro, US)',
+  af_nicole: 'Nicole — soft-spoken (Kokoro, US)',
+  pocket_eve: 'Eve — Pocket TTS (US)',
+  pocket_jane: 'Jane — Pocket TTS (US)',
+  pocket_mary: 'Mary — Pocket TTS (US)'
+});
+function approvedVoices(status=state.status, includeUnavailable=false) {
+  return Object.entries(FEMALE_VOICES).filter(([id])=>!id.startsWith('pocket_')||includeUnavailable||status.pocket_voice===true);
+}
+function voiceReady(id,status=state.status) {
+  return Object.hasOwn(FEMALE_VOICES,id)&&(!id.startsWith('pocket_')||status.pocket_voice===true);
+}
 const mic = new Mic();
 function voiceSettings() {
   // The voice for the current personality: its own choice (a natural voice or a custom one), else the usual voice.
   const s = state.settings;
   const custom = (s.personas || []).find((p) => p.id === s.persona);
   const choice = (s.persona_voices || {})[s.persona] || custom?.voice || '';
-  if (choice && Object.hasOwn(state.status.kokoro_voices||{},choice) && (!choice.startsWith('pocket_')||state.status.pocket_voice)) return { ...s, kokoro_voice: choice, tts_engine:'auto' };
-  return s;
+  if (choice && voiceReady(choice)) return { ...s, kokoro_voice: choice, tts_engine:'auto' };
+  return {...s, kokoro_voice:voiceReady(s.kokoro_voice)?s.kokoro_voice:'af_heart',tts_engine:'auto'};
 }
 /** Adaptive voice: she speaks a little softer and slower when you seem down, livelier when you're excited. */
 function adaptVoice(settings) {
@@ -2133,7 +2147,7 @@ $('#researchBtn').onclick = () => setResearch(!state.researchNext);
 // ------------------------------------------------------------ custom voices (learned from recordings)
 // A voice for each personality: "Usual", any natural voice, or any custom voice.
 function fillPersonaVoices() {
-  const natural = Object.entries(state.status.kokoro_voices || {}).filter(([id])=>!id.startsWith('pocket_')||state.status.pocket_voice).map(([id, label]) => `<option value="${id}">Natural: ${escapeHtml(label)}</option>`).join('');
+  const natural = approvedVoices().map(([id, label]) => `<option value="${id}">Natural: ${escapeHtml(label)}</option>`).join('');
   const mine = "";
   $('#setPersonaVoice').innerHTML = '<option value="">Same as usual (Settings → Voice)</option>' + natural + mine;
   $('#setPersonaVoice').value = (state.settings.persona_voices || {})[state.settings.persona] || '';
@@ -3034,10 +3048,10 @@ function openSettings(tab = 'answers') {
   refreshDesktop();
   refreshPin();
   $('#setPitch').value = s.voice_pitch || 1;
-  $('#setKokoroVoice').innerHTML = Object.entries(state.status.kokoro_voices || {af_heart:'Heart — natural (US)',af_nicole:'Nicole — soft-spoken (US)'})
+  $('#setKokoroVoice').innerHTML = approvedVoices(state.status,true)
     .map(([id, label]) => `<option value="${id}" ${id.startsWith('pocket_')&&!state.status.pocket_voice?'disabled':''}>${escapeHtml(label)}</option>`).join('');
-  $('#setKokoroVoice').value = s.kokoro_voice && (!s.kokoro_voice.startsWith('pocket_')||state.status.pocket_voice) ? s.kokoro_voice : 'af_heart';
-  $('#pocketVoiceStatus').textContent=state.status.pocket_voice?'Pocket TTS is installed and ready.':'Pocket TTS is not installed. Run the one-time installer to unlock its three voices.';
+  $('#setKokoroVoice').value = voiceReady(s.kokoro_voice) ? s.kokoro_voice : 'af_heart';
+  $('#pocketVoiceStatus').textContent=!Object.hasOwn(state.status,'pocket_voice')?'An older Athena server is still running. Quit Athena from its Windows tray icon, then reopen it.':state.status.pocket_voice?'Pocket TTS is installed and ready.':'Pocket TTS is not installed. Run install-pocket-voice.bat once, then restart Athena.';
   $('#kokoroStatus').textContent = state.status.kokoro
     ? '✓ Natural voice is installed.'
     : '✗ Natural voice not installed yet — run install-voice.bat (Windows) or ./install-voice.sh, then restart Athena. Using system voices until then.';
@@ -4715,9 +4729,9 @@ async function renderWizard() {
       ${s.whisper ? wzStatus('ok', 'Speech recognition is installed', 'Athena can hear you.') : wzStatus('warn', 'Speech recognition isn’t installed yet', 'Close Athena, double-click install-voice.bat, then start Athena again.')}
       ${s.kokoro ? wzStatus('ok', 'Athena’s natural voice is installed') : wzStatus('warn', 'Natural voice isn’t installed yet', 'install-voice.bat adds it too. Until then she uses your Windows voices.')}
       <label style="display:block;margin:14px 0 6px">Her voice</label>
-      <div class="pull-row"><select id="wzVoice">${Object.entries(s.kokoro_voices || { af_heart: 'Heart' }).filter(([id])=>!id.startsWith('pocket_')||s.pocket_voice).map(([id, l]) => `<option value="${id}">${escapeHtml(l)}</option>`).join('')}</select>
+      <div class="pull-row"><select id="wzVoice">${approvedVoices(s).map(([id, l]) => `<option value="${id}">${escapeHtml(l)}</option>`).join('')}</select>
       <button type="button" class="ghost" id="wzTest">▶ Test</button></div>`;
-    $('#wzVoice').value = state.settings.kokoro_voice || 'af_heart';
+    $('#wzVoice').value = voiceReady(state.settings.kokoro_voice,s)?state.settings.kokoro_voice:'af_heart';
     $('#wzVoice').onchange = (e) => saveSettings({ kokoro_voice: e.target.value });
     $('#wzTest').onclick = () => { speaker.stop(); speaker.reset(); speaker.say("Hi! I'm Athena. It's nice to meet you."); };
   } else if (name === 'you') {
