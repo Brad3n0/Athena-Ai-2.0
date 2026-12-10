@@ -1754,8 +1754,9 @@ async def status():
         "ollama": False,
         "whisper": speech.available(),
         "kokoro": tts.available(),
-        "custom_voice": _custom_voice_ready(),
-        "kokoro_voices": tts.VOICES,
+        "custom_voice": False,
+        "kokoro_voices": {**tts.CURATED_VOICES, **_pocket_voice_options()},
+        "pocket_voice": _pocket_voice_ready(),
         "athena_root": str(store.ROOT),  # "fix yourself" opens this folder in Code mode
     }
     from . import engine
@@ -2015,7 +2016,7 @@ async def prepare_speech(request: Request):
 
 @app.post("/api/tts")
 async def text_to_speech(request: Request):
-    from . import custom_voice
+    from . import pocket_voice
 
     body = await request.json()
     text = str(body.get("text", "")).strip()
@@ -2023,24 +2024,20 @@ async def text_to_speech(request: Request):
         raise HTTPException(400, "No text")
     settings = store.get_settings()
     lang = str(body.get("lang") or "en")[:2]
-    # Custom voice (English): used when chosen and set up; otherwise the natural Kokoro voice below.
-    engine = str(body.get("engine") or settings.get("tts_engine") or "")
-    if engine not in ("auto", "system", "custom"):
-        engine = "auto"
-    strict = bool(body.get("strict"))  # the ▶ Test button: say what went wrong instead of quietly using another voice
-    if engine == "custom" and strict and not custom_voice.installed():
-        raise HTTPException(400, "The custom voice isn't installed yet. Close Athena, run install-custom-voice, then start Athena again.")
-    if engine == "custom" and custom_voice.ready() and (lang == "en" or strict):
+    voice = str(body.get("voice") or settings.get("kokoro_voice") or "af_heart")
+    if voice in pocket_voice.VOICES and lang == "en":
         try:
-            wav = await run_in_threadpool(custom_voice.synthesize, text, str(body.get("custom_voice") or "") or None)
+            wav = await run_in_threadpool(pocket_voice.synthesize, text, voice)
             return Response(wav, media_type="audio/wav")
-        except custom_voice.VoiceError as exc:
-            if strict:
-                raise HTTPException(502, f"{exc}{custom_voice.log_hint()}") from exc
-            # otherwise fall back to Kokoro for this sentence
+        except Exception as exc:
+            if body.get("strict"):
+                raise HTTPException(503, f"Pocket voice unavailable: {exc}") from None
+            # Keep ordinary speech working if the optional pack is absent.
+            voice = "af_heart"
+    if voice not in tts.CURATED_VOICES:
+        voice = "af_heart"
     if not tts.available():
         raise HTTPException(501, "Natural voice not installed. Run install-voice.")
-    voice = str(body.get("voice") or settings.get("kokoro_voice") or "athena_silk")
     try:
         wav = await run_in_threadpool(tts.synthesize, text, voice, float(body.get("speed") or 1.0), str(body.get("lang") or "en"))
     except tts.UnsupportedLanguage as exc:
@@ -2050,53 +2047,18 @@ async def text_to_speech(request: Request):
     return Response(wav, media_type="audio/wav")
 
 
-# --------------------------------------------------------- custom voice
-
-@app.get("/api/custom-voice")
-async def custom_voice_status():
-    from . import custom_voice
-
-    return custom_voice.status()
-
-
-@app.post("/api/custom-voice")
-async def custom_voice_save(file: UploadFile = File(...), name: str = Form(""), consent: str = Form("")):
-    from . import custom_voice
-
-    try:
-        meta = await run_in_threadpool(custom_voice.save_sample, file.filename or "", await file.read(), name,
-                                       consent.lower() in ("1", "true", "yes", "on"))
-    except custom_voice.VoiceError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    custom_voice.warm()
-    return {"ok": True, "sample": meta}
-
-
-@app.delete("/api/custom-voice/{voice_id}")
-async def custom_voice_remove(voice_id: str):
-    from . import custom_voice
-
-    return {"ok": await run_in_threadpool(custom_voice.remove, voice_id)}
-
-
-@app.post("/api/custom-voice/warm")
-async def custom_voice_warm():
-    from . import custom_voice
-
-    custom_voice.warm()
-    return {"ok": True}
-
-
 # --------------------------------------------------------- settings/chats
 
 SECRET_KEYS = ("pin_hash", "pin_salt", "ha_token", "briefing_last")
 
 
-def _custom_voice_ready() -> bool:
-    from . import custom_voice
+def _pocket_voice_options():
+    from . import pocket_voice
+    return pocket_voice.VOICES
 
-    return custom_voice.ready()
-
+def _pocket_voice_ready():
+    from . import pocket_voice
+    return pocket_voice.available()
 
 def _public_settings(s: dict[str, Any]) -> dict[str, Any]:
     out = {k: v for k, v in s.items() if k not in SECRET_KEYS}
@@ -2639,19 +2601,7 @@ async def selftest():
         return ("ok", f"{r['count']} devices") if "error" not in r else ("fail", r["error"])
     await check("Smart home", home_check())
 
-    async def custom_voice_check():
-        from . import custom_voice
-
-        st = custom_voice.status()
-        if not st["installed"]:
-            return "skip", "Not installed (optional) · run install-custom-voice to use one"
-        if not st["voices"]:
-            return "warn", "Installed, but no voice added yet · Settings → Voice → Custom voice"
-        if st["error"]:
-            return "fail", st["error"] + custom_voice.log_hint()
-        where = {"cuda": "graphics card", "cpu": "processor"}.get(st["device"], "")
-        return "ok", f"{len(st['voices'])} voice(s)" + (f" · running on the {where}" if where else " · loads the first time she speaks")
-    await check("Custom voice", custom_voice_check())
+    # Optional voice pack is checked in Voice settings.
 
     async def boost_check():
         from . import speedup
