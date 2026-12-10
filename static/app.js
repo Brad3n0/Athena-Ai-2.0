@@ -4,7 +4,7 @@ import { assistantPresentation, sourcesFromTools, suggestions } from './v2_chat.
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js';
 import { installHelp } from './help_guide.mjs?v=3';
-import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js?v=expressive1';
+import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js?v=offline2';
 import { VoiceOrb } from './orb.js';
 import { startStars } from './stars.js';
 import { marbleTexture, marbleVeins } from './marble.js';
@@ -3111,7 +3111,7 @@ function openSettings(tab = 'answers') {
   $('#setExpressiveVoice').value = s.custom_xai_voice === 'eve' ? 'eve' : 'ara';
   refreshExpressiveVoice();
   $('#setPitch').value = s.voice_pitch || 1;
-  $('#setKokoroVoice').innerHTML = Object.entries(state.status.kokoro_voices || { athena_silk: 'Athena Silk' })
+  $('#setKokoroVoice').innerHTML = Object.entries(state.status.kokoro_voices || { athena_silk: 'Athena Silk', athena_velvet: 'Athena Velvet — warm and soothing', athena_whisper: 'Athena Whisper — soft ASMR-style' })
     .map(([id, label]) => `<option value="${id}">${escapeHtml(label)}</option>`).join('');
   $('#setKokoroVoice').value = s.kokoro_voice || 'athena_silk';
   $('#kokoroStatus').textContent = state.status.kokoro
@@ -3524,7 +3524,13 @@ $('#expressiveClear').onclick=async()=>{
   try{await api('/api/expressive-voice',json('POST',{clear:true}));$('#expressiveKey').value='';await refreshExpressiveVoice();}
   catch(e){$('#expressiveStatus').textContent=e.message;}
 };
-bind('#setKokoroVoice', 'kokoro_voice');
+$('#setKokoroVoice').addEventListener('change',async e=>{
+  // Picking a local voice explicitly switches away from any paid voice engine.
+  await saveSettings({kokoro_voice:e.target.value,tts_engine:'auto'});
+  $('#setTtsEngine').value=state.settings.tts_engine||'auto';
+  speaker.badLangs?.clear();
+  refreshExpressiveVoice();
+});
 bind('#setSelfModel', 'self_model');
 bind('#setPitch', 'voice_pitch', (el) => Number(el.value));
 
