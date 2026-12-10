@@ -3311,14 +3311,14 @@ async function saveSettings(patch) {
   } catch (e) { toast(e.message, 'error'); syncCapabilityMirrors(); }
 }
 function syncCapabilityMirrors(){
-  for(const el of $('[data-cap-mirror]',dlg))el.checked=el.dataset.capMirror==='setWake'?!!state.settings.wake_enabled:state.settings.alerts_enabled!==false;
-  for(const el of $('[data-cap-invert]',dlg))el.checked=!state.settings[el.dataset.capInvert];
+  for(const el of $$('[data-cap-mirror]',dlg))el.checked=el.dataset.capMirror==='setWake'?!!state.settings.wake_enabled:state.settings.alerts_enabled!==false;
+  for(const el of $$('[data-cap-invert]',dlg))el.checked=!state.settings[el.dataset.capInvert];
 }
-for(const el of $('[data-cap-mirror]',dlg))el.addEventListener('change',()=>{
+for(const el of $$('[data-cap-mirror]',dlg))el.addEventListener('change',()=>{
   const original=document.getElementById(el.dataset.capMirror);
   original.checked=el.checked;original.dispatchEvent(new Event('change',{bubbles:true}));
 });
-for(const el of $('[data-cap-invert]',dlg))el.addEventListener('change',()=>saveSettings({[el.dataset.capInvert]:!el.checked}));
+for(const el of $$('[data-cap-invert]',dlg))el.addEventListener('change',()=>saveSettings({[el.dataset.capInvert]:!el.checked}));
 $('#settingsGameGuard').onclick=()=>{dlg.close();$('#openV2').click();$('#v2TabPerformance').click();};
 
 // Any settings control with data-setting="key" loads and saves by itself: adding a setting (or a whole Settings
@@ -5084,7 +5084,13 @@ async function init() {
   }, 8000);
 }
 
-init();
+init().then(()=>{document.documentElement.dataset.bootReady='true';}).catch(error=>{
+  console.error('Athena startup failed',error);
+  const status=document.getElementById('statusText');
+  if(status)status.textContent='Startup error · reload Athena';
+  const banner=document.getElementById('banner');
+  if(banner){banner.textContent='Athena could not finish starting: '+error.message;banner.hidden=false;}
+});
 
 // ------------------------------------------------------------ 🧠 Athena's Brain (holographic map of her mind)
 // The 3D version (three.js) loads only when you open it; PCs without WebGL get the flat version.

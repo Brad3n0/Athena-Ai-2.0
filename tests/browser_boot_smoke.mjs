@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createServer} from 'node:http';
+import {chromium} from 'playwright';
+const settings={setup_done:true,theme:'dark',accent:'gold',custom_v2_layout:'unified',keep_alive:'15m',preload_model:false,reduce_motion:true,update_check:false,tools_enabled:true,pc_enabled:true,files_enabled:true,screen_enabled:true,web_enabled:true,alerts_enabled:true,models:{assistant:'athena'}};
+const model={name:'athena',size:6000000000,details:{family:'qwen3vl'}};
+const saved={id:'test-chat',title:'Saved Florida history',mode:'assistant',model:'athena',messages:[{role:'user',content:'Hello'},{role:'assistant',content:'Hello!'}],updated:Date.now()/1000};
+const server=createServer((req,res)=>{
+ const path=new URL(req.url,'http://localhost').pathname;
+ if(path.startsWith('/api/')){
+   if(path==='/api/events'){res.writeHead(200,{'Content-Type':'text/event-stream'});res.end(': connected\n\n');return;}
+   const data={'/api/lock':{},'/api/settings':settings,'/api/status':{ollama:true,engine:{mode:'builtin',in_use:true,state:'ready',brain_name:'ATH-X Lite'},gameguard:{protected:false}},'/api/models':{models:[model]},'/api/models/loaded':{models:['athena']},'/api/conversations':[saved],'/api/conversations/test-chat':saved,'/api/projects':[],'/api/decks':{due:0,decks:[]},'/api/wake':{available:true},'/api/wake/inputs':{devices:[]},'/api/desktop':{platform:'win32',autostart:false}}[path];
+   if(data===undefined){res.writeHead(404,{'Content-Type':'application/json'});res.end('{}');return;}
+   res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(data));return;
+ }
+ try{if(path.includes('..'))throw Error('path');const p=path==='/'?'/index.html':path;const ext=p.split('.').at(-1);
+ res.setHeader('Content-Type',({html:'text/html',css:'text/css',js:'text/javascript',mjs:'text/javascript',svg:'image/svg+xml',png:'image/png',woff2:'font/woff2',woff:'font/woff'})[ext]||'application/octet-stream');res.end(readFileSync('static'+p));}catch{res.statusCode=404;res.end();}
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
+try{
+ browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1280,height:900}});
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('http://127.0.0.1:'+server.address().port);
+ await page.waitForFunction(()=>document.documentElement.dataset.bootReady==='true',{},{timeout:15000}).catch(e=>{throw Error('Full startup failed: '+errors.join('; ')+' '+e.message);});
+ await page.waitForFunction(()=>document.querySelector('#chatList').textContent.includes('Saved Florida history'));
+ assert.equal(await page.locator('html').getAttribute('data-layout'),'unified');
+ assert.match(await page.locator('#statusText').textContent(),/ATH-X Lite/);
+ assert.ok(await page.locator('.welcome').isVisible(),'welcome visible');
+ await page.locator('#newChat').click();
+ assert.ok(await page.locator('.welcome').isVisible(),'new chat works');
+ assert.deepEqual(errors,[]);
+ console.log('Full Athena startup passed: saved theme/layout, model, chat history and new chat.');
+}finally{await browser?.close();server.close();}

@@ -3282,4 +3282,11 @@ async def desktop_action(request: Request):
 
 
 # The UI itself (mounted last so /api routes win)
-app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
+class RevalidatingStaticFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        response=await super().get_response(path,scope)
+        if path in ("",".") or path.endswith((".html",".js",".mjs",".css")):
+            response.headers["Cache-Control"]="no-cache"
+        return response
+
+app.mount("/", RevalidatingStaticFiles(directory=STATIC_DIR, html=True), name="static")

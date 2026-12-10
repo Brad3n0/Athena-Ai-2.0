@@ -29,3 +29,4 @@ jobs:
         run: |
           node tests/browser_chat_smoke.mjs
           node tests/browser_brain_smoke.mjs
+          node tests/browser_boot_smoke.mjs
