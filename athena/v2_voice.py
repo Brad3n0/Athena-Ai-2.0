@@ -32,7 +32,7 @@ def wake_allowed(settings=None, protection=None) -> bool:
         settings = store.get_settings()
     if protection is None:
         protection = protected()
-    return not protection or bool(settings.get("custom_v2_wake_protected", False))
+    return not protection or bool(settings.get("custom_v2_wake_protected", True))
 
 
 def quiet_alerts(settings=None, protection=None) -> bool:
