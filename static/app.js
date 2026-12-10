@@ -4,7 +4,7 @@ import { assistantPresentation, sourcesFromTools, suggestions } from './v2_chat.
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js';
 import { installHelp } from './help_guide.mjs?v=3';
-import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js?v=offline2';
+import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js?v=curated3';
 import { VoiceOrb } from './orb.js';
 import { startStars } from './stars.js';
 import { marbleTexture, marbleVeins } from './marble.js';
@@ -82,8 +82,7 @@ function voiceSettings() {
   const s = state.settings;
   const custom = (s.personas || []).find((p) => p.id === s.persona);
   const choice = (s.persona_voices || {})[s.persona] || custom?.voice || '';
-  if (choice.startsWith('custom:')) return { ...s, tts_engine: 'custom', custom_voice_id: choice.slice(7) };
-  if (choice) return { ...s, kokoro_voice: choice, ...(s.tts_engine === 'custom' ? { tts_engine: 'auto' } : {}) };
+  if (choice && Object.hasOwn(state.status.kokoro_voices||{},choice) && (!choice.startsWith('pocket_')||state.status.pocket_voice)) return { ...s, kokoro_voice: choice, tts_engine:'auto' };
   return s;
 }
 /** Adaptive voice: she speaks a little softer and slower when you seem down, livelier when you're excited. */
@@ -101,7 +100,7 @@ function adaptVoice(settings) {
 }
 const speaker = new Speaker(() => {
   const settings = adaptVoice(voiceSettings());
-  return { settings, kokoro: !!state.status.kokoro || (settings.tts_engine === 'custom' && !!state.status.custom_voice), lang: speakingLanguage() };
+  return { settings, kokoro: !!state.status.kokoro || !!state.status.pocket_voice, lang: speakingLanguage() };
 });
 let lastVoiceFail = 0;
 speaker.onFail = (why) => {  // nothing could play: say so instead of staying silent
@@ -2132,91 +2131,18 @@ function setResearch(on) {
 $('#researchBtn').onclick = () => setResearch(!state.researchNext);
 
 // ------------------------------------------------------------ custom voices (learned from recordings)
-let customVoices = [];
-async function loadCustomVoice() {
-  let st;
-  try { st = await api('/api/custom-voice'); } catch { return; }
-  customVoices = st.voices || [];
-  const el = $('#cvStatus');
-  if (!st.installed) {
-    el.innerHTML = '<b>Not installed yet.</b> Close Athena, double-click <b>install-custom-voice</b> (the Windows Batch File) in the Athena folder, wait for “Done”, then start Athena again. It downloads about 3–4 GB.';
-  } else if (!customVoices.length) {
-    el.innerHTML = '✓ Installed. Add a voice below.';
-  } else {
-    const using = customVoices.find((v) => v.id === st.active);
-    el.innerHTML = (state.settings.tts_engine === 'custom' && using ? `✓ Speaking as <b>${escapeHtml(using.name)}</b>.` : '✓ Ready. Choose “Custom voice” above, or pick a voice per personality in Settings → Personality.') +
-      (st.running && st.device === 'cpu' ? ' Each sentence takes a few seconds on the processor.' : '');
-  }
-  if (st.error) el.innerHTML += `<br><span class="error-text">${escapeHtml(st.error)}</span>`;
-  $('#cvList').innerHTML = customVoices.map((v) => `<li data-cv="${escapeHtml(v.id)}" class="${v.id === st.active ? 'on' : ''}">
-      <label class="cv-pick"><input type="radio" name="cvActive" ${v.id === st.active ? 'checked' : ''} /> <b>${escapeHtml(v.name)}</b></label>
-      <button type="button" class="ghost" data-cv-act="test">▶ Test</button>
-      <button type="button" class="ghost danger" data-cv-act="remove" title="Remove this voice">${ICONS.trash}</button></li>`).join('');
-  fillPersonaVoices();
-}
-$('#cvList').onclick = async (e) => {
-  const li = e.target.closest('[data-cv]');
-  if (!li) return;
-  const id = li.dataset.cv, voice = customVoices.find((v) => v.id === id);
-  const act = e.target.closest('[data-cv-act]')?.dataset.cvAct;
-  if (act === 'test') {
-    toast(`Loading ${voice?.name || 'the voice'}… the first time can take a minute.`);
-    try {
-      const res = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: `Hi! I'm ${voice?.name || 'your custom voice'}. This is how I sound.`, engine: 'custom', custom_voice: id, lang: 'en', strict: true }) });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || 'The voice couldn’t speak.');
-      new Audio(URL.createObjectURL(await res.blob())).play();
-    } catch (err) { toast(err.message, 'error'); }
-    setTimeout(loadCustomVoice, 1000);
-  } else if (act === 'remove') {
-    if (!confirm(`Remove ${voice?.name || 'this voice'}?`)) return;
-    await api(`/api/custom-voice/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    await refreshStatus();
-    if (!state.status.custom_voice && state.settings.tts_engine === 'custom') { await saveSettings({ tts_engine: 'auto' }); $('#setTtsEngine').value = 'auto'; }
-    loadCustomVoice();
-  } else if (e.target.closest('.cv-pick')) {
-    await saveSettings({ custom_voice_id: id, tts_engine: 'custom' });
-    $('#setTtsEngine').value = 'custom';
-    fetch('/api/custom-voice/warm', { method: 'POST' }).catch(() => {});
-    toast(`Athena will now speak as ${voice?.name || 'this voice'}.`);
-    loadCustomVoice();
-  }
-};
-$('#cvSave').onclick = async () => {
-  const file = $('#cvFile').files[0];
-  if (!file) { toast('Pick the recording first.', 'error'); return; }
-  if (!$('#cvConsent').checked) { toast('Please confirm you have permission to use this voice.', 'error'); return; }
-  const form = new FormData();
-  form.append('file', file);
-  form.append('name', $('#cvName').value.trim());
-  form.append('consent', 'true');
-  $('#cvSave').disabled = true;
-  try {
-    const res = await fetch('/api/custom-voice', { method: 'POST', body: form });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(body.detail || 'Couldn’t save the recording');
-    if (!customVoices.length) { await saveSettings({ tts_engine: 'custom' }); $('#setTtsEngine').value = 'custom'; }
-    state.settings = await api('/api/settings');
-    await refreshStatus();
-    toast(`Added ${body.sample?.name || 'the voice'}. Click ▶ Test to hear it.`);
-    $('#cvFile').value = ''; $('#cvName').value = ''; $('#cvConsent').checked = false;
-  } catch (err) { toast(err.message, 'error'); } finally { $('#cvSave').disabled = false; loadCustomVoice(); }
-};
-
 // A voice for each personality: "Usual", any natural voice, or any custom voice.
 function fillPersonaVoices() {
-  const natural = Object.entries(state.status.kokoro_voices || {}).map(([id, label]) => `<option value="${id}">Natural: ${escapeHtml(label)}</option>`).join('');
-  const mine = customVoices.map((v) => `<option value="custom:${escapeHtml(v.id)}">Custom: ${escapeHtml(v.name)}</option>`).join('');
+  const natural = Object.entries(state.status.kokoro_voices || {}).filter(([id])=>!id.startsWith('pocket_')||state.status.pocket_voice).map(([id, label]) => `<option value="${id}">Natural: ${escapeHtml(label)}</option>`).join('');
+  const mine = "";
   $('#setPersonaVoice').innerHTML = '<option value="">Same as usual (Settings → Voice)</option>' + natural + mine;
   $('#setPersonaVoice').value = (state.settings.persona_voices || {})[state.settings.persona] || '';
   $('#personaVoice').innerHTML = '<option value="">Voice: same as usual</option>' + natural.replaceAll('Natural: ', 'Voice: ') + mine.replaceAll('Custom: ', 'Voice: ');
 }
 $('#setPersonaVoice').addEventListener('change', async (e) => {
   await saveSettings({ persona_voices: { ...(state.settings.persona_voices || {}), [state.settings.persona || 'assistant']: e.target.value } });
-  if (e.target.value.startsWith('custom:')) fetch('/api/custom-voice/warm', { method: 'POST' }).catch(() => {});
 });
 $('#setPersona').addEventListener('change', () => setTimeout(fillPersonaVoices, 300));
-$('#setTtsEngine').addEventListener('change', (e) => { if (e.target.value === 'custom') fetch('/api/custom-voice/warm', { method: 'POST' }).catch(() => {}); });
 
 // ------------------------------------------------------------ microphone choice + mic test
 async function loadMics() {
@@ -3065,7 +2991,7 @@ function openSettings(tab = 'answers') {
   $$('[data-alert]').forEach((el) => { el.checked = s[`alert_${el.dataset.alert}`] !== false; });
   $('#setSeasonal').checked = s.seasonal_effects !== false;
   fillPersonas();
-  loadCustomVoice(); // so each personality's voice list includes your custom voices
+  fillPersonaVoices();
   renderAccents();
   $('#setTextSize').value = s.text_size || 'normal';
   $('#setCompact').checked = !!s.compact;
@@ -3107,11 +3033,11 @@ function openSettings(tab = 'answers') {
   refreshWake();
   refreshDesktop();
   refreshPin();
-  $('#setTtsEngine').value = ['system', 'custom'].includes(s.tts_engine) ? s.tts_engine : 'auto';
   $('#setPitch').value = s.voice_pitch || 1;
-  $('#setKokoroVoice').innerHTML = Object.entries(state.status.kokoro_voices || { athena_silk: 'Athena Silk', athena_velvet: 'Athena Velvet — warm and soothing', athena_whisper: 'Athena Whisper — soft ASMR-style' })
-    .map(([id, label]) => `<option value="${id}">${escapeHtml(label)}</option>`).join('');
-  $('#setKokoroVoice').value = s.kokoro_voice || 'athena_silk';
+  $('#setKokoroVoice').innerHTML = Object.entries(state.status.kokoro_voices || {af_heart:'Heart — natural (US)',af_nicole:'Nicole — soft-spoken (US)'})
+    .map(([id, label]) => `<option value="${id}" ${id.startsWith('pocket_')&&!state.status.pocket_voice?'disabled':''}>${escapeHtml(label)}</option>`).join('');
+  $('#setKokoroVoice').value = s.kokoro_voice && (!s.kokoro_voice.startsWith('pocket_')||state.status.pocket_voice) ? s.kokoro_voice : 'af_heart';
+  $('#pocketVoiceStatus').textContent=state.status.pocket_voice?'Pocket TTS is installed and ready.':'Pocket TTS is not installed. Run the one-time installer to unlock its three voices.';
   $('#kokoroStatus').textContent = state.status.kokoro
     ? '✓ Natural voice is installed.'
     : '✗ Natural voice not installed yet — run install-voice.bat (Windows) or ./install-voice.sh, then restart Athena. Using system voices until then.';
@@ -3174,7 +3100,7 @@ function switchTab(tab) {
   if (tab === 'about') { loadMemories(); loadGrowth(); }
   if (tab === 'abilities') { findImageGenerator(); loadGithub(); }
   if (tab === 'system') { loadBackups(); loadPhone(); loadStats(); }
-  if (tab === 'voice') { loadMics(); loadCustomVoice(); }
+  if (tab === 'voice') { loadMics(); }
   if (tab === 'models') loadEngineVersions();
   $$('.tabs button', dlg).forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   $$('[data-panel]', dlg).forEach((p) => (p.hidden = p.dataset.panel !== tab));
@@ -3497,11 +3423,9 @@ document.addEventListener('click', (e) => {
 });
 bind('#setVoice', 'tts_voice');
 bind('#setPersona', 'persona');
-$('#setTtsEngine').addEventListener('change',async e=>{await saveSettings({tts_engine:e.target.value});speaker.badLangs?.clear();});
 $('#setKokoroVoice').addEventListener('change',async e=>{
   // Picking a natural voice activates the local neural engine.
   await saveSettings({kokoro_voice:e.target.value,tts_engine:'auto'});
-  $('#setTtsEngine').value=state.settings.tts_engine||'auto';
   speaker.badLangs?.clear();
 });
 bind('#setSelfModel', 'self_model');
@@ -4781,9 +4705,9 @@ async function renderWizard() {
       ${s.whisper ? wzStatus('ok', 'Speech recognition is installed', 'Athena can hear you.') : wzStatus('warn', 'Speech recognition isn’t installed yet', 'Close Athena, double-click install-voice.bat, then start Athena again.')}
       ${s.kokoro ? wzStatus('ok', 'Athena’s natural voice is installed') : wzStatus('warn', 'Natural voice isn’t installed yet', 'install-voice.bat adds it too. Until then she uses your Windows voices.')}
       <label style="display:block;margin:14px 0 6px">Her voice</label>
-      <div class="pull-row"><select id="wzVoice">${Object.entries(s.kokoro_voices || { athena_silk: 'Athena Silk' }).map(([id, l]) => `<option value="${id}">${escapeHtml(l)}</option>`).join('')}</select>
+      <div class="pull-row"><select id="wzVoice">${Object.entries(s.kokoro_voices || { af_heart: 'Heart' }).filter(([id])=>!id.startsWith('pocket_')||s.pocket_voice).map(([id, l]) => `<option value="${id}">${escapeHtml(l)}</option>`).join('')}</select>
       <button type="button" class="ghost" id="wzTest">▶ Test</button></div>`;
-    $('#wzVoice').value = state.settings.kokoro_voice || 'athena_silk';
+    $('#wzVoice').value = state.settings.kokoro_voice || 'af_heart';
     $('#wzVoice').onchange = (e) => saveSettings({ kokoro_voice: e.target.value });
     $('#wzTest').onclick = () => { speaker.stop(); speaker.reset(); speaker.say("Hi! I'm Athena. It's nice to meet you."); };
   } else if (name === 'you') {
@@ -5075,7 +4999,6 @@ async function init() {
   await refreshStatus();
   await refreshModels();
   refreshLoaded().then(preloadCurrentModel);
-  if (state.settings.custom_v2_voice_prewarm && !state.status.gameguard?.protected && state.settings.tts_engine === 'custom' && state.status.custom_voice) fetch('/api/custom-voice/warm', { method: 'POST' }).catch(() => {});
   initPdfView({ openCanvas, toast });
   initCanvas({ state, model: () => currentModel(), save: () => saveChat(), toast,
     onShow: () => { if (innerWidth < 1400 && innerWidth > 860) toggleSidebar(false); } });
