@@ -248,7 +248,8 @@ export class Speaker {
 
   _queueKokoro(text) {
     const { settings, lang } = this.getConfig();
-    const pitch = ['custom','xai'].includes(settings.tts_engine) ? 1 : Number(settings.voice_pitch) || 1; // a real person's voice: don't reshape it
+    const softPreset = settings.tts_engine === 'auto' && ['athena_velvet','athena_whisper'].includes(settings.kokoro_voice);
+    const pitch = (softPreset || ['custom','xai'].includes(settings.tts_engine)) ? 1 : Number(settings.voice_pitch) || 1; // preserve the neural voice's original timbre
     const rate = Number(settings.tts_rate) || 1;
     const gen = this.gen;
     // Start synthesizing right away so the next sentence is ready when this one ends.
