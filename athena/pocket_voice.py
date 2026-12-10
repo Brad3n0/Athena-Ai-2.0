@@ -49,7 +49,7 @@ def _start():
     if _proc is not None and _proc.poll() is None:
         return
     if not available():
-        raise RuntimeError("Install the free Pocket voice pack with install-pocket-voice.bat first.")
+        raise RuntimeError("The free voice pack is not ready. Run Athena's normal setup or update.")
     env = dict(os.environ, HF_HUB_OFFLINE="1", HF_HOME=str(PACK/"hf"))
     p = subprocess.Popen([str(executable()), "-u", str(ROOT/"athena"/"pocket_worker.py")],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
@@ -78,7 +78,7 @@ def synthesize(text, voice):
             _proc.stdin.flush()
             line = _lines.get(timeout=100)
             if line is None:
-                raise RuntimeError("Pocket voice worker stopped. Run install-pocket-voice.bat to repair.")
+                raise RuntimeError("Pocket voice worker stopped. Restart Athena; normal setup can repair the pack.")
             reply = json.loads(line)
             if "audio" not in reply:
                 raise RuntimeError(reply.get("error","Voice synthesis failed"))
