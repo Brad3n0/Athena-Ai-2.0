@@ -132,7 +132,7 @@ def stop() -> None:
 def set_paused(paused: bool) -> None:
     global _pause_until
     state["paused"] = bool(paused)
-    _pause_until = time.monotonic()+15 if paused else 0.0
+    _pause_until = time.monotonic()+25 if paused else 0.0
 
 
 def _fire(command: str) -> None:
@@ -190,6 +190,7 @@ def _run() -> None:
         from . import store
         device,rate,channels,block = None,RATE,1,BLOCK
         selected_setting = None
+        requested = store.get_settings().get("custom_v2_wake_device") or ""
         with ExitStack() as streams:
             def open_stream():
                 return streams.enter_context(sd.InputStream(device=device,samplerate=rate, channels=channels, dtype="float32", blocksize=block, callback=callback))
@@ -200,6 +201,7 @@ def _run() -> None:
                 if now - last_policy >= 2:
                     protected = v2_voice.protected()
                     state["guard_paused"] = not v2_voice.wake_allowed(protection=protected)
+                    requested = store.get_settings().get("custom_v2_wake_device") or ""
                     last_policy = now
                 blocked = paused() or state["guard_paused"]
                 if blocked:
@@ -213,7 +215,6 @@ def _run() -> None:
                         except queue.Empty: break
                     _stop.wait(0.15)
                     continue
-                requested=store.get_settings().get("custom_v2_wake_device") or "" if suspended or now-last_policy<0.01 else selected_setting
                 if not suspended and requested!=selected_setting:
                     streams.close()
                     state["stream_open"]=False
