@@ -53,3 +53,14 @@ class VoicePolicyTests(unittest.TestCase):
         from athena.desktop import colorref
         self.assertEqual(colorref((16,21,31)),0x1f1510)
         self.assertEqual(colorref((245,197,66)),0x42c5f5)
+
+    def test_wake_screen_is_captured_once_before_overlay(self):
+        from athena import wake,pc,store
+        from unittest.mock import patch
+        order=[]
+        with patch.object(wake.events,"publish",side_effect=lambda *a,**k:order.append("event")),patch.object(wake,"on_wake",[lambda c:order.append("overlay")]),patch.object(store,"get_settings",return_value={"screen_enabled":True}),patch.object(pc,"screenshot",side_effect=lambda:(order.append("capture") or "image")),patch.dict(wake.state,{"last_wake":0}):
+            wake._fire("what is this sword in my game")
+            self.assertEqual(order,["capture","event","overlay"])
+            self.assertEqual(wake.take_screen("What is this sword in my game?"),"image")
+            self.assertIsNone(wake.take_screen("What is this sword in my game?"))
+            wake.take_pending()

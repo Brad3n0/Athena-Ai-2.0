@@ -1203,8 +1203,9 @@ async def look_at_screen(question: str = "") -> dict[str, Any]:
     if not model:
         return {"error": "Looking at the screen needs a vision model. Download 'qwen3-vl:8b' (or 'gemma3:4b' for smaller PCs) in Settings → Brain & models."}
     try:
-        from . import desktop
-        image = await run_in_threadpool(desktop.capture_screen)
+        from . import desktop,wake
+        image = wake.take_screen(question) if question else None
+        if not image:image = await run_in_threadpool(desktop.capture_screen)
     except pc.PCError as exc:
         return {"error": str(exc)}
     prompt = ("Describe what is on this computer screen in detail: the apps and windows, any visible text, "

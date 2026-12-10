@@ -44,7 +44,7 @@ def match(text: str) -> list[Call] | None:
     # Explicit game/screen questions are captured on demand, never continuously.
     if re.match(LEAD+r"what(?:'s| is) (?:this|that) [a-z][a-z0-9 -]{0,40} (?:on (?:my|the) screen|in (?:my|the) game|on (?:my|the) game)"+TAIL,low):
         return [("look_at_screen",{"question":t})]
-    m=re.match(LEAD+r"(?:open|pull up|show me|bring up)\s+(?:the\s+)?youtube\s+channel\s+(?P<q>.+?)"+TAIL,low)
+    m=re.match(LEAD+r"(?:open|pull up|show me|bring up)\s+(?:(?:the|a)\s+)?youtube\s+channel\s+(?P<q>.+?)"+TAIL,low)
     if m:return [("watch_youtube",{"query":t[m.start("q"):m.end("q")],"what":"channel"})]
 
     # Direct read-only screen request, only when explicitly addressed to the current screen.

@@ -1930,7 +1930,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
   // "Waking up…" only when the model really isn't loaded yet; otherwise the typing dots show while she reads.
   const warmTimer = 0;
   fetch('/api/models/loaded').then((r) => r.json()).then((l) => {
-    if (reply.streaming && !l.unknown && Array.isArray(l.models) && !l.models.some(n=>n===model||n.replace(/:latest$/,'')===model.replace(/:latest$/,'')) && !reply.content && !reply.thinking && !(reply.tools||[]).length) { reply.warming = true; paint(); }
+    if (reply.streaming && !reply.receivedEvent && !l.unknown && Array.isArray(l.models) && !l.models.some(n=>n===model||n.replace(/:latest$/,'')===model.replace(/:latest$/,'')) && !reply.content && !reply.thinking && !(reply.tools||[]).length) { reply.warming = true; paint(); }
   }).catch(() => {});
 
   try {
@@ -1952,6 +1952,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
     for await (const ev of readChatEvents(res.body)) {
         if (abort.signal.aborted) break;
         if (reply.warming) delete reply.warming;
+        reply.receivedEvent=true;
         if (ev.type !== 'token' || Math.random() < 0.3) brainSignal(ev.type === 'tool_start' ? 'tool' : ev.type, ev.type === 'token' ? splitThinking(reply).content + ev.content : undefined);
         if (ev.type === 'token') {
           if (thinkStart && !reply.thinkSecs) reply.thinkSecs = Math.max(1, Math.round((Date.now() - thinkStart) / 1000));

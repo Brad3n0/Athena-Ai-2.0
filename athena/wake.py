@@ -24,6 +24,7 @@ _stop = threading.Event()
 _thread: threading.Thread | None = None
 _pending_lock = threading.Lock()
 _pending = None
+_pending_screen = None
 _pause_until = 0.0
 
 def take_pending():
@@ -32,6 +33,19 @@ def take_pending():
     with _pending_lock:
         item, _pending = _pending, None
     return item[1] if item and time.monotonic()-item[0] <= 45 else None
+
+def take_screen(question):
+    """A fresh, explicitly requested wake screenshot, consumed once for that question."""
+    global _pending_screen
+    with _pending_lock:
+        item=_pending_screen
+        if not item:return None
+        if time.monotonic()-item[0]>45:
+            _pending_screen=None
+            return None
+        if item[1]!=question.strip().lower().rstrip(" .!?"):return None
+        _pending_screen=None
+        return item[2]
 
 def paused():
     return state["paused"] and time.monotonic() < _pause_until
@@ -91,13 +105,23 @@ def set_paused(paused: bool) -> None:
 
 
 def _fire(command: str) -> None:
-    global _pending
+    global _pending,_pending_screen
     now = time.time()
     if now - state["last_wake"] < 2:
         return
     state["last_wake"] = now
+    screen=None
+    try:
+        from . import commands,store,pc
+        calls=commands.match(command)
+        if store.get_settings().get("screen_enabled",True) and calls and len(calls)==1 and calls[0][0]=="look_at_screen":
+            # Capture before the desktop overlay can take focus away from the game.
+            screen=pc.screenshot()
+    except Exception:
+        pass
     with _pending_lock:
         _pending = (time.monotonic(),command)
+        _pending_screen=(time.monotonic(),command.strip().lower().rstrip(" .!?"),screen) if screen else None
     events.publish("wake")
     for cb in on_wake:
         try:
