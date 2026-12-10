@@ -154,18 +154,9 @@ export function voicesReady() {
 }
 
 function pickVoice(name, speakLang) {
-  const voices = listVoices();
-  if (speakLang && speakLang !== 'en') { // another language: the chosen (English) voice would mangle it
-    const match = voices.filter((v) => v.lang.toLowerCase().startsWith(speakLang));
-    if (match.length) return match.find((v) => v.localService) || match[0];
-  }
-  if (name) {
-    const v = voices.find((x) => x.name === name);
-    if (v) return v;
-  }
-  const lang = (navigator.language || 'en').slice(0, 2);
-  const local = voices.filter((v) => v.localService && v.lang.startsWith(lang));
-  return local.find((v) => /natural|aria|jenny|zira|samantha|female/i.test(v.name)) || local[0] || voices.find((v) => v.localService) || voices[0] || null;
+  const local = listVoices().filter(v=>v.localService);
+  if(speakLang && speakLang!=='en')return local.find(v=>v.lang.toLowerCase().startsWith(speakLang))||null;
+  return local.find(v=>v.lang.toLowerCase()==='en-us'&&/aria|jenny|zira|samantha|female|ava|jessica/i.test(v.name))||null;
 }
 
 /**
@@ -303,7 +294,8 @@ export class Speaker {
     const { settings, lang } = this.getConfig();
     const u = new SpeechSynthesisUtterance(text);
     const v = pickVoice(settings.tts_voice, lang);
-    if (v) { u.voice = v; u.lang = v.lang; }
+    if (!v) { this.onFail?.("No matching offline system voice; install the local voice pack"); this._finishOne(); return; }
+    u.voice = v; u.lang = v.lang;
     u.rate = Number(settings.tts_rate) || 1;
     u.pitch = Math.min(2, Number(settings.voice_pitch) || 1);
     u.onstart = () => { this.current = { text, charIndex: 0 }; this.onStart?.(); };
