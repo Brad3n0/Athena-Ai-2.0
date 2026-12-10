@@ -447,10 +447,10 @@
         <h3>“Hey Athena”</h3>
         <label class="check"><input type="checkbox" id="setWake" /> Listen for “Hey Athena” and start talking hands-free</label>
         <label>Background wake microphone<select id="wakeDevice"><option value="">Windows default</option></select></label>
-        <p class="muted small">Voice chat uses the microphone above; wake listening uses the Windows input selected here. Restart after changing the wake input.</p>
+        <p class="muted small">Choose the same Windows input that passed the microphone test. Close the Athena window to keep listening in the tray; quitting Athena stops listening. Enable Start with Windows in Privacy &amp; system to listen after signing in.</p>
         <p class="muted small" id="wakeStatus"></p>
         <h3>Voice &amp; GameGuard</h3>
-        <label class="check"><input type="checkbox" data-setting="custom_v2_wake_protected" /> Keep hands-free wake recognition active while GameGuard is protecting games or Discord (requires “Hey Athena”)</label>
+        <label class="check"><input type="checkbox" data-setting="custom_v2_wake_protected" data-default-on /> Keep “Hey Athena” available while gaming or Discord is running (uses a small CPU-only listener)</label>
         <label class="check"><input type="checkbox" data-setting="custom_v2_quiet_voice" data-default-on /> Quiet notifications and reminders during gaming or Discord</label>
         <p class="muted small">Manual voice chat remains available. Hands-free recognition is CPU-limited; Discord detection does not identify an actual call. Full AI replies can still affect frame rates.</p>
 
@@ -953,9 +953,9 @@
 
 <dialog class="settings help-guide" id="helpGuide" aria-labelledby="helpTitle">
   <div class="settings-inner">
-    <header><div><h2 id="helpTitle">Athena Help &amp; Guide</h2><p class="help-subtitle">Discover what Athena can do and jump straight to a feature.</p></div><button type="button" class="icon-btn" id="helpClose" title="Close" aria-label="Close help">✕</button></header>
+    <header><div><h2 id="helpTitle">Athena Help &amp; Guide</h2><p class="help-subtitle">Pick a category or search for a feature.</p></div><button type="button" class="icon-btn" id="helpClose" title="Close" aria-label="Close help">✕</button></header>
     <div class="help-toolbar">
-      <label class="help-search-label" for="helpSearch">Search capabilities</label>
+      <label class="help-search-label" for="helpSearch">Find a feature</label>
       <div class="help-search-row"><input type="search" id="helpSearch" placeholder="Search Word, voice, games, privacy…" autocomplete="off"><button type="button" class="ghost" id="helpClear" hidden>Clear</button></div>
       <div class="help-meta"><span id="helpCount" role="status"></span><a href="guide.html" target="_blank" rel="noopener">Detailed reference ↗</a></div>
     </div>
