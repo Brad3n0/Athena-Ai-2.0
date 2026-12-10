@@ -102,3 +102,51 @@ def open_document(ident):
     else:
         raise ValueError("Open on PC is available on Windows; use Download instead.")
     return {**result,"opened":True,"message":"Sent the verified file to the default PDF viewer."}
+
+
+def downloads_directory():
+    """Resolve the Windows Downloads known folder, including redirected folders."""
+    import os,sys
+    from pathlib import Path
+    if sys.platform.startswith("win"):
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as key:
+                value=winreg.QueryValueEx(key,"{374DE290-123F-4565-9164-39C4925E467B}")[0]
+            return Path(os.path.expandvars(value)).resolve()
+        except OSError:
+            pass
+    return (Path.home()/"Downloads").resolve()
+
+def save_to_downloads(ident):
+    """Copy a verified Studio file to Downloads; never overwrite an existing file."""
+    import os,shutil,tempfile
+    from pathlib import Path
+    from .v2_studio import valid_artifact
+    if not store.get_settings().get("files_enabled",True):
+        raise ValueError("File access is disabled in Capabilities")
+    out=studio_status({"job_id":ident})
+    if not out.get("download"):
+        raise ValueError(out.get("error") or "No verified document is ready. Check Studio.")
+    source=Path(out["file_path"])
+    fmt=out["format"]
+    folder=downloads_directory()
+    folder.mkdir(parents=True,exist_ok=True)
+    name=re.sub(r"[^A-Za-z0-9 _.-]","_",out["title"]).strip(" .")[:75] or "Document"
+    name="Athena - "+name
+    fd,tmp=tempfile.mkstemp(dir=folder,suffix="."+fmt)
+    os.close(fd)
+    try:
+        shutil.copyfile(source,tmp)
+        if not valid_artifact(tmp,fmt):
+            raise ValueError("The copied file failed validation")
+        for i in range(1000):
+            target=folder/(name+(" ("+str(i)+")" if i else "")+"."+fmt)
+            try:
+                os.link(tmp,target)
+                return {**out,"saved_to":str(target),"message":"Saved a verified file to "+str(target)}
+            except FileExistsError:
+                continue
+        raise ValueError("Too many files with the same name in Downloads")
+    finally:
+        Path(tmp).unlink(missing_ok=True)

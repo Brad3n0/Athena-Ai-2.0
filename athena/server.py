@@ -689,7 +689,20 @@ async def chat(request: Request):
     from . import commands,v2_doc_requests
     last_raw=raw_history[-1] if raw_history and isinstance(raw_history[-1],dict) else {}
     request_text=last_raw.get("content") if last_raw.get("role")=="user" and isinstance(last_raw.get("content"),str) else ""
-    explicit_doc=v2_doc_requests.request_format(request_text) if not no_tools and not body.get("research") and not last_raw.get("images") else None
+    document_actions=not no_tools and not body.get("research") and not last_raw.get("images")
+    explicit_doc=v2_doc_requests.request_format(request_text) if document_actions else None
+    save_downloads=document_actions and v2_doc_requests.wants_downloads(request_text)
+    confirm_doc=document_actions and v2_doc_requests.confirmation(request_text)
+    if save_downloads and not _from_this_pc(request):
+        raise HTTPException(403,"Saving to PC Downloads is local-only")
+    if save_downloads and not explicit_doc and body.get("studio_job_id"):
+        return StreamingResponse(_save_document_stream(body["studio_job_id"]),media_type="application/x-ndjson")
+    if not explicit_doc and (save_downloads or confirm_doc):
+        previous=v2_doc_requests.previous_document_request(raw_history)
+        if previous and not body.get("studio_job_id"):
+            request_text,explicit_doc=previous
+        elif save_downloads:
+            return StreamingResponse(_save_document_stream(None),media_type="application/x-ndjson")
     open_doc=not no_tools and not body.get("research") and not last_raw.get("images") and v2_doc_requests.open_request(request_text) and (body.get("studio_job_id") or not re.search(r"\b(?:it)$",request_text.strip(" .!?"),re.I))
     # Resolve obvious direct commands before any long-chat summarization can wake the model.
     direct=commands.match(request_text) if not no_tools and not body.get("research") and not last_raw.get("images") and not explicit_doc and not open_doc else None
@@ -702,7 +715,7 @@ async def chat(request: Request):
             yield _event("done",stats={})
         return StreamingResponse(disabled_command(),media_type="application/x-ndjson")
     if explicit_doc:
-        return StreamingResponse(_document_stream(model,request_text,explicit_doc,settings,raw_history),media_type="application/x-ndjson")
+        return StreamingResponse(_document_stream(model,request_text,explicit_doc,settings,raw_history,save_downloads=save_downloads),media_type="application/x-ndjson")
     if open_doc:
         if not _from_this_pc(request):
             raise HTTPException(403,"Open on PC is local-only")
@@ -1116,7 +1129,7 @@ async def chat(request: Request):
     return StreamingResponse(generate(), media_type="application/x-ndjson")
 
 
-async def _document_stream(model, text, fmt, settings, history):
+async def _document_stream(model, text, fmt, settings, history, save_downloads=False):
     from . import v2_doc_requests as docs,v2_jarvis
     if not settings.get("studio_enabled",True) or not settings.get("tools_enabled",True):
         yield _event("error",message="Enable Studio exports and Tasks & reminders in Capabilities.")
@@ -1146,12 +1159,35 @@ async def _document_stream(model, text, fmt, settings, history):
     yield _event("tool",id=step,name="queue_studio_document",args={"title":title,"format":fmt},result=out)
     if out.get("download"):
         answer=f"Created your {fmt.upper()} file: {title}. Download it or open it using the document card."
+        if save_downloads:
+            try:
+                saved=await run_in_threadpool(v2_jarvis.save_to_downloads,out["job_id"])
+                answer=saved["message"]
+            except (OSError,ValueError) as exc:
+                answer+=" Could not copy to Downloads: "+str(exc)[:240]
     elif out.get("error"):
         answer=out["error"]
     else:
         answer=f"Your document is {out.get('status','not ready')}. {out.get('message','Check Studio for details.')} No download is available yet."
     yield _event("token",content=answer)
     yield _event("done",stats={})
+
+
+async def _save_document_stream(ident):
+    from . import v2_jarvis
+    if not isinstance(ident,str):
+        yield _event("token",content="There is no verified file in this conversation. Ask me to create the document first.")
+        yield _event("done",stats={})
+        return
+    step=store.new_id()
+    yield _event("tool_start",id=step,name="studio_status",args={"job_id":ident})
+    try:
+        out=await run_in_threadpool(v2_jarvis.save_to_downloads,ident)
+    except (ValueError,OSError) as exc:
+        out={"error":str(exc)[:300]}
+    yield _event("tool",id=step,name="studio_status",args={"job_id":ident},result=out)
+    yield _event("token",content=out.get("error") or out["message"])
+    yield _event("done",stats={},direct=True)
 
 
 async def _open_document_stream(ident,settings):

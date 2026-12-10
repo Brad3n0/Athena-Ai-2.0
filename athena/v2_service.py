@@ -502,6 +502,8 @@ class EchoReminder(BaseModel):
 
 class EchoConnection(BaseModel):
     enabled: bool
+    all_accounts: bool = False
+    watch: str = Field(default="", max_length=500)
 
 @router.get("/echo/day")
 async def echo_day():
@@ -520,9 +522,18 @@ async def echo_reminder(req: EchoReminder):
 @router.post("/echo/outlook")
 async def echo_outlook(req: EchoConnection):
     from . import v2_inbox
-    store.update_settings({"custom_v2_outlook_read":req.enabled})
+    store.update_settings({"custom_v2_outlook_read":req.enabled,
+                           "custom_v2_outlook_all_accounts":req.all_accounts,
+                           "custom_v2_outlook_watch":req.watch})
     v2_inbox.request_refresh()
     return {"enabled":req.enabled}
+
+@router.post("/echo/refresh")
+async def echo_refresh():
+    from . import v2_inbox
+    v2_inbox.request_refresh()
+    return {"requested":True}
+
 
 @router.get("/status")
 async def status():
@@ -657,3 +668,14 @@ async def open_file(job_id: str, request: Request):
         return await asyncio.to_thread(v2_jarvis.open_document,job_id)
     except (ValueError,OSError) as exc:
         raise HTTPException(400,str(exc)) from exc
+
+
+@router.post("/files/{job_id}/save-downloads")
+async def save_downloads(job_id: str, request: Request):
+    from . import server,v2_jarvis
+    if not server._from_this_pc(request):
+        raise HTTPException(403,"Saving to PC Downloads is local-only")
+    try:
+        return await asyncio.to_thread(v2_jarvis.save_to_downloads,job_id)
+    except (ValueError,OSError) as exc:
+        raise HTTPException(400,str(exc)[:300]) from exc

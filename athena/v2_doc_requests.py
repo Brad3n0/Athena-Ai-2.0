@@ -1,10 +1,10 @@
 """Explicit document requests use a deterministic route, not model-selected file tools."""
 import re
-FORMATS=r"powerpoint(?: presentation)?|slide deck|pptx|word(?: document| file)|docx|excel(?: spreadsheet| workbook| file)?|xlsx|pdf"
+FORMATS=r"power[\s-]*point(?: presentation)?|slide deck|pptx|word(?: document| file)|docx|excel(?: spreadsheet| workbook| file)?|xlsx|pdf"
 PREFIX=r"^(?:(?:hey\s+)?athena[, ]+)?(?:(?:please|can you|could you|would you|i want you to)\s+)*"
 def request_format(text):
     text=text.strip()
-    m=re.match(PREFIX+r"(?:create|make|generate|write|build|prepare|export|draft|design|produce)\b(?P<rest>.*)",text,re.I|re.S)
+    m=re.match(PREFIX+r"(?:create|make|generate|write|build|prepare|export|draft|design|produce|give me|put together|turn|convert)\b(?P<rest>.*)",text,re.I|re.S)
     if not m:return None
     # Avoid treating a request to explain how to create a file as a creation request.
     hit=re.search(r"\b("+FORMATS+r")\b",m.group("rest")[:180],re.I)
@@ -12,7 +12,7 @@ def request_format(text):
         hit=re.search(r"\b(?:a|an|as|in)\s+(word)\b(?!\s+(?:count|limit|essay))",m.group("rest")[:180],re.I)
     if not hit:return None
     val=hit.group(1).lower()
-    if val.startswith(("powerpoint","slide","pptx")):return "pptx"
+    if val.startswith(("power","slide","pptx")):return "pptx"
     if val.startswith(("word","docx")):return "docx"
     if val.startswith(("excel","xlsx")):return "xlsx"
     return "pdf"
@@ -38,3 +38,18 @@ def clean_content(text):
         text=re.sub(r"^```[^\n]*\n","",text)[:-3].strip()
     if not text or len(text)<15:raise ValueError("The model did not return enough document content")
     return text[:24000]
+
+def wants_downloads(text):
+    return bool(re.search(r"\b(?:save|put|place|copy|download|export|create|make)\b.{0,180}\bdownloads(?:\s+folder)?\b",text,re.I|re.S))
+
+def confirmation(text):
+    return bool(re.fullmatch(r"(?:(?:yes|yeah|yep|sure|okay|ok)[, ]*)?(?:please\s+)?(?:make|create|generate|export|do)\s+(?:it|that|this)[.! ]*",text.strip(),re.I))
+
+def previous_document_request(history):
+    for m in reversed(history[:-1][-8:]):
+        if isinstance(m,dict) and m.get("role")=="user" and isinstance(m.get("content"),str):
+            text=m["content"]
+            fmt=request_format(text)
+            if fmt:
+                return text,fmt
+    return None

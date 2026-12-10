@@ -1,6 +1,7 @@
 """Opt-in local Outlook metadata reader. Never sends mail, downloads bodies or starts Outlook."""
 from __future__ import annotations
 import sys
+import re
 import time
 import threading
 from datetime import datetime,timedelta
@@ -14,9 +15,12 @@ _seen=None
 on_notice=None
 
 def snapshot():
-    enabled=bool(store.get_settings().get("custom_v2_outlook_read",False))
+    settings=store.get_settings()
+    enabled=bool(settings.get("custom_v2_outlook_read",False))
     with _lock:
-        return {"enabled":enabled,**(_state if enabled else {"status":"Not connected","mail":[],"agenda":[],"checked":None})}
+        return {"enabled":enabled,"all_accounts":bool(settings.get("custom_v2_outlook_all_accounts",False)),
+                "watch":str(settings.get("custom_v2_outlook_watch",""))[:500],
+                **(_state if enabled else {"status":"Not connected","mail":[],"agenda":[],"checked":None,"accounts":[]})}
 
 def request_refresh():
     _refresh.set()
@@ -30,24 +34,50 @@ def _read():
     try:
         app=win32com.client.GetActiveObject("Outlook.Application")
         ns=app.GetNamespace("MAPI")
-        items=ns.GetDefaultFolder(6).Items.Restrict("[Unread] = True")
-        items.Sort("[ReceivedTime]",True)
-        mail=[]
-        for i,item in enumerate(items):
-            if i>=20:break
-            if getattr(item,"Class",0)!=43:continue
-            mail.append({"id":str(item.EntryID),"subject":str(item.Subject or "(No subject)")[:200],"sender":str(item.SenderName or "")[:120],"received":str(item.ReceivedTime)})
-        calendar=ns.GetDefaultFolder(9).Items
-        calendar.Sort("[Start]")
-        calendar.IncludeRecurrences=True
+        all_accounts=store.get_settings().get("custom_v2_outlook_all_accounts",False)
+        if all_accounts:
+            folders=[]
+            # Outlook owns authentication. Only stores attached to the signed-in profile are read.
+            for account in ns.Accounts:
+                try:
+                    delivery=account.DeliveryStore
+                    if delivery is None:continue
+                    label=str(account.SmtpAddress or account.DisplayName or "Outlook")[:160]
+                    folders.append((label,delivery.GetDefaultFolder(6),delivery))
+                except Exception:
+                    continue
+            if not folders:
+                raise RuntimeError("No accessible Outlook mailboxes")
+        else:
+            folders=[("Default Outlook",ns.GetDefaultFolder(6),None)]
+        mail=[];agenda=[];accounts=[]
         now=datetime.now()
         end=now+timedelta(days=7)
         fmt="%m/%d/%Y %I:%M %p"
-        upcoming=calendar.Restrict("[Start] >= '"+now.strftime(fmt)+"' AND [Start] <= '"+end.strftime(fmt)+"'")
-        agenda=[]
-        for i,item in enumerate(upcoming):
-            if i>=30:break
-            agenda.append({"title":str(item.Subject or "(Untitled event)")[:200],"when":str(item.Start)})
+        for label,inbox,delivery in folders[:20]:
+            try:
+                items=inbox.Items.Restrict("[Unread] = True")
+                items.Sort("[ReceivedTime]",True)
+                accounts.append(label)
+                for i,item in enumerate(items):
+                    if i>=20:break
+                    if getattr(item,"Class",0)!=43:continue
+                    mail.append({"id":label+":"+str(item.EntryID),"account":label,"subject":str(item.Subject or "(No subject)")[:200],"sender":str(item.SenderName or "")[:120],"received":str(item.ReceivedTime)})
+            except Exception:
+                continue
+            try:
+                calendar=(delivery.GetDefaultFolder(9) if delivery is not None else ns.GetDefaultFolder(9)).Items
+                calendar.Sort("[Start]")
+                calendar.IncludeRecurrences=True
+                upcoming=calendar.Restrict("[Start] >= '"+now.strftime(fmt)+"' AND [Start] <= '"+end.strftime(fmt)+"'")
+                for i,item in enumerate(upcoming):
+                    if i>=30:break
+                    agenda.append({"account":label,"title":str(item.Subject or "(Untitled event)")[:200],"when":str(item.Start)})
+            except Exception:
+                # Some personal mail providers do not expose an Outlook calendar.
+                continue
+        if not accounts:
+            raise RuntimeError("No accessible Outlook inboxes")
         return mail,agenda
     finally:
         pythoncom.CoUninitialize()
@@ -60,7 +90,7 @@ def poll():
             _seen=None
         return
     from . import v2_voice
-    if v2_voice.protected():
+    if v2_voice.protected() or store.get_settings().get("custom_v2_pause_background"):
         with _lock:_state={**_state,"status":"Checks paused by GameGuard"}
         return
     try:
@@ -69,13 +99,22 @@ def poll():
         with _lock:_state={"status":"Classic Outlook unavailable. Open the installed classic Outlook app with your account signed in.","mail":[],"agenda":[],"checked":None}
         return
     if not store.get_settings().get("custom_v2_outlook_read",False):return
+    settings=store.get_settings()
+    words=[w.strip().casefold() for w in re.split(r"[,;\n]",str(settings.get("custom_v2_outlook_watch",""))[:500]) if w.strip()]
     ids={m["id"] for m in mail}
     with _lock:
-        new=len(ids-_seen) if _seen is not None else 0
+        new_ids=ids-_seen if _seen is not None else set()
+        new=len(new_ids)
         _seen=ids
-        _state={"status":"Connected · classic Outlook","mail":[{k:v for k,v in m.items() if k!="id"} for m in mail],"agenda":agenda,"checked":time.time()}
+        visible=[]
+        for m in mail:
+            hit=any(w in (m["subject"]+" "+m["sender"]).casefold() for w in words)
+            visible.append({**{k:v for k,v in m.items() if k!="id"},"important":hit})
+        visible.sort(key=lambda m:not m["important"])
+        matched=sum(1 for m in mail if m["id"] in new_ids and any(w in (m["subject"]+" "+m["sender"]).casefold() for w in words))
+        _state={"status":"Connected · classic Outlook","mail":visible,"agenda":agenda,"checked":time.time()}
     if new:
-        events.publish("alert",category="email",text=f"{new} new unread email(s). Open Echo to review.",quiet=True,speak=False)
+        events.publish("alert",category="email",text=(f"{matched} watched email(s) and {new-matched} other new unread email(s). Open Echo to review." if matched else f"{new} new unread email(s). Open Echo to review."),quiet=True,speak=False)
         if on_notice:
             try:on_notice(new)
             except Exception:pass

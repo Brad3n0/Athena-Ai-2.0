@@ -47,3 +47,26 @@ class VerifiedDocuments(unittest.IsolatedAsyncioTestCase):
             events=[json.loads(x) async for x in server._document_stream("athena","Make a Word document about Florida","docx",{"tools_enabled":True},[])]
         self.assertIn("failed",next(e["content"] for e in events if e["type"]=="token"))
         self.assertNotIn("download",next(e["result"] for e in events if e["type"]=="tool"))
+
+    def test_natural_requests_and_downloads(self):
+        self.assertEqual(docs.request_format("Give me a PowerPoint on the Civil War"),"pptx")
+        self.assertEqual(docs.request_format("Put together a slide deck about Florida"),"pptx")
+        self.assertTrue(docs.wants_downloads("just put it under the downloads folder"))
+        self.assertTrue(docs.confirmation("yeah make it"))
+        self.assertEqual(docs.previous_document_request([{"role":"user","content":"Make me a PowerPoint on Florida"},{"role":"user","content":"yeah make it"}]),("Make me a PowerPoint on Florida","pptx"))
+
+    def test_save_verified_download_no_overwrite(self):
+        from athena.v2_studio import create_artifact
+        from pptx import Presentation
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); folder=root/"Downloads"
+            source=create_artifact(root,"source.pptx",{"title":"History","slides":[{"title":"Test","points":["Point"]}]})
+            status={"download":"/api/v2/files/test","file_path":str(source),"format":"pptx","title":"History"}
+            with patch.object(v2_jarvis,"studio_status",return_value=status),patch.object(v2_jarvis,"downloads_directory",return_value=folder),patch.object(v2_jarvis.store,"get_settings",return_value={"files_enabled":True}):
+                one=Path(v2_jarvis.save_to_downloads("test")["saved_to"])
+                two=Path(v2_jarvis.save_to_downloads("test")["saved_to"])
+                self.assertNotEqual(one,two)
+                self.assertEqual(len(Presentation(one).slides),2)
+                self.assertEqual(one.read_bytes(),two.read_bytes())
+                source.unlink()
+                with self.assertRaises(OSError):v2_jarvis.save_to_downloads("test")

@@ -1,7 +1,7 @@
 // Athena 2.0 workbench. Uses the original theme and same-origin authenticated API.
 const $ = id => document.getElementById(id);
 const dialog = $('v2Workspace');
-let timer = null, refreshing = false, submitting = false, setting = false, guardDirty=false;
+let timer = null, refreshing = false, submitting = false, setting = false, guardDirty=false, echoDirty=false;
 async function api(path, method = 'GET', data) {
   const response = await fetch('/api/' + path, {
     method, credentials: 'same-origin',
@@ -62,6 +62,7 @@ function renderJobs(jobs, root=$('v2Jobs')) {
     if (job.download) {
       const link=node('a','Download '+job.result.format.toUpperCase());link.href=job.download;link.download='';link.className='side-link';el.append(link);
       const open=node('button','Open file');open.type='button';open.className='ghost';open.onclick=async()=>{try{const r=await api('v2/files/'+job.id+'/open','POST',{});message(r.message);}catch(e){message(e.message);}};el.append(open);
+      const save=node('button','Save to Downloads');save.type='button';save.className='ghost';save.onclick=async()=>{save.disabled=true;try{const r=await api('v2/files/'+job.id+'/save-downloads','POST',{});message(r.message);}catch(e){message(e.message);}finally{save.disabled=false;}};el.append(save);
       const location=node('p','Saved locally: '+job.file_path);location.className='v2-file-path';el.append(location);
       const copy=node('button','Copy file path');copy.type='button';copy.className='ghost';
       copy.onclick=async()=>{try{await navigator.clipboard.writeText(job.file_path);message('File path copied. Paste into File Explorer.');}catch{message('Copy the displayed path into File Explorer.');}};el.append(copy);
@@ -243,15 +244,20 @@ function renderDay(day){
     a.replaceChildren();
     if(!day.reminders.length&&!o.agenda.length)a.append(node('p','Nothing upcoming yet. Add a reminder or connect Outlook.'));
     for(const r of day.reminders){const item=node('div','');item.className='echo-item';item.append(node('strong',r.text),node('p',r.when));a.append(item);}
-    for(const r of o.agenda){const item=node('div','');item.className='echo-item';item.append(node('strong',r.title),node('p',r.when));a.append(item);}
+    for(const r of o.agenda){const item=node('div','');item.className='echo-item';item.append(node('strong',r.title),node('p',(r.account?r.account+' · ':'')+r.when));a.append(item);}
   }
   if(changed(m,[o.status,o.mail,o.checked])){
     m.replaceChildren(node('p',o.status));
     if(o.checked)m.append(node('p','Last checked '+new Date(o.checked*1000).toLocaleTimeString()));
-    for(const r of o.mail){const item=node('div','');item.className='echo-item';item.append(node('strong',r.subject),node('p',r.sender+' · '+r.received));m.append(item);}
+    for(const r of o.mail){const item=node('div','');item.className='echo-item';item.append(node('strong',(r.important?'Watched · ':'')+r.subject),node('p',(r.account?r.account+' · ':'')+r.sender+' · '+r.received));m.append(item);}
   }
-  if(document.activeElement!==$('echoOutlook'))$('echoOutlook').checked=o.enabled;
+  if(!echoDirty){
+    $('echoOutlook').checked=o.enabled;
+    $('echoAllAccounts').checked=!!o.all_accounts;
+    $('echoWatch').value=o.watch||'';
+  }
 }
-$('echoRefresh').onclick=refresh;
-$('echoOutlook').onchange=async e=>{try{await api('v2/echo/outlook','POST',{enabled:e.target.checked});message('Outlook preference saved.');await refresh();}catch(e){message(e.message);}};
+$('echoRefresh').onclick=async()=>{try{await api('v2/echo/refresh','POST',{});message('Inbox refresh requested.');await refresh();}catch(e){message(e.message);}};
+for(const id of ['echoOutlook','echoAllAccounts','echoWatch'])$(id).oninput=()=>{echoDirty=true;};
+$('echoSaveConnections').onclick=async()=>{try{await api('v2/echo/outlook','POST',{enabled:$('echoOutlook').checked,all_accounts:$('echoAllAccounts').checked,watch:$('echoWatch').value});echoDirty=false;message('Echo connection preferences saved.');await refresh();}catch(e){message(e.message);}};
 $('echoReminderForm').onsubmit=async e=>{e.preventDefault();try{await api('v2/echo/reminder','POST',{text:$('echoReminderText').value,at:$('echoReminderAt').value});$('echoReminderText').value='';message('Reminder saved.');await refresh();}catch(e){message(e.message);}};
