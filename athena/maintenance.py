@@ -184,8 +184,12 @@ def apply_update() -> dict[str, Any]:
 def _restart() -> None:
     """Start a fresh Athena (once this one has closed and freed the port), then close this one."""
     args = list(getattr(sys, "orig_argv", [])[1:]) or ["-m", "athena"]
-    if "--desktop" not in args and "--no-browser" not in args:
-        args.append("--no-browser")  # the page that's already open reloads itself
+    from . import desktop
+    if desktop.running.get("active") and "--desktop" not in args:
+        args = [arg for arg in args if arg != "--no-browser"]
+        args.append("--desktop")  # Windows auto-selected desktop mode must survive updates.
+    elif "--desktop" not in args and "--no-browser" not in args:
+        args.append("--no-browser")  # web-only launch: existing page reloads
     cmd = [sys.executable, *args]
     helper = store.ROOT / "athena" / "restart_helper.py"
     kwargs = {}

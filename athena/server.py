@@ -3308,7 +3308,18 @@ settings_hooks.append(_wake_settings_hook)
 async def wake_status():
     from . import wake, desktop
 
-    return {"available": wake.available(), **{k: v for k, v in wake.state.items() if k != "last_wake"}, "paused":wake.paused(), "desktop_running":bool(desktop.running["active"])}
+    return {"available": wake.available(), **{k: v for k, v in wake.state.items() if k != "last_wake"}, "paused":wake.paused(), "desktop_running":bool(desktop.running["active"]), "voice_popup":bool(desktop.running.get("voice_popup")), "build":"wakeglow3"}
+
+@app.post("/api/wake/test-popup")
+async def wake_test_popup(request: Request):
+    from . import wake, desktop
+    if not request.client or request.client.host not in ("127.0.0.1","::1","localhost"):
+        raise HTTPException(403,"Voice popup is local to this PC")
+    if not desktop.running.get("active") or not wake.on_wake:
+        raise HTTPException(409,"Desktop tray is not running. Quit Athena and open start-desktop.bat.")
+    for callback in list(wake.on_wake):
+        callback("")
+    return {"ok":True,"native_popup":bool(desktop.running.get("voice_popup"))}
 
 @app.post("/api/wake/claim")
 async def wake_claim(request: Request, popup: bool = False):

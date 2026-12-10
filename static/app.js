@@ -16,6 +16,7 @@ import { initCanvas, openCanvas, closeCanvas, syncCanvas, canvasOpen, canvasForC
 import { initPdfView, openPdf, togglePdfView, pdfViewHit, pdfFiles, isPdf } from './pdfview.js';
 
 const nativeVoicePopup = new URLSearchParams(location.search).get('voice_popup') === '1';
+const WAKE_BUILD = 'wakeglow3';
 if (nativeVoicePopup) {
   document.title = 'Athena Voice';
   document.documentElement.dataset.nativeVoicePopup = 'true';
@@ -2874,7 +2875,7 @@ async function voiceLoop() {
         const blob = await mic.record({ signal: abort.signal });
         state.voice.chimeNext = !!blob; // no chime again after a silent timeout
         state.voice.silent = blob || abort.signal.aborted ? 0 : state.voice.silent + 1;
-        if (!blob && state.voice.silent >= 3 && state.settings.voice_sleep && state.voice.active) { await voiceDoze(); continue; }
+        if (!blob && state.voice.silent >= 3 && (nativeVoicePopup || state.settings.voice_sleep) && state.voice.active) { await voiceDoze(); continue; }
         if (!blob || !state.voice.active) {
           if(!abort.signal.aborted&&state.voice.active&&state.voice.silent===1)
             toast('No speech detected. Try Speak (5s) to use the Windows microphone directly.','',{ms:6500});
@@ -4264,13 +4265,18 @@ async function refreshWake() {
     if(saved && !(native.devices||[]).some(d=>String(d.index)===saved))sel.add(new Option('Previously selected input unavailable',saved));
     sel.value=saved;
   }
-  $('#wakeStatus').innerHTML = !w.available ? 'Needs the voice add-on — run install-voice.bat, then restart Athena.'
+  const buildNote = w.build===WAKE_BUILD ? ' · Build Wake & Glow 3' : ' · Backend is older than the interface; quit Athena in the tray and restart';
+  $('#wakeStatus').innerHTML = (!w.available ? 'Needs the voice add-on — run install-voice.bat, then restart Athena.'
     : w.error ? `<span class="status-bad">${escapeHtml(w.error)}</span>`
      : w.guard_paused ? 'GameGuard paused the wake listener. Enable the hands-free option below to use it while gaming or Discord is running.'
     : w.paused ? 'Wake listener temporarily paused for voice chat.'
     : w.running && w.stream_open ? `<span class="status-ok">● Listening for “Hey Athena”</span>${w.desktop_running ? ' · Ready in the tray' : ' · Open Athena.exe for wake while the window is closed'}${w.last_heard ? ` · last heard: “${escapeHtml(w.last_heard)}”` : ''}`
-    : state.settings.wake_enabled ? 'Starting…' : 'Off';
+    : state.settings.wake_enabled ? 'Starting…' : 'Off') + buildNote;
 }
+$('#wakePopupTest')?.addEventListener('click',async()=>{
+  try {await api('/api/wake/test-popup',json('POST',{}));toast('Voice popup requested.');}
+  catch(e){toast(e.message,'error');}
+});
 $('#wakeDevice').onchange=async e=>{
   await saveSettings({custom_v2_wake_device:e.target.value});
   toast('Native wake microphone saved. The wake listener will reconnect.'); setTimeout(refreshWake,2500);
@@ -5089,7 +5095,7 @@ async function init() {
   renderReplyLength();
   mic.setDevice(state.settings.mic_device || '');
   // Start the sky straight away (the opening constellation plays while Athena connects).
-  const stars = startStars($('#stars'), () => ({ shooting: state.settings.shooting_stars !== false, seasonal: state.settings.seasonal_effects !== false }));
+  const stars = nativeVoicePopup ? {redraw:()=>{},introPlaying:()=>false} : startStars($('#stars'), () => ({ shooting: state.settings.shooting_stars !== false, seasonal: state.settings.seasonal_effects !== false }));
   new MutationObserver(() => stars.redraw()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme','data-effects','data-motion','data-gameguard'] });
   if (stars.introPlaying()) { // the greeting fades in as the constellation drifts apart
     document.documentElement.classList.add('intro');
@@ -5104,8 +5110,7 @@ async function init() {
     onShow: () => { if (innerWidth < 1400 && innerWidth > 860) toggleSidebar(false); } });
   newChat();
   state.chat.startup = true;
-  loadChats();
-  loadProjects();
+  if(!nativeVoicePopup){loadChats();loadProjects();}
   voicesReady();
   connectEvents();
   setupIdleLock();
@@ -5117,7 +5122,7 @@ async function init() {
     if (note) { sessionStorage.removeItem('athena-update-note'); toast(note, '', { ms: 12000 }); }
   } catch { /* ignore */ }
   if (!state.settings.setup_done && !nativeVoicePopup) openWizard();
-  else if (state.settings.update_check !== false) setTimeout(() => checkUpdate({ quiet: true }), 8000);
+  else if (!nativeVoicePopup && state.settings.update_check !== false) setTimeout(() => checkUpdate({ quiet: true }), 8000);
   $('#lockBtn').hidden = !state.settings.pin_set;
   if (new URLSearchParams(location.search).get('voice') === '1') {
     if(!nativeVoicePopup) history.replaceState(null, '', location.pathname);
@@ -5141,7 +5146,7 @@ async function init() {
   setInterval(checkStatus,8000);
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden){
-      if(state.voice.active)endVoice();
+      if(state.voice.active&&!nativeVoicePopup)endVoice();
       return;
     }
     checkStatus();

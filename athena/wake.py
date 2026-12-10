@@ -64,7 +64,7 @@ def input_config_channels(sd, requested=None):
         info = sd.query_devices(device, "input")
     except Exception as exc:
         raise RuntimeError("Selected microphone is unavailable. Select Windows default or another input in Voice settings.") from exc
-    maximum = int(info["max_input_channels"])
+    maximum = int(info.get("max_input_channels", 0))
     if maximum < 1:
         raise RuntimeError("Selected device has no microphone input")
     # Native rate and multiple channels first; some interfaces expose their mic on channel 2.
@@ -273,6 +273,9 @@ def _run() -> None:
                         if rate != RATE:
                             audio = np.interp(np.arange(int(dur*RATE))*rate/RATE,np.arange(len(audio)),audio).astype(np.float32)
                         if 0.35 < dur < 7:
+                            peak=float(np.max(np.abs(audio))) if audio.size else 0.0
+                            if 0.0001 < peak < 0.03:
+                                audio=audio*min(12.0,0.15/peak)
                             segments, _ = model.transcribe(audio, language="en", beam_size=1, vad_filter=False,
                                                            initial_prompt="Hey Athena.")
                             text = " ".join(s.text for s in segments).strip()

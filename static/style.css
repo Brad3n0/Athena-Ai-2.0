@@ -1701,3 +1701,8 @@ dialog::backdrop {transition:background-color 180ms ease,overlay 200ms allow-dis
 :root[data-native-voice-popup="true"] .voice-controls {gap:10px;}
 :root[data-native-voice-popup="true"] .round {width:30px;height:30px;border-width:1px;}
 :root[data-native-voice-popup="true"] .round svg {width:15px;height:15px;}
+
+/* Keep the popup isolated from the chat, even before voice startup. */
+:root[data-native-voice-popup="true"] #stars {display:none!important;}
+:root[data-native-voice-popup="true"] .voice-overlay:not([hidden]) {position:fixed;inset:0;}
+.stats[data-reasoning="quick"] .think-tag,.stats[data-reasoning="quick"] .route-tag {color:var(--reply-ink);}

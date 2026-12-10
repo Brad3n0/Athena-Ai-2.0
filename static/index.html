@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="Athena" />
   <meta name="theme-color" content="#10151f" />
   <link rel="stylesheet" href="vendor/katex/katex.min.css" />
-  <link rel="stylesheet" href="style.css?v=lengthguard1" />
+  <link rel="stylesheet" href="style.css?v=wakeglow3" />
   <link rel="stylesheet" href="help_guide_v3.css" />
 </head>
 <body>
@@ -436,6 +436,8 @@
         <label>Background wake microphone<select id="wakeDevice"><option value="">Windows default</option></select></label>
         <p class="muted small">Choose the same Windows input that passed the microphone test. Close the Athena window to keep listening in the tray; quitting Athena stops listening. Enable Start with Windows in Privacy &amp; system to listen after signing in.</p>
         <p class="muted small" id="wakeStatus"></p>
+        <button type="button" class="ghost" id="wakePopupTest">Test desktop voice popup</button>
+        <p class="muted small">Build: Wake &amp; Glow 3</p>
         <h3>Voice &amp; GameGuard</h3>
         <label class="check"><input type="checkbox" data-setting="custom_v2_wake_protected" data-default-on /> Keep “Hey Athena” available while gaming or Discord is running (uses a small CPU-only listener)</label>
         <label class="check"><input type="checkbox" data-setting="custom_v2_quiet_voice" data-default-on /> Quiet notifications and reminders during gaming or Discord</label>
@@ -962,7 +964,7 @@
     </div>
   </form>
 </dialog>
-<script type="module" src="app.js?v=lengthguard1"></script>
+<script type="module" src="app.js?v=wakeglow3"></script>
 <script type="module" src="v2.js"></script>
 </body>
 </html>

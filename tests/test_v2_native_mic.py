@@ -14,7 +14,7 @@ class NativeCaptureTests(unittest.TestCase):
                 return self
             def __exit__(self,*args):pass
         sd=SimpleNamespace(InputStream=Stream,query_devices=lambda *a:{"name":"Test headset"})
-        with patch.dict(sys.modules,{"sounddevice":sd}),patch.object(native.wake,"input_config",return_value=(1,16000)),patch.object(native.wake,"paused",return_value=False),patch.object(native.wake,"set_paused") as paused,patch.object(native.time,"sleep"),patch.object(native.speech,"available",return_value=available),patch.object(native.speech,"transcribe_full",return_value={"text":"Hello Athena"}) as stt:
+        with patch.dict(sys.modules,{"sounddevice":sd}),patch.object(native.wake,"input_config_channels",return_value=(1,16000,1)),patch.object(native.wake,"paused",return_value=False),patch.object(native.wake,"set_paused") as paused,patch.object(native.time,"sleep"),patch.object(native.speech,"available",return_value=available),patch.object(native.speech,"transcribe_full",return_value={"text":"Hello Athena"}) as stt:
             result=native.capture("1",seconds=.01)
             self.assertEqual(paused.call_args_list[0].args,(True,))
             self.assertEqual(paused.call_args_list[-1].args,(False,))

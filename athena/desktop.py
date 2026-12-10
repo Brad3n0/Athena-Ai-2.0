@@ -173,6 +173,7 @@ class DesktopApp:
         self.icon = None
         self.browser = find_browser()
         self._voice_lock = threading.Lock()
+        self._voice_launch_at = -100.0
 
     def window_open(self) -> bool:
         if WIN:
@@ -214,8 +215,9 @@ class DesktopApp:
             self.show(voice=True, wake_request=True)
             return
         with self._voice_lock:
-            if _windows_with_title(VOICE_TITLE):
+            if _windows_with_title(VOICE_TITLE) or time.monotonic()-self._voice_launch_at<3:
                 return
+            self._voice_launch_at=time.monotonic()
             from ctypes import wintypes
             user32 = ctypes.windll.user32
             user32.GetForegroundWindow.restype = wintypes.HWND

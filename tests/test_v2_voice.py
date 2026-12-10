@@ -75,3 +75,11 @@ class VoicePolicyTests(unittest.TestCase):
                 self.assertTrue(wake.paused())
             with patch.object(wake.time,"monotonic",return_value=126):
                 self.assertFalse(wake.paused())
+
+
+class DesktopVoicePopupTests(unittest.TestCase):
+    def test_top_center_position(self):
+        from athena.desktop import voice_popup_position
+        self.assertEqual(voice_popup_position(1920),(820,12))
+        self.assertEqual(voice_popup_position(2560),(1140,12))
+        self.assertEqual(voice_popup_position(200),(0,12))
