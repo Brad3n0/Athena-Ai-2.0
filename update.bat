@@ -47,7 +47,9 @@ echo.
 echo Updated! Newest change:
 git log -1 --format="   %%s  (%%cr)"
 echo.
-echo Close Athena's black window if it is open, then double-click start to use the new version.
+echo IMPORTANT: Quit Athena from its Windows system tray icon near the clock.
+echo Closing the window is not enough; the background server may still be running.
+echo Then open Athena again to load the new backend.
 pause
 exit /b 0
 
