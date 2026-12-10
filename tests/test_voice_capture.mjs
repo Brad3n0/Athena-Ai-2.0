@@ -36,3 +36,18 @@ test('fixed capture keeps audio independent of the browser level detector',async
   assert.equal(m.lastCapture.peak,0);
   assert.ok(m.lastCapture.bytes>0);
 });
+
+test('brain-ready notification appears once for 2 seconds, including across page loads',async()=>{
+  const {readFileSync}=await import('node:fs');
+  const {runInNewContext}=await import('node:vm');
+  const app=readFileSync(new URL('../static/app.js',import.meta.url),'utf8');
+  const start=app.indexOf('function showBrainReadyOnce(){');
+  const end=app.indexOf('\nfunction watchEngine(',start);
+  assert.ok(start>=0&&end>start);
+  const code=app.slice(start,end), calls=[], storage=new Map();
+  const ctx=()=>({brainReadyShown:false,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},toast:(...a)=>calls.push(a)});
+  runInNewContext(code+'\nshowBrainReadyOnce();showBrainReadyOnce();',ctx());
+  runInNewContext(code+'\nshowBrainReadyOnce();',ctx());
+  assert.equal(calls.length,1);
+  assert.equal(calls[0][2].ms,2000);
+});
