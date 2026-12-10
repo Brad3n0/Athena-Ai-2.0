@@ -125,7 +125,8 @@ async def make_room(model: str) -> None:
         loaded = [m.get("name") or m.get("model") for m in (await client.get(f"{OLLAMA}/api/ps", timeout=4)).json().get("models", [])]
     except (httpx.HTTPError, ValueError):
         return
-    if not loaded or model in loaded or f"{model}:latest" in loaded:
+    normalized = lambda name: str(name or "").removesuffix(":latest")
+    if not loaded or (model and any(normalized(name)==normalized(model) for name in loaded)):
         return
     others = [m for m in loaded if m and not re.search(r"embed", m)]
     if not others:
