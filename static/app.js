@@ -2823,7 +2823,7 @@ async function startVoice(firstCommand = '', { popup = false } = {}) {
   const session = state.voice.session = (globalThis.crypto?.randomUUID?.() || ('voice-' + Date.now() + '-' + Math.random().toString(36).slice(2)));
   const heartbeat = () => {api('/api/v2/voice-session', json('POST', { session, active: true })).catch(() => {});if(!state.voice.sleeping)pauseWake(true);};
   heartbeat();
-  state.voice.heartbeat = setInterval(heartbeat, 10000);
+  state.voice.heartbeat = setInterval(heartbeat, 5000);
   state.voice.chimeNext = true;
   state.voice.barge = { hits: 0 };
   state.voice.silent = 0;
@@ -2875,6 +2875,15 @@ async function startVoice(firstCommand = '', { popup = false } = {}) {
   }
   voiceLoop();
 }
+
+// Release the microphone and wake pause even when the entire desktop window is closed.
+window.addEventListener("pagehide",()=>{
+  if(!state.voice.active)return;
+  clearInterval(state.voice.heartbeat);
+  mic.close();
+  if(state.voice.session)fetch("/api/v2/voice-session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session:state.voice.session,active:false}),keepalive:true}).catch(()=>{});
+  if(state.settings.wake_enabled)fetch("/api/wake/pause",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({paused:false}),keepalive:true}).catch(()=>{});
+});
 
 function endVoice() {
   state.voice.active = false;
@@ -4229,13 +4238,14 @@ async function refreshWake() {
   }
   $('#wakeStatus').innerHTML = !w.available ? 'Needs the voice add-on — run install-voice.bat, then restart Athena.'
     : w.error ? `<span class="status-bad">${escapeHtml(w.error)}</span>`
-    : w.guard_paused ? 'GameGuard: hands-free recognition paused; use the voice button to talk.'
-    : w.running ? `<span class="status-ok">● Listening for “Hey Athena”</span>${w.last_heard ? ` · last heard: “${escapeHtml(w.last_heard)}”` : ''}`
+     : w.guard_paused ? 'GameGuard paused the wake listener. Enable the hands-free option below to use it while gaming or Discord is running.'
+    : w.paused ? 'Wake listener temporarily paused for voice chat.'
+    : w.running && w.stream_open ? `<span class="status-ok">● Listening for “Hey Athena”</span>${w.last_heard ? ` · last heard: “${escapeHtml(w.last_heard)}”` : ''}`
     : state.settings.wake_enabled ? 'Starting…' : 'Off';
 }
 $('#wakeDevice').onchange=async e=>{
   await saveSettings({custom_v2_wake_device:e.target.value});
-  toast('Native wake microphone saved. Restart Athena to use this input.');
+  toast('Native wake microphone saved. The wake listener will reconnect.'); setTimeout(refreshWake,2500);
 };
 async function refreshDesktop() {
   const d = await api('/api/desktop').catch(() => null);
@@ -5141,7 +5151,7 @@ $('#openBrain').addEventListener('click', async () => {
      closeUnifiedMenus();
      if (f.kind === 'settings') {
        openSettings(f.target);
-       const focusIds = {'Daily briefing & weather':'secConnections','Screen vision':'setScreen2','Computer commands':'setPc','Phone access':'setPhone','Desktop app & shortcuts':'secDesktop','PC health & alerts':'pcStatusBtn','Privacy, PIN & backups':'secPrivacy','Updates & health check':'secUpdates','Knowledge folders':'secDocs','Image generation & editing':'setImagesEnabled','GitHub integration':'ghStatus','Smart home':'setHaUrl','Hey Athena & hotkeys':'setWake'};
+       const focusIds = {'Daily briefing & weather':'secConnections','Screen vision':'setScreen2','Computer commands':'setPc','Phone access':'setPhone','Desktop app & shortcuts':'secDesktop','PC health & alerts':'pcStatusBtn','Privacy, PIN & backups':'secPrivacy','Updates & health check':'secUpdates','Knowledge folders':'secDocs','Image generation & editing':'setImagesEnabled','GitHub integration':'ghStatus','Smart home':'setHaUrl','Hey Athena & hotkeys':'setWake','Reasoning modes':'setThinkLevel'};
        const target = document.getElementById(focusIds[f.title]);
        if(target){target.closest('details')?.setAttribute('open','');requestAnimationFrame(()=>target.scrollIntoView({block:'center'}));}
        return;
