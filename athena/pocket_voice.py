@@ -88,6 +88,10 @@ def synthesize(text, voice):
             raise
         finally:
             if _proc is not None:
-                _idle = threading.Timer(60, _stop)
+                def expire():
+                    with _lock:
+                        if _idle is threading.current_thread():
+                            _stop()
+                _idle = threading.Timer(60, expire)
                 _idle.daemon = True
                 _idle.start()
