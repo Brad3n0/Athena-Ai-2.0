@@ -83,7 +83,7 @@ function voiceSettings() {
   const custom = (s.personas || []).find((p) => p.id === s.persona);
   const choice = (s.persona_voices || {})[s.persona] || custom?.voice || '';
   if (choice.startsWith('custom:')) return { ...s, tts_engine: 'custom', custom_voice_id: choice.slice(7) };
-  if (choice) return { ...s, kokoro_voice: choice, ...(['custom','xai'].includes(s.tts_engine) ? { tts_engine: 'auto' } : {}) };
+  if (choice) return { ...s, kokoro_voice: choice, ...(s.tts_engine === 'custom' ? { tts_engine: 'auto' } : {}) };
   return s;
 }
 /** Adaptive voice: she speaks a little softer and slower when you seem down, livelier when you're excited. */
@@ -101,7 +101,7 @@ function adaptVoice(settings) {
 }
 const speaker = new Speaker(() => {
   const settings = adaptVoice(voiceSettings());
-  return { settings, kokoro: !!state.status.kokoro || settings.tts_engine === 'xai' || (settings.tts_engine === 'custom' && !!state.status.custom_voice), lang: speakingLanguage() };
+  return { settings, kokoro: !!state.status.kokoro || (settings.tts_engine === 'custom' && !!state.status.custom_voice), lang: speakingLanguage() };
 });
 let lastVoiceFail = 0;
 speaker.onFail = (why) => {  // nothing could play: say so instead of staying silent
@@ -3107,9 +3107,7 @@ function openSettings(tab = 'answers') {
   refreshWake();
   refreshDesktop();
   refreshPin();
-  $('#setTtsEngine').value = ['system', 'custom','xai'].includes(s.tts_engine) ? s.tts_engine : 'auto';
-  $('#setExpressiveVoice').value = s.custom_xai_voice === 'eve' ? 'eve' : 'ara';
-  refreshExpressiveVoice();
+  $('#setTtsEngine').value = ['system', 'custom'].includes(s.tts_engine) ? s.tts_engine : 'auto';
   $('#setPitch').value = s.voice_pitch || 1;
   $('#setKokoroVoice').innerHTML = Object.entries(state.status.kokoro_voices || { athena_silk: 'Athena Silk', athena_velvet: 'Athena Velvet — warm and soothing', athena_whisper: 'Athena Whisper — soft ASMR-style' })
     .map(([id, label]) => `<option value="${id}">${escapeHtml(label)}</option>`).join('');
@@ -3499,37 +3497,12 @@ document.addEventListener('click', (e) => {
 });
 bind('#setVoice', 'tts_voice');
 bind('#setPersona', 'persona');
-async function refreshExpressiveVoice(){
-  const visible=$('#setTtsEngine').value==='xai';
-  $('#expressiveVoiceOptions').hidden=!visible;
-  if(!visible)return;
-  try{
-    const data=await api('/api/expressive-voice');
-    $('#expressiveStatus').textContent=data.configured?'Key configured. Use Test voice to hear your selection.':'No API key configured yet.';
-  }catch(err){$('#expressiveStatus').textContent=err.message;}
-}
-$('#setTtsEngine').addEventListener('change',async e=>{
-  try {await saveSettings({tts_engine:e.target.value});speaker.badLangs?.clear();} finally {refreshExpressiveVoice();}
-});
-bind('#setExpressiveVoice','custom_xai_voice');
-$('#expressiveSave').onclick=async()=>{
-  const field=$('#expressiveKey'), b=$('#expressiveSave');
-  if(!field.value.trim())return;
-  b.disabled=true;
-  try{await api('/api/expressive-voice',json('POST',{key:field.value}));field.value='';await refreshExpressiveVoice();}
-  catch(e){$('#expressiveStatus').textContent=e.message;}
-  finally{b.disabled=false;}
-};
-$('#expressiveClear').onclick=async()=>{
-  try{await api('/api/expressive-voice',json('POST',{clear:true}));$('#expressiveKey').value='';await refreshExpressiveVoice();}
-  catch(e){$('#expressiveStatus').textContent=e.message;}
-};
+$('#setTtsEngine').addEventListener('change',async e=>{await saveSettings({tts_engine:e.target.value});speaker.badLangs?.clear();});
 $('#setKokoroVoice').addEventListener('change',async e=>{
-  // Picking a local voice explicitly switches away from any paid voice engine.
+  // Picking a natural voice activates the local neural engine.
   await saveSettings({kokoro_voice:e.target.value,tts_engine:'auto'});
   $('#setTtsEngine').value=state.settings.tts_engine||'auto';
   speaker.badLangs?.clear();
-  refreshExpressiveVoice();
 });
 bind('#setSelfModel', 'self_model');
 bind('#setPitch', 'voice_pitch', (el) => Number(el.value));
