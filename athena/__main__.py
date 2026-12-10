@@ -49,6 +49,9 @@ def main() -> None:
     parser.add_argument("--desktop", action="store_true", help="Run as a desktop app with a tray icon and hotkey")
     parser.add_argument("--hidden", action="store_true", help="With --desktop: start in the tray without opening a window")
     args = parser.parse_args()
+    # Ordinary Windows launches must keep a tray process alive for hands-free wake.
+    if sys.platform.startswith("win") and not (args.no_browser or args.download_voice or args.preload_whisper):
+        args.desktop = True
 
     # Already open (a second double-click, or the desktop app is in the tray)? Show that one instead of starting a
     # second Athena: it can't get her address, and it would fight the first one over the brain and graphics card.
