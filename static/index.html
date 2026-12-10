@@ -401,27 +401,6 @@
         <div class="mic-test"><button type="button" class="ghost" id="micTest">🎙 Test browser mic (5s)</button><div class="mic-meter"><i id="micMeter"></i></div><span class="muted small" id="micTestNote"></span></div>
         <div class="mic-test"><button type="button" class="ghost" id="nativeMicTest">Test Windows mic (5s)</button><span id="nativeMicNote" class="muted small" role="status"></span></div>
         <p class="muted small">Windows test uses the background wake microphone selection below, independently of browser audio. It records only after clicking, and does not save the recording.</p>
-        <label>Voice engine
-          <select id="setTtsEngine">
-            <option value="auto">Athena Natural (Kokoro, offline)</option>
-            <option value="system">System voices (Windows)</option>
-            <option value="custom">Custom voice (learned from a recording)</option>
-          </select>
-        </label>
-        <p class="muted small" id="kokoroStatus"></p>
-        <details class="custom-voice" id="customVoiceBox">
-          <summary>🎙 Custom voice</summary>
-          <p class="small" id="cvStatus"></p>
-          <p class="muted small">Give Athena a 10–30 second recording of one person talking calmly, with no music or other voices. She learns the voice on this PC; the recording never leaves it. English only (other languages use the natural voice).</p>
-          <ul class="cv-list" id="cvList"></ul>
-          <div class="cv-add">
-            <b class="small">Add a voice</b>
-            <label>Recording <input type="file" id="cvFile" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac" /></label>
-            <label>Whose voice is it? <input id="cvName" placeholder="e.g. Sarah" maxlength="40" /></label>
-            <label class="check"><input type="checkbox" id="cvConsent" /> <span>This person has given me permission to use their voice</span></label>
-            <div class="cv-actions"><button type="button" class="primary" id="cvSave">Add voice</button></div>
-          </div>
-        </details>
         <label class="check"><input type="checkbox" id="setAdaptiveVoice" /> <span><b>Adaptive voice</b>: her voice follows your mood (softer and slower when you're down or stressed, livelier when you're excited)</span></label>
         <label>Language
           <select id="setLanguage">
@@ -436,9 +415,11 @@
           </select>
         </label>
         <p class="muted small" id="languageStatus"></p>
-        <label>Natural voice — free &amp; offline <select id="setKokoroVoice"></select></label>
-        <p class="muted small">Try Velvet for a warm, soothing voice or Whisper for a softer ASMR-style delivery. All speech presets run locally. Both use the existing English Kokoro model; other languages use their usual local voice.</p>
-        <label>System voice <select id="setVoice"></select></label>
+        <label>Voice — free &amp; offline <select id="setKokoroVoice"></select></label>
+        <p class="muted small" id="kokoroStatus"></p>
+        <p class="muted small" id="pocketVoiceStatus"></p>
+        <p class="muted small">Five American female presets. To add Eve, Jane and Mary, run <b>install-pocket-voice.bat</b> in the Athena folder once, then restart. No paid service or custom recordings.</p>
+        <select id="setVoice" hidden aria-hidden="true" tabindex="-1"></select>
         <label>Speaking speed <input type="range" id="setRate" min="0.6" max="1.6" step="0.05" /></label>
         <label>Voice pitch <span class="muted small">(lower = sultrier, higher = cuter)</span> <input type="range" id="setPitch" min="0.85" max="1.35" step="0.01" /></label>
         <button type="button" class="ghost" id="testVoice">▶ Test voice</button>
@@ -965,7 +946,7 @@
   </div>
 </dialog>
 <link rel="stylesheet" href="v2.css">
-<script type="module" src="app.js?v=offlinevoice2"></script>
+<script type="module" src="app.js?v=curatedvoices3"></script>
 <script type="module" src="v2.js"></script>
 </body>
 </html>
