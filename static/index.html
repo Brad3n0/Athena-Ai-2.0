@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="Athena" />
   <meta name="theme-color" content="#10151f" />
   <link rel="stylesheet" href="vendor/katex/katex.min.css" />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=modeglows1" />
   <link rel="stylesheet" href="help_guide_v3.css" />
 </head>
 <body>
@@ -945,7 +945,19 @@
   </div>
 </dialog>
 <link rel="stylesheet" href="v2.css">
-<script type="module" src="app.js?v=violet6"></script>
+<dialog class="settings" id="unknownPinDialog">
+  <form class="settings-inner" id="unknownPinForm">
+    <header><h2>Unknown</h2><button type="button" class="ghost" id="unknownPinCancel" aria-label="Cancel">×</button></header>
+    <div class="unknown-pin-body">
+      <p class="muted small" id="unknownPinHint"></p>
+      <label>PIN <input type="password" id="unknownPinInput" inputmode="numeric" autocomplete="off" maxlength="12" required /></label>
+      <label id="unknownPinConfirmLabel" hidden>Confirm PIN <input type="password" id="unknownPinConfirm" inputmode="numeric" autocomplete="off" maxlength="12" /></label>
+      <p class="small" id="unknownPinError" role="status"></p>
+      <div class="unknown-pin-actions"><button type="submit" class="primary" id="unknownPinSubmit">Unlock</button></div>
+    </div>
+  </form>
+</dialog>
+<script type="module" src="app.js?v=modeglows1"></script>
 <script type="module" src="v2.js"></script>
 </body>
 </html>
