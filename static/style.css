@@ -1670,3 +1670,10 @@ dialog::backdrop {transition:background-color 180ms ease,overlay 200ms allow-dis
 #unknownPinDialog .unknown-pin-body {display:grid;gap:12px;padding:18px;}
 #unknownPinDialog .unknown-pin-body label {margin:0;}
 #unknownPinDialog .unknown-pin-actions {display:flex;justify-content:flex-end;gap:8px;}
+
+/* Response length remains neutral beside the colored reasoning selector. */
+#replyLengthBtn.reply-length-select { background:var(--bg-elev); color:var(--text-2); border:1px solid var(--border); height:30px; max-width:94px; min-width:0; flex-shrink:1; padding:0 7px; cursor:pointer; }
+#replyLengthBtn.reply-length-select:hover {color:var(--text);border-color:var(--accent);}
+#replyLengthBtn.reply-length-select option {background:var(--bg-elev);color:var(--text);}
+#replyLengthBtn.reply-length-select:focus-visible {outline:2px solid var(--accent);outline-offset:2px;}
+@media(max-width:480px){#replyLengthBtn.reply-length-select{max-width:82px;font-size:12px;padding:0 4px;}}
