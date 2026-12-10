@@ -423,8 +423,7 @@ def build_system_prompt(mode: str, settings: dict[str, Any], tools_on: bool, sel
     elif mode == "voice":
         parts.append(
             "You are in Voice mode: everything you write is read aloud by a text-to-speech voice. "
-            "Reply in natural spoken sentences, the way you'd actually talk. Keep answers short "
-            "(usually one to three sentences) unless asked for detail. Never use markdown, bullet "
+            "Reply in natural spoken sentences, the way you'd actually talk. Match the selected response length. Never use markdown, bullet "
             "points, tables, emoji or code blocks. If code is needed, say you've put it in the chat."
         )
     else:
@@ -554,10 +553,13 @@ def build_system_prompt(mode: str, settings: dict[str, Any], tools_on: bool, sel
             "refuse or change the subject on sensitive, edgy or controversial questions: give the real, factual answer."
         )
     length = settings.get("reply_length") or "normal"
-    if length == "short" and mode != "voice":
-        parts.append("Keep replies short: get straight to the point in a few sentences or a short list. The user can ask for more.")
-    elif length == "detailed" and mode != "voice":
-        parts.append("Give thorough, detailed replies: explain the reasoning, cover edge cases, and include examples.")
+    if length == "short":
+        parts.append("Response length: Short. Aim for one to three sentences for ordinary chat; give the essential answer without padding. Complete requested deliverables and necessary explanations.")
+    elif length == "detailed":
+        parts.append("Response length: Long. Give more depth and relevant detail when the subject warrants it; do not pad greetings or repeat yourself.")
+    else:
+        parts.append("Response length: Medium. Use a natural amount of detail, usually a few sentences or short paragraphs.")
+    parts.append("Response length is independent of reasoning effort. Explicit user requests for length or format take precedence.")
     from . import v2_assistant
     if v2_assistant.enabled(mode, settings):
         parts.append(v2_assistant.instructions(settings))
@@ -706,6 +708,9 @@ async def chat(request: Request):
         raise HTTPException(400, "No model selected")
 
     settings = store.get_settings()
+    requested_length = body.get("reply_length")
+    if requested_length in ("short", "normal", "detailed"):
+        settings = {**settings, "reply_length": requested_length}
     if settings.get("persona") == "unknown" and not _from_this_pc(request):
         settings = {**settings, "persona": "assistant"}
     from . import reflect
@@ -768,6 +773,8 @@ async def chat(request: Request):
     elif len(raw_history) > 8:
         raw_history, chat_summary, covered = await fit_history(raw_history, chat_summary, model, settings)
     history = _clean_messages(raw_history)
+    from . import reply_guard
+    previous_replies = reply_guard.candidates(history, request_text) if mode in ("assistant", "voice") and not body.get("canvas") and not body.get("workspace") else []
     # Emotion tracking: how the user seems in this message (instant, no AI call), for her tone and the mood history.
     from . import emotions
 
@@ -801,7 +808,7 @@ async def chat(request: Request):
                          "consider other approaches, check your facts, maths and code for mistakes, and only then give your "
                          "best, complete answer. If something is uncertain, say so.")
     elif level == "quick" and mode != "voice":
-        extra_prompt += "\n\nReflex: answer briefly and directly; do not narrate your reasoning."
+        extra_prompt += "\n\nReflex: reason quickly and answer directly at the selected response length; do not narrate your reasoning."
     elif level == "cognition":
         extra_prompt += "\n\nCognition: reason efficiently and answer directly. Use tools when needed; give enough detail for accuracy."
     think = learning.think_value(model, level)
@@ -870,6 +877,7 @@ async def chat(request: Request):
         if greeting:
             # Keep identity/personality but avoid the full tool and rich-display prompt on a simple hello.
             system = {"role": "system", "content": persona_intro(settings)[:3000]
+                      + "\n" + CREATOR_IDENTITY
                       + "\nRespond naturally and briefly. You are Athena. Do not claim to have performed actions."
                       + ("\nThe user's name is " + str(settings.get("user_name"))[:100] if settings.get("user_name") else "")
                       + "\n" + language_line(settings, body.get("spoken_language"))
@@ -892,6 +900,8 @@ async def chat(request: Request):
             messages.insert(len(messages) - 1, {"role": "system", "content": selfedit.NUDGE})
 
         empty_retries = 0
+        duplicate_retry = False
+        tool_round_started = False
         recovered = False
         self_pushed = False
         oom_tries = 0
@@ -929,6 +939,7 @@ async def chat(request: Request):
             if send_think:
                 payload["think"] = think  # Quick / Deep ("Think harder")
             content, calls, stats = "", [], {}
+            emitted = 0
             looped = False
             retry_context = False
             try:
@@ -992,7 +1003,9 @@ async def chat(request: Request):
                             yield _event("thinking", content=msg["thinking"])
                         if msg.get("content"):
                             content += msg["content"]
-                            yield _event("token", content=msg["content"])
+                            if emitted or not reply_guard.hold_prefix(content, previous_replies):
+                                yield _event("token", content=content[emitted:])
+                                emitted = len(content)
                             if len(content) > 300 and _looping(content):
                                 looped = True  # stuck saying the same thing over and over: stop it here
                                 break
@@ -1060,6 +1073,22 @@ async def chat(request: Request):
 
             if retry_context:
                 continue
+            repeated_reply = not calls and not tool_round_started and reply_guard.repeated(content, previous_replies)
+            casual_loop = looped and not calls and not tool_round_started and mode in ("assistant", "voice") and not code_root and not self_open and not builder
+            if repeated_reply or casual_loop:
+                if not duplicate_retry and _round < MAX_TOOL_ROUNDS - 1:
+                    duplicate_retry = True
+                    messages = reply_guard.retry_messages(messages, previous_replies)
+                    payload_extra.update(temperature=0.85, top_p=0.9, presence_penalty=1.5)
+                    use_tools = False  # never retry a tool action when repairing conversational text
+                    yield _event("retry")
+                    continue
+                if repeated_reply:
+                    yield _event("retry")
+                    yield _event("error", message="The local model repeated its earlier answer. Try a different reasoning mode or regenerate.")
+                    return
+            if len(content) > emitted:
+                yield _event("token", content=content[emitted:])
             if not calls and not content.strip() and empty_retries < 3:
                 # The model stopped without answering (it happens now and then, mostly with lots of tools loaded).
                 # Try again with its tools; the last try is without them, so there's always a real reply.
@@ -1091,6 +1120,7 @@ async def chat(request: Request):
                 yield _event("done", stats=stats)
                 return
 
+            tool_round_started = True
             messages.append({"role": "assistant", "content": content, "tool_calls": calls})
             for call in calls:
                 fn = call.get("function") or {}
