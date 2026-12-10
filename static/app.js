@@ -126,7 +126,9 @@ async function api(path, opts = {}) {
   if (res.status === 401) showLock();
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || `${res.status} ${res.statusText}`);
+    const error = new Error(err.detail || `${res.status} ${res.statusText}`);
+    error.status = res.status;
+    throw error;
   }
   return res.json();
 }
@@ -3700,17 +3702,27 @@ function selfModel({ automatic = false } = {}) {
 }
 
 /** Athena is restarting (update or a change to herself): reload the page once she's back. */
-function waitForRestart() {
+function waitForRestart(previousInstance=state.settings.server_instance) {
   const started = Date.now();
   let wentDown = false;
   const poll = async () => {
-    const up = await fetch('/api/settings', { cache: 'no-store' }).then((x) => x.ok).catch(() => false);
-    if (!up) wentDown = true;
-    if (up && (wentDown || Date.now() - started > 15000)) { location.reload(); return; }
-    if (Date.now() - started > 180000) { toast('Athena is taking a while to restart. If nothing happens, double-click start.bat.', 'error', { ms: 20000 }); return; }
-    setTimeout(poll, 1500);
+    let next=null;
+    try {
+      const response=await fetch('/api/settings',{cache:'no-store',signal:AbortSignal.timeout?.(2500)});
+      if(response.ok)next=await response.json();
+      else if(response.status===401&&wentDown){location.reload();return;}
+    }catch{wentDown=true;}
+    // A new server instance is proof even if a fast restart occurred between polls.
+    const fresh=next&&(previousInstance ? next.server_instance&&next.server_instance!==previousInstance : next.server_instance||wentDown);
+    if(fresh){location.reload();return;}
+    if(Date.now()-started>90000){
+      toast('Athena has not confirmed a fresh backend. Quit Athena from the Windows system tray, then reopen her. Your update files are already saved.', 'error', {ms:20000});
+      const button=$('#updApply');if(button)button.disabled=false;
+      return;
+    }
+    setTimeout(poll,1500);
   };
-  setTimeout(poll, 2500);
+  setTimeout(poll,1000);
 }
 
 $('#folderBtn').onclick = openWorkspaceDialog;
@@ -4105,11 +4117,16 @@ $('#unknownPinForm').onsubmit=async e=>{
   e.preventDefault();
   const b=$('#unknownPinSubmit');b.disabled=true;
   try{
+    // Verify the live backend supports the PIN before submitting a secret.
+    const live=await api('/api/settings',{cache:'no-store'});
+    if(!live.unknown_pin_supported&&!Object.hasOwn(live,'unknown_pin_set')){
+      throw new Error('An older Athena backend is still running. Quit Athena from the system tray near the Windows clock, then reopen her and try again.');
+    }
     state.settings=await api('/api/persona/unknown',json('POST',{pin:$('#unknownPinInput').value,confirm:$('#unknownPinConfirm').value}));
     $('#unknownPinDialog').close();
     fillPersonas();
     toast('Unknown is now active');
-  }catch(err){$('#unknownPinError').textContent=err.message;}
+  }catch(err){$('#unknownPinError').textContent=err.status===405||err.status===404?'The running Athena backend does not have the PIN endpoint. Fully quit Athena from the Windows system tray, then reopen her.':err.message;}
   finally{b.disabled=false;}
 };
 function fillPersonas() {
