@@ -177,16 +177,6 @@ def apply_update() -> dict[str, Any]:
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", str(store.ROOT / "requirements.txt")],
                    cwd=store.ROOT, capture_output=True, timeout=900, creationflags=flags)
-    # Voice pack is part of the normal update; no separate user installer.
-    if sys.platform.startswith("win"):
-        py = Path(sys.executable)
-        if py.name.lower() == "pythonw.exe":
-            py = py.with_name("python.exe")
-        try:
-            subprocess.run([str(py), str(store.ROOT / "setup_windows.py"), "--pocket-only"],
-                           cwd=store.ROOT, capture_output=True, timeout=3600, creationflags=flags)
-        except (OSError, subprocess.SubprocessError):
-            pass  # optional voice failure cannot prevent restart
     threading.Timer(1.0, _restart).start()
     return {"ok": True, "version": subject, **({"note": note} if note else {})}
 
