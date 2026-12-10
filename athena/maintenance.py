@@ -187,13 +187,12 @@ def _restart() -> None:
     if "--desktop" not in args and "--no-browser" not in args:
         args.append("--no-browser")  # the page that's already open reloads itself
     cmd = [sys.executable, *args]
+    helper = store.ROOT / "athena" / "restart_helper.py"
+    kwargs = {}
     if sys.platform.startswith("win"):
-        line = subprocess.list2cmdline(cmd)
-        console = Path(sys.executable).name.lower() == "python.exe"
-        flags = subprocess.CREATE_NEW_CONSOLE if console else (subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS)
-        subprocess.Popen(f'cmd /c "timeout /t 3 /nobreak >nul & title Athena AI & {line}"', cwd=store.ROOT, creationflags=flags)
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS
     else:
-        import shlex
-
-        subprocess.Popen(["sh", "-c", f"sleep 3; exec {shlex.join(cmd)}"], cwd=store.ROOT, start_new_session=True)
+        kwargs["start_new_session"] = True
+    subprocess.Popen([sys.executable, str(helper), str(os.getpid()), *cmd],
+                     cwd=store.ROOT, **kwargs)
     os._exit(0)
