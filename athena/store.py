@@ -189,6 +189,8 @@ def get_settings() -> dict[str, Any]:
     if isinstance(merged.get("persona_voices"), dict):
         merged["persona_voices"] = {k:v for k,v in merged["persona_voices"].items() if v in allowed_voices}
     merged.pop("custom_xai_voice", None)
+    if merged.get("reply_length") not in ("short", "normal", "detailed"):
+        merged["reply_length"] = "normal"
     if merged.get("think_level") not in ("auto", "quick", "cognition", "deep"):
         merged["think_level"] = "auto"
     # The old shortcuts popped Athena open during games (crouch + jump): move anyone still on them to the new ones.
