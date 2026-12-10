@@ -3290,9 +3290,9 @@ settings_hooks.append(_wake_settings_hook)
 
 @app.get("/api/wake")
 async def wake_status():
-    from . import wake
+    from . import wake, desktop
 
-    return {"available": wake.available(), **{k: v for k, v in wake.state.items() if k != "last_wake"}, "paused":wake.paused()}
+    return {"available": wake.available(), **{k: v for k, v in wake.state.items() if k != "last_wake"}, "paused":wake.paused(), "desktop_running":bool(desktop.running["active"])}
 
 @app.post("/api/wake/claim")
 async def wake_claim(request: Request):
