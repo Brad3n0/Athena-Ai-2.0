@@ -6,3 +6,5 @@ kokoro-onnx>=0.4
 sounddevice>=0.4
 
 
+
+# Main setup also provisions the isolated Pocket TTS 4.0.1 voice pack.
