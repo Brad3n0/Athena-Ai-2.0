@@ -75,7 +75,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "direct_mode": False,
     "reply_length": "normal",
     "answer_style": "classic",  # classic | polished
-    "think_level": "normal",  # quick | normal | deep ("Think harder")
+    "think_level": "auto",  # auto | quick (Reflex) | cognition | deep (Ascendant)
     "auto_learn": True,  # pick up facts about you from chats, and lessons from 👍/👎 and corrections
     "theme": "dark",
     "custom_v2_layout": "unified",  # unified | classic
@@ -182,6 +182,8 @@ def get_settings() -> dict[str, Any]:
         saved = _read(SETTINGS_FILE, {})
     merged = {**DEFAULT_SETTINGS, **{k: v for k, v in saved.items() if k in DEFAULT_SETTINGS or k.startswith("custom_")}}
     merged["models"] = {**DEFAULT_SETTINGS["models"], **(saved.get("models") or {})}
+    if merged.get("think_level") not in ("auto", "quick", "cognition", "deep"):
+        merged["think_level"] = "auto"
     # The old shortcuts popped Athena open during games (crouch + jump): move anyone still on them to the new ones.
     if merged.get("hotkey") == "<ctrl>+<space>":
         merged["hotkey"] = DEFAULT_SETTINGS["hotkey"]
