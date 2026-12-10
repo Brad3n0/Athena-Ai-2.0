@@ -35,14 +35,40 @@ def model_for(model_name: str, language: str) -> str:
     return model_name
 
 
+
+def decode_compatible(path):
+    """Decode an audio file using only PyAV's stable public arguments."""
+    import av
+    import numpy as np
+
+    chunks = []
+    resampler = av.AudioResampler(format="fltp", layout="mono", rate=16000)
+    with av.open(path, mode="r") as container:
+        for frame in container.decode(audio=0):
+            for converted in resampler.resample(frame):
+                chunks.append(converted.to_ndarray().reshape(-1))
+        for converted in resampler.resample(None):
+            chunks.append(converted.to_ndarray().reshape(-1))
+    if not chunks:
+        raise ValueError("No audio samples were decoded")
+    return np.ascontiguousarray(np.concatenate(chunks), dtype=np.float32)
+
 def transcribe_full(path, model_name: str = "base.en", device: str = "cpu", language: str = "en") -> dict:
     """Returns {"text", "language"}. language: "en", "auto" (detect) or a code like "es"."""
     name = model_for(model_name, language)
     with _lock:  # one transcription at a time keeps memory predictable
         model = _get_model(name, device)
         hint = "en" if name.endswith(".en") else (None if language in ("", "auto") else language)
-        segments, info = model.transcribe(path, language=hint, beam_size=1, vad_filter=True,
-                                          vad_parameters={"threshold":0.35,"min_speech_duration_ms":150})
+        kwargs = dict(language=hint, beam_size=1, vad_filter=True,
+                      vad_parameters={"threshold":0.35,"min_speech_duration_ms":150})
+        try:
+            segments, info = model.transcribe(path, **kwargs)
+        except TypeError as exc:
+            if "metadata_errors" not in str(exc):
+                raise
+            # Faster-Whisper 1.2.1 passes a keyword removed by PyAV 19.
+            # Decode locally to 16 kHz mono and pass samples instead of a filename.
+            segments, info = model.transcribe(decode_compatible(path), **kwargs)
         text = " ".join(seg.text.strip() for seg in segments).strip()
         return {"text": text, "language": hint or getattr(info, "language", None) or "en"}
 
