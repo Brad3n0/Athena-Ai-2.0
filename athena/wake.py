@@ -7,6 +7,7 @@ Whisper model and checked for the explicit spoken phrase "Hey Athena". Anything 
 from __future__ import annotations
 
 import queue
+from contextlib import ExitStack
 import re
 import threading
 import time
@@ -188,9 +189,11 @@ def _run() -> None:
         from . import store
         device,rate,channels = input_config_channels(sd,store.get_settings().get("custom_v2_wake_device"))
         block = int(rate*0.03)
-        with sd.InputStream(device=device,samplerate=rate, channels=channels, dtype="float32", blocksize=block, callback=callback) as stream:
-            state.update(running=True, error="", input_rate=rate)
-            suspended=False
+        with ExitStack() as streams:
+            def open_stream():
+                return streams.enter_context(sd.InputStream(device=device,samplerate=rate, channels=channels, dtype="float32", blocksize=block, callback=callback))
+            state.update(running=True, error="", input_rate=rate, stream_open=False)
+            suspended=True
             while not _stop.is_set():
                 now = time.monotonic()
                 if now - last_policy >= 2:
@@ -200,7 +203,8 @@ def _run() -> None:
                 blocked = paused() or state["guard_paused"]
                 if blocked:
                     if not suspended:
-                        stream.stop()
+                        streams.close()
+                        state["stream_open"]=False
                         suspended=True
                     speech,in_speech,pre_roll=[],False,[]
                     while not audio_q.empty():
@@ -209,7 +213,8 @@ def _run() -> None:
                     _stop.wait(0.15)
                     continue
                 if suspended:
-                    stream.start()
+                    open_stream()
+                    state["stream_open"]=True
                     suspended=False
                 try:
                     chunk = audio_q.get(timeout=0.5)
@@ -260,4 +265,5 @@ def _run() -> None:
         state["error"] = f"Microphone error: {exc}"
     finally:
         state["running"] = False
+        state["stream_open"] = False
         state["guard_paused"] = False
