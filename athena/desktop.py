@@ -163,7 +163,7 @@ class DesktopApp:
             return bool(_windows_with_title(TITLE))
         return bool(self.proc and self.proc.poll() is None)
 
-    def show(self, voice: bool = False) -> None:
+    def show(self, voice: bool = False, wake_request: bool = False) -> None:
         from . import events
 
         if WIN:
@@ -172,11 +172,11 @@ class DesktopApp:
                 _bring_to_front(windows[0])
                 apply_titlebar()
                 if voice:
-                    events.publish("start_voice")
+                    events.publish("wake" if wake_request else "start_voice")
                 return
         elif self.proc and self.proc.poll() is None:
             if voice:
-                events.publish("start_voice")
+                events.publish("wake" if wake_request else "start_voice")
             return
         url = self.url + ("?voice=1" if voice else "")
         if not self.browser:
@@ -429,7 +429,7 @@ def main(host: str = "127.0.0.1", port: int = 8765, hidden: bool = False) -> Non
         return
 
     # Hook Athena's background features into the desktop.
-    wake.on_wake.append(lambda command: app.show(voice=True) if not app.window_open() else app.show())
+    wake.on_wake.append(lambda command: app.show(voice=True, wake_request=True))
     from . import v2_inbox
     v2_inbox.on_notice = lambda count: app.notify(f"{count} new unread email(s). Open Echo to review.", "Athena Echo") if not app.window_open() else None
     scheduler.on_fire.append(lambda r: None if app.window_open() else app.notify(f"⏰ {r['text']}", "Athena reminder"))
