@@ -1941,7 +1941,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         spoken_language: voice && state.status.whisper ? lastLanguage : null,
-        model, mode, think_level: thinkLevel, research: research || undefined, auto_approve: !!chat.autoApprove, project_id: chat.project_id || null, workspace: chat.workspace?.path || null, canvas: voice ? null : canvasForChat(),
+        model, mode, think_level: thinkLevel, reply_length: state.settings.reply_length || "normal", research: research || undefined, auto_approve: !!chat.autoApprove, project_id: chat.project_id || null, workspace: chat.workspace?.path || null, canvas: voice ? null : canvasForChat(),
         // A long chat: the oldest part is sent as her running summary of it, not word for word.
         summary: summaryFor(chat)?.text || undefined,
         studio_job_id: chat.messages.slice(0,-1).reverse().flatMap(m=>(m.tools||[]).slice().reverse()).find(t=>['queue_studio_document','studio_status'].includes(t.name)&&t.result?.job_id)?.result.job_id || undefined,
@@ -2368,6 +2368,21 @@ $('#thinkBtn').onchange = async (event) => {
   }
 };
 
+const REPLY_LENGTHS = {short:"Short — concise answers",normal:"Medium — balanced detail",detailed:"Long — more depth"};
+function renderReplyLength(){
+  const level=Object.hasOwn(REPLY_LENGTHS,state.settings.reply_length)?state.settings.reply_length:"normal";
+  const b=$("#replyLengthBtn");
+  b.value=level;b.title=REPLY_LENGTHS[level];
+  $("#setReplyLength").value=level;
+}
+async function selectReplyLength(event){
+  const next=event.target.value;
+  if(!Object.hasOwn(REPLY_LENGTHS,next))return;
+  const b=$("#replyLengthBtn");b.disabled=true;
+  try{await saveSettings({reply_length:next});}
+  finally{b.disabled=false;renderReplyLength();}
+}
+$("#replyLengthBtn").addEventListener("change",selectReplyLength);
 // ------------------------------------------------------------ smart titles
 async function smartTitle(chat, reply) {
   const user = chat.messages.find((m) => m.role === 'user');
@@ -2979,7 +2994,7 @@ function openSettings(tab = 'answers') {
   $('#setAutoLearn').checked = s.auto_learn !== false;
   $('#setThinkLevel').value = s.think_level || 'auto';
   $('#setDirect').checked = !!s.direct_mode;
-  $('#setReplyLength').value = s.reply_length || 'normal';
+  renderReplyLength();
   $('#setAnswerStyle').value = s.answer_style || 'classic';
   $('#setShooting').checked = s.shooting_stars !== false;
   $('#setAutoPreview').checked = s.auto_preview !== false;
@@ -3294,7 +3309,7 @@ bind('#setInstructions', 'custom_instructions');
 bind('#setTheme', 'theme');
 bind('#setTools', 'tools_enabled', (el) => el.checked);
 bind('#setDirect', 'direct_mode', (el) => el.checked);
-bind('#setReplyLength', 'reply_length');
+$('#setReplyLength').addEventListener('change', selectReplyLength);
 bind('#setAnswerStyle', 'answer_style');
 bind('#setAutoLearn', 'auto_learn', (el) => el.checked);
 bind('#setThinkLevel', 'think_level');
@@ -5061,6 +5076,7 @@ async function init() {
   state.settings = await api('/api/settings').catch(() => ({}));
   applyTheme();
   renderThinkBtn();
+  renderReplyLength();
   mic.setDevice(state.settings.mic_device || '');
   // Start the sky straight away (the opening constellation plays while Athena connects).
   const stars = startStars($('#stars'), () => ({ shooting: state.settings.shooting_stars !== false, seasonal: state.settings.seasonal_effects !== false }));
