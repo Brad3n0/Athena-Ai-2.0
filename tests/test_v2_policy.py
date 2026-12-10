@@ -16,8 +16,7 @@ class PolicyTests(unittest.TestCase):
     def test_recall(self):
         items=[{"text":"GPU Radeon memory"}]+[{"text":f"Unrelated item {i}"} for i in range(40)]
         out=recall(items,"Radeon GPU",20)
-        self.assertEqual(len(out),20)
-        self.assertIn(items[0],out)
-        self.assertIn(items[-1],out)
+        self.assertEqual(out,[items[0]])
+        self.assertEqual(recall(items,"unmatched query"),[])
     def test_mode(self):
         self.assertEqual(resource_mode({"custom_v2_mode":[]}),"auto")
