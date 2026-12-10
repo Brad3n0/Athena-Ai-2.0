@@ -3438,13 +3438,23 @@ for (const [id, mode] of [['#setModelAssistant', 'assistant'], ['#setModelCode',
     fillModelSelects();
   });
 }
-$('#testVoice').onclick = () => {
+$('#testVoice').onclick = async () => {
   speaker.stop();
   speaker.reset();
-  const name = state.settings.user_name ? ` ${state.settings.user_name}` : '';
-  speaker.say(state.settings.persona === 'companion'
-    ? `Hey${name}! It's me, Athena. So, what are we doing today?`
-    : `Hi${name}, I'm Athena. How can I help you today?`);
+  const voice=$('#setKokoroVoice').value||'af_heart';
+  const button=$('#testVoice');
+  button.disabled=true;
+  let url;
+  try {
+    const text="Hey there. I'm Athena. How has your day been? I'm here whenever you need me.";
+    const res=await fetch('/api/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,voice,lang:'en',speed:Number($('#setRate').value)||1,strict:true}),signal:AbortSignal.timeout?.(120000)});
+    if(!res.ok){const err=await res.json().catch(()=>({}));throw Error(err.detail||'Voice preview failed');}
+    url=URL.createObjectURL(await res.blob());
+    const audio=new Audio(url);
+    await audio.play();
+    await new Promise(resolve=>{audio.onended=resolve;audio.onerror=resolve;});
+  }catch(err){toast(err.message,'error');}
+  finally{if(url)URL.revokeObjectURL(url);button.disabled=false;}
 };
 
 dlg.addEventListener('click', async (e) => {
