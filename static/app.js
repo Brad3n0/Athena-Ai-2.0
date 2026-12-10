@@ -377,7 +377,7 @@ async function refreshLoaded() {
 setInterval(() => { if (!document.hidden) refreshLoaded(); }, 15000);
 /** Load a model into memory in the background, so the next reply starts right away. */
 async function warmModel(model, { quiet = false } = {}) {
-  if (!model || !state.status.ollama || state.loaded.includes(model) || state.warming === model) return;
+  if (!model || !state.status.ollama || state.loaded.some(n=>n.replace(/:latest$/,'')===model.replace(/:latest$/,'')) || state.warming === model || (quiet && (state.abort || state.status.gameguard?.protected))) return;
   state.warming = model;
   renderReadyDot();
   try { await api('/api/models/warm', json('POST', { model, background: quiet })); } catch (err) { if (!quiet) toast(err.message, 'error'); }
@@ -2054,7 +2054,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
     await saveChat(chat);
     refreshLoaded();
     if (mode === 'study' && !state.streak?.today) refreshDeckBadge(); // first study of the day extends the streak
-    if (!reply.direct && !abort.signal.aborted && !reply.error && !state.status.gameguard?.protected && chat.autoTitle !== false && chat.messages.filter((m) => m.role === 'assistant').length === 1) smartTitle(chat, reply);
+    if (!reply.direct && reply.reasoningMode==='deep' && !abort.signal.aborted && !reply.error && !state.status.gameguard?.protected && chat.autoTitle !== false && chat.messages.filter((m) => m.role === 'assistant').length === 1) smartTitle(chat, reply);
     if (!reply.direct && !reply.error && !abort.signal.aborted && !state.status.gameguard?.protected && reply.content) learnFrom(chat, reply);
   }
   // She decided the request means changing herself: open her own code and carry on there, with the real tools.
@@ -2290,10 +2290,10 @@ async function nativeMicCapture(send=false){
     setVoiceState('listening','Windows mic: speak now for 5 seconds…');
   }else note.textContent='Speak now for 5 seconds…';
   try{
-    const result=await api('/api/voice/native-capture',json('POST',{device:$('#wakeDevice').value||String(state.settings.custom_v2_wake_device??'')}));
-    const detail=`Input: ${result.device}; peak: ${(result.peak*100).toFixed(2)}%.`;
+    const result=await api('/api/voice/native-capture',json('POST',{device:String(state.settings.custom_v2_wake_device??'')}));
+    const detail=`Input: ${result.device}; peak: ${(result.peak*100).toFixed(3)}%; ${result.channels||1} channel(s); ${result.samples||0} samples.`;
     const text=result.text||'';
-    const status=result.error||(!text?'No words recognized. '+detail:'Heard: “'+text+'” · '+detail);
+    const status=result.error ? result.error+' '+detail : (!text?'No words recognized. '+detail:'Heard: “'+text+'” · '+detail);
     if(send){
       if(!state.voice.active||state.voice.session!==session)return;
       if(text && !result.error){
@@ -4215,7 +4215,9 @@ async function refreshWake() {
   if(sel && document.activeElement!==sel){
     sel.replaceChildren(new Option('Windows default',''));
     for(const d of native.devices||[])sel.add(new Option(d.name,String(d.index)));
-    sel.value=String(state.settings.custom_v2_wake_device??'');
+    const saved=String(state.settings.custom_v2_wake_device??'');
+    if(saved && !(native.devices||[]).some(d=>String(d.index)===saved))sel.add(new Option('Previously selected input unavailable',saved));
+    sel.value=saved;
   }
   $('#wakeStatus').innerHTML = !w.available ? 'Needs the voice add-on — run install-voice.bat, then restart Athena.'
     : w.error ? `<span class="status-bad">${escapeHtml(w.error)}</span>`
