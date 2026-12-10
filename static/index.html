@@ -404,22 +404,11 @@
         <label>Voice engine
           <select id="setTtsEngine">
             <option value="auto">Athena Natural (Kokoro, offline)</option>
-            <option value="xai">Athena Expressive (Grok, optional paid API)</option>
             <option value="system">System voices (Windows)</option>
             <option value="custom">Custom voice (learned from a recording)</option>
           </select>
         </label>
         <p class="muted small" id="kokoroStatus"></p>
-        <div id="expressiveVoiceOptions" hidden>
-          <label>Expressive voice
-            <select id="setExpressiveVoice"><option value="ara">Ara — warm and friendly</option><option value="eve">Eve — energetic, British accent</option></select>
-          </label>
-          <p class="muted small">Optional online speech output. Sends spoken text to xAI, not microphone audio. Requires an API key and paid usage (currently $15 per million characters). Your AI brain stays local. Offline mode blocks this service.</p>
-          <label>xAI API key <input type="password" id="expressiveKey" autocomplete="off" placeholder="Enter your API key" /></label>
-          <div class="cv-actions"><button type="button" class="ghost" id="expressiveSave">Save key</button><button type="button" class="ghost" id="expressiveClear">Remove saved key</button></div>
-          <p class="muted small" id="expressiveStatus" role="status"></p>
-          <p class="muted small"><a href="https://console.x.ai/" target="_blank" rel="noopener noreferrer">Get an API key ↗</a></p>
-        </div>
         <details class="custom-voice" id="customVoiceBox">
           <summary>🎙 Custom voice</summary>
           <p class="small" id="cvStatus"></p>
@@ -448,7 +437,7 @@
         </label>
         <p class="muted small" id="languageStatus"></p>
         <label>Natural voice — free &amp; offline <select id="setKokoroVoice"></select></label>
-        <p class="muted small">Try Velvet for a warm, soothing voice or Whisper for a softer ASMR-style delivery. Choosing a natural voice switches off paid speech. Both use the existing English Kokoro model; other languages use their usual local voice.</p>
+        <p class="muted small">Try Velvet for a warm, soothing voice or Whisper for a softer ASMR-style delivery. All speech presets run locally. Both use the existing English Kokoro model; other languages use their usual local voice.</p>
         <label>System voice <select id="setVoice"></select></label>
         <label>Speaking speed <input type="range" id="setRate" min="0.6" max="1.6" step="0.05" /></label>
         <label>Voice pitch <span class="muted small">(lower = sultrier, higher = cuter)</span> <input type="range" id="setPitch" min="0.85" max="1.35" step="0.01" /></label>
