@@ -1376,7 +1376,7 @@ function updateAssistantEl(el, m, displayParts = null) {
     <button data-msg-act="deeper" title="Think harder: redo this answer, thinking longer and double-checking">${ICONS.brain}</button>
     <button data-msg-act="up" title="Good answer" class="${m.rating === 'up' ? 'rated' : ''}">${ICONS.up}</button>
     <button data-msg-act="down" title="Bad answer — tell Athena what to do better" class="${m.rating === 'down' ? 'rated' : ''}">${ICONS.down}</button>
-    <span class="stats">${m.think === 'deep' ? '<span class="think-tag" title="Thought harder about this one">🧠 Deep</span>' : ''}${m.route ? `<span class="route-tag" title="Auto picked ${escapeHtml(shownModel(m.model))} for this">${ROUTE_LABEL[m.route] || ''}</span>` : ''}${escapeHtml([m.time && fmtTime(m.time), shownModel(m.model), tps].filter(Boolean).join(' · '))}</span>`;
+    <span class="stats">${(m.reasoningMode || m.think === 'deep' || m.research) ? '<span class="think-tag" title="Reasoning mode">' + ({quick:'⚡ Reflex',cognition:'Cognition',deep:'🧠 Ascendant'}[m.reasoningMode] || '🧠 Ascendant') + '</span>' : ''}${m.route ? `<span class="route-tag" title="Auto picked ${escapeHtml(shownModel(m.model))} for this">${ROUTE_LABEL[m.route] || ''}</span>` : ''}${escapeHtml([m.time && fmtTime(m.time), shownModel(m.model), tps].filter(Boolean).join(' · '))}</span>`;
   const idx = Number(el.dataset.idx);
   const isLast = state.chat && idx === state.chat.messages.length - 1;
   if (isLast && content && !m.error && !m.voice) {
@@ -1863,7 +1863,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
   // With Auto, a routed message uses that specialist's instructions too (code, study); pictures and chat stay general.
   const mode = voice ? 'voice' : route === 'code' || route === 'study' ? route : state.mode;
   model = model || currentModel();
-  // Think harder: Quick / Normal / Deep. Voice keeps it quick so she answers straight away.
+  // Auto or a manual reasoning mode; voice uses Auto.
   const thinkLevel = voice ? 'auto' : think || state.settings.think_level || 'auto';
   const asked = [...chat.messages].reverse().find((x) => x.role === 'user');
   const polished=!voice&&assistantPresentation(state.mode,state.settings.persona);
@@ -2414,7 +2414,7 @@ async function rateReply(msg, idx, rating) {
   input.onkeydown = (e) => { if (e.key === 'Escape') { box.remove(); send(); } };
 }
 
-// Composer button: ⚡ Quick → Normal → 🧠 Deep
+// Composer button: Auto → Reflex → Cognition → Ascendant
 const THINK_LEVELS = { auto: ['Auto', 'Automatically chooses Reflex, Cognition or Ascendant'], quick: ['⚡ Reflex', 'Fast, direct responses'], cognition: ['Cognition', 'Balanced everyday intelligence'], deep: ['🧠 Ascendant', 'Advanced reasoning and double-checking for complex tasks'] };
 function renderThinkBtn() {
   const level = THINK_LEVELS[state.settings.think_level] ? state.settings.think_level : 'auto';
