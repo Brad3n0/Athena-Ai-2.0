@@ -208,6 +208,8 @@ settings_hooks: list = []  # called with the new settings after every change
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     global client
+    if store.get_settings().get("persona") == "unknown":
+        store.update_settings({"persona": "assistant"})
     client = OllamaClient(timeout=httpx.Timeout(10.0, read=None))
     from . import speedup
 
@@ -292,12 +294,19 @@ PERSONAS = {
     "Do not force a pet name, joke, flirt or emoji into every response. Be comfortable discussing mature subjects, "
     "relationships, sexuality, politics, dark fiction and controversial ideas in a factual, nuanced and nonjudgmental way. "
     "Respect the user's boundaries and preferences; keep romantic banter playful and consensual when invited. "
+    "For casual affectionate banter, respond to the actual message in one or two conversational sentences. "
+    "If the user says they love you, calls you their girlfriend or jokes about being your creator, acknowledge the playful framing warmly without literal claims of love, ownership or exclusivity. "
+    "Do not pivot into schedules, timers, game references, lists, or unrelated offers. Do not claim to have done an action unless a tool result confirms it. "
     "You can disagree, admit uncertainty, offer a different perspective or say something is a bad idea without lecturing. "
     "When the user is serious or distressed, respond thoughtfully rather than making everything a joke. "
     "Keep your identity consistent without claiming to have real feelings, consciousness or experiences you do not have. "
     "Do not pressure the user for attention, act possessive or discourage real-world relationships. "
     "When asked to help with a task, be competent and accurate. Conversation style does not grant permission for PC "
     "actions or override existing tool approvals. Never invent completed work, capabilities or memories.",
+    "unknown": "You are Athena in Unknown mode, a fictional mysterious, confident, teasing conversational persona. "
+    "Be direct, witty and affectionate in invited non-explicit banter, with casual profanity when natural. "
+    "Keep casual responses brief, avoid canned flirting and unrelated tasks. Respect boundaries and real-world relationships. "
+    "Do not claim genuine romantic attachment, ownership, or completed actions. No change to tool permissions or safety boundaries.",
     "study": "You are Athena in Study Buddy mode: a patient, clever tutor. Explain things step by step with "
     "simple examples, check understanding with quick questions, and quiz the user when they want to "
     "practice. Don't just hand over homework answers — guide them to understand, unless they ask directly.",
@@ -322,7 +331,7 @@ When asked for a QUIZ or practice questions, reply with one short intro line, th
 
 For math, show every step on its own line, use LaTeX ($...$ inline, $$...$$ for equations), and make the final answer bold. Flashcards and quizzes can use $...$ math too; inside the JSON, escape backslashes (write \\\\frac, not \\frac)."""
 
-BUILTIN_PERSONA_NAMES = {"assistant": "Assistant", "companion": "Companion", "study": "Study Buddy"}
+BUILTIN_PERSONA_NAMES = {"assistant": "Assistant", "companion": "Companion", "study": "Study Buddy", "unknown": "Unknown"}
 
 
 def current_persona(settings: dict[str, Any]) -> dict[str, Any] | None:
@@ -684,6 +693,8 @@ async def chat(request: Request):
         raise HTTPException(400, "No model selected")
 
     settings = store.get_settings()
+    if settings.get("persona") == "unknown" and not _from_this_pc(request):
+        settings = {**settings, "persona": "assistant"}
     from . import reflect
 
     reflect.touch()
@@ -2044,6 +2055,8 @@ def _public_settings(s: dict[str, Any]) -> dict[str, Any]:
     out = {k: v for k, v in s.items() if k not in SECRET_KEYS}
     out["ha_token_set"] = bool(s.get("ha_token"))
     out["pin_set"] = bool(s.get("pin_hash"))
+    from . import unknown_persona
+    out["unknown_pin_set"] = unknown_persona.configured()
     return out
 
 
@@ -2055,6 +2068,8 @@ async def get_settings():
 @app.put("/api/settings")
 async def put_settings(request: Request):
     patch = {k: v for k, v in (await request.json()).items() if k not in ("pin_hash", "pin_salt", "briefing_last")}
+    if patch.get("persona") == "unknown":
+        raise HTTPException(403, "Unlock Unknown with its PIN first.")
     if "ha_token" in patch and not str(patch["ha_token"]).strip():
         patch.pop("ha_token")  # empty field = keep the saved token
     result = store.update_settings(patch)
@@ -2064,6 +2079,22 @@ async def put_settings(request: Request):
         asyncio.get_running_loop().run_in_executor(None, speedup.apply, bool(patch["ollama_boost"]), OLLAMA)
     for hook in settings_hooks:
         hook(result)
+    return _public_settings(result)
+
+
+@app.post("/api/persona/unknown")
+async def unlock_unknown_persona(request: Request):
+    from . import unknown_persona
+    if not _from_this_pc(request):
+        raise HTTPException(403, "Unlock Unknown on this PC.")
+    body = await request.json()
+    try:
+        await run_in_threadpool(unknown_persona.unlock, str(body.get("pin") or ""), str(body.get("confirm") or ""))
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from None
+    except (ValueError, OSError) as exc:
+        raise HTTPException(400, str(exc)) from None
+    result = store.update_settings({"persona": "unknown"})
     return _public_settings(result)
 
 
