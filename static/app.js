@@ -4,7 +4,7 @@ import { assistantPresentation, sourcesFromTools, suggestions } from './v2_chat.
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js';
 import { installHelp } from './help_guide.mjs?v=3';
-import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js?v=curated3';
+import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js?v=violet6';
 import { VoiceOrb } from './orb.js';
 import { startStars } from './stars.js';
 import { marbleTexture, marbleVeins } from './marble.js';
@@ -77,19 +77,9 @@ const state = {
 };
 
 // The UI owns the approved catalog; older running servers must never reintroduce removed voices.
-const FEMALE_VOICES = Object.freeze({
-  af_heart: 'Heart — natural (Kokoro, US)',
-  af_nicole: 'Nicole — soft-spoken (Kokoro, US)',
-  pocket_eve: 'Eve — Pocket TTS (US)',
-  pocket_jane: 'Jane — Pocket TTS (US)',
-  pocket_mary: 'Mary — Pocket TTS (US)'
-});
-function approvedVoices(status=state.status, includeUnavailable=false) {
-  return Object.entries(FEMALE_VOICES).filter(([id])=>!id.startsWith('pocket_')||includeUnavailable||status.pocket_voice===true);
-}
-function voiceReady(id,status=state.status) {
-  return Object.hasOwn(FEMALE_VOICES,id)&&(!id.startsWith('pocket_')||status.pocket_voice===true);
-}
+const FEMALE_VOICES = Object.freeze({af_heart:'Violet',af_nicole:'Natasha'});
+function approvedVoices() { return Object.entries(FEMALE_VOICES); }
+function voiceReady(id) { return Object.hasOwn(FEMALE_VOICES,id); }
 const mic = new Mic();
 function voiceSettings() {
   // The voice for the current personality: its own choice (a natural voice or a custom one), else the usual voice.
@@ -114,7 +104,7 @@ function adaptVoice(settings) {
 }
 const speaker = new Speaker(() => {
   const settings = adaptVoice(voiceSettings());
-  return { settings, kokoro: !!state.status.kokoro || !!state.status.pocket_voice, lang: speakingLanguage() };
+  return { settings, kokoro: !!state.status.kokoro , lang: speakingLanguage() };
 });
 let lastVoiceFail = 0;
 speaker.onFail = (why) => {  // nothing could play: say so instead of staying silent
@@ -3048,10 +3038,9 @@ function openSettings(tab = 'answers') {
   refreshDesktop();
   refreshPin();
   $('#setPitch').value = s.voice_pitch || 1;
-  $('#setKokoroVoice').innerHTML = approvedVoices(state.status,true)
-    .map(([id, label]) => `<option value="${id}" ${id.startsWith('pocket_')&&!state.status.pocket_voice?'disabled':''}>${escapeHtml(label)}</option>`).join('');
+  $('#setKokoroVoice').innerHTML = approvedVoices()
+    .map(([id, label]) => `<option value="${id}">${escapeHtml(label)}</option>`).join('');
   $('#setKokoroVoice').value = voiceReady(s.kokoro_voice) ? s.kokoro_voice : 'af_heart';
-  $('#pocketVoiceStatus').textContent=!Object.hasOwn(state.status,'pocket_voice')?'An older Athena server is still running. Quit Athena from its Windows tray icon, then reopen it.':state.status.pocket_voice?'Pocket TTS is installed and ready.':'Pocket voice pack is not ready. Normal Athena setup/update installs it; Heart and Nicole are available in the meantime.';
   $('#kokoroStatus').textContent = state.status.kokoro
     ? '✓ Natural voice is installed.'
     : '✗ Natural voice not installed yet — run install-voice.bat (Windows) or ./install-voice.sh, then restart Athena. Using system voices until then.';
