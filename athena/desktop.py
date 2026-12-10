@@ -88,7 +88,7 @@ def _windows_with_title(title: str) -> list[int]:
             n = user32.GetWindowTextLengthW(hwnd)
             buf = ctypes.create_unicode_buffer(n + 1)
             user32.GetWindowTextW(hwnd, buf, n + 1)
-            if buf.value == title or buf.value.startswith(title + " "):
+            if buf.value == title or (buf.value.startswith(title + " ") and not buf.value.startswith(title + " Guide")):
                 found.append(hwnd)
         return True
 
