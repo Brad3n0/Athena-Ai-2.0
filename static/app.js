@@ -3051,7 +3051,7 @@ function openSettings(tab = 'answers') {
   $('#setKokoroVoice').innerHTML = approvedVoices(state.status,true)
     .map(([id, label]) => `<option value="${id}" ${id.startsWith('pocket_')&&!state.status.pocket_voice?'disabled':''}>${escapeHtml(label)}</option>`).join('');
   $('#setKokoroVoice').value = voiceReady(s.kokoro_voice) ? s.kokoro_voice : 'af_heart';
-  $('#pocketVoiceStatus').textContent=!Object.hasOwn(state.status,'pocket_voice')?'An older Athena server is still running. Quit Athena from its Windows tray icon, then reopen it.':state.status.pocket_voice?'Pocket TTS is installed and ready.':'Pocket TTS is not installed. Run install-pocket-voice.bat once, then restart Athena.';
+  $('#pocketVoiceStatus').textContent=!Object.hasOwn(state.status,'pocket_voice')?'An older Athena server is still running. Quit Athena from its Windows tray icon, then reopen it.':state.status.pocket_voice?'Pocket TTS is installed and ready.':'Pocket voice pack is not ready. Normal Athena setup/update installs it; Heart and Nicole are available in the meantime.';
   $('#kokoroStatus').textContent = state.status.kokoro
     ? '✓ Natural voice is installed.'
     : '✗ Natural voice not installed yet — run install-voice.bat (Windows) or ./install-voice.sh, then restart Athena. Using system voices until then.';
