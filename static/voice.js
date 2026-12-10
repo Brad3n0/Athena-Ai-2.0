@@ -248,17 +248,17 @@ export class Speaker {
 
   _queueKokoro(text) {
     const { settings, lang } = this.getConfig();
-    const softPreset = settings.tts_engine === 'auto' && ['athena_velvet','athena_whisper'].includes(settings.kokoro_voice);
-    const pitch = (softPreset || settings.tts_engine === 'custom') ? 1 : Number(settings.voice_pitch) || 1; // preserve the neural voice's original timbre
+    const softPreset = settings.kokoro_voice?.startsWith('pocket_');
+    const pitch = softPreset ? 1 : Number(settings.voice_pitch) || 1; // preserve the neural voice's original timbre
     const rate = Number(settings.tts_rate) || 1;
     const gen = this.gen;
     // Start synthesizing right away so the next sentence is ready when this one ends.
     const audio = fetch('/api/tts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, voice: settings.kokoro_voice, speed: rate / pitch, lang, engine: settings.tts_engine, custom_voice: settings.custom_voice_id }),
+      body: JSON.stringify({ text, voice: settings.kokoro_voice, speed: rate / pitch, lang, engine: settings.tts_engine }),
       // If the natural voice doesn't answer in time, this sentence falls back to the Windows voice instead of silence.
-      signal: AbortSignal.timeout?.(settings.tts_engine === 'custom' ? 120000 : 25000),
+      signal: AbortSignal.timeout?.(softPreset ? 110000 : 25000),
     }).then(async (r) => {
       if (r.ok) return r.arrayBuffer();
       if (r.status===422) (this.badLangs ||= new Set()).add(lang);
