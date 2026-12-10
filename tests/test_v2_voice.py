@@ -25,3 +25,19 @@ class VoicePolicyTests(unittest.TestCase):
         for text in ("Athena", "What is the weather?", "I was talking about Athena",
                      "I said Hey Athena yesterday", "Okay Athena"):
             self.assertIsNone(match(text))
+
+    def test_wake_pending_once(self):
+        from athena import wake
+        from unittest.mock import patch
+        with patch.object(wake.events,"publish"),patch.object(wake,"on_wake",[]),patch.dict(wake.state,{"last_wake":0}):
+            wake._fire("open Spotify")
+            self.assertEqual(wake.take_pending(),"open Spotify")
+            self.assertIsNone(wake.take_pending())
+
+    def test_native_input_rate_fallback(self):
+        from athena import wake
+        class Fake:
+            def query_devices(self,device,kind):return {"default_samplerate":48000}
+            def check_input_settings(self,**kw):
+                if kw["samplerate"]==16000:raise ValueError("unsupported rate")
+        self.assertEqual(wake.input_config(Fake(),"3"),(3,48000))

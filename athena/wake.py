@@ -22,6 +22,34 @@ state: dict[str, Any] = {"running": False, "paused": False, "error": "", "last_h
 on_wake: list[Callable[[str], None]] = []
 _stop = threading.Event()
 _thread: threading.Thread | None = None
+_pending_lock = threading.Lock()
+_pending = None
+_pause_until = 0.0
+
+def take_pending():
+    """Deliver a fresh wake command once, including when the browser launches cold."""
+    global _pending
+    with _pending_lock:
+        item, _pending = _pending, None
+    return item[1] if item and time.monotonic()-item[0] <= 45 else None
+
+def paused():
+    return state["paused"] and time.monotonic() < _pause_until
+
+def input_devices():
+    import sounddevice as sd
+    return [{"index":i,"name":d["name"]} for i,d in enumerate(sd.query_devices()) if d["max_input_channels"]>0]
+
+def input_config(sd, requested=None):
+    device = None if requested in (None,"") else int(requested)
+    info = sd.query_devices(device, "input")
+    for rate in dict.fromkeys((RATE,int(info["default_samplerate"]))):
+        try:
+            sd.check_input_settings(device=device,channels=1,dtype="float32",samplerate=rate)
+            return device,rate
+        except Exception:
+            continue
+    raise RuntimeError("Selected microphone has no supported input rate")
 
 
 def available() -> bool:
@@ -57,15 +85,20 @@ def stop() -> None:
 
 
 def set_paused(paused: bool) -> None:
+    global _pause_until
     state["paused"] = bool(paused)
+    _pause_until = time.monotonic()+45 if paused else 0.0
 
 
 def _fire(command: str) -> None:
+    global _pending
     now = time.time()
     if now - state["last_wake"] < 2:
         return
     state["last_wake"] = now
-    events.publish("wake", command=command)
+    with _pending_lock:
+        _pending = (time.monotonic(),command)
+    events.publish("wake")
     for cb in on_wake:
         try:
             cb(command)
@@ -86,7 +119,7 @@ def _run() -> None:
     audio_q: queue.Queue = queue.Queue(maxsize=80)
 
     def callback(indata, frames, t, status):
-        if state['paused'] or state['guard_paused']:
+        if paused() or state['guard_paused']:
             return
         try:
             audio_q.put_nowait(indata[:, 0].copy())
@@ -98,23 +131,41 @@ def _run() -> None:
     last_policy = -100.0
     protected = False
     try:
-        with sd.InputStream(samplerate=RATE, channels=1, dtype="float32", blocksize=BLOCK, callback=callback):
-            state.update(running=True, error="")
+        from . import store
+        device,rate = input_config(sd,store.get_settings().get("custom_v2_wake_device"))
+        block = int(rate*0.03)
+        with sd.InputStream(device=device,samplerate=rate, channels=1, dtype="float32", blocksize=block, callback=callback) as stream:
+            state.update(running=True, error="", input_rate=rate)
+            suspended=False
             while not _stop.is_set():
                 now = time.monotonic()
                 if now - last_policy >= 2:
                     protected = v2_voice.protected()
                     state["guard_paused"] = not v2_voice.wake_allowed(protection=protected)
                     last_policy = now
+                blocked = paused() or state["guard_paused"]
+                if blocked:
+                    if not suspended:
+                        stream.stop()
+                        suspended=True
+                    speech,in_speech,pre_roll=[],False,[]
+                    while not audio_q.empty():
+                        try: audio_q.get_nowait()
+                        except queue.Empty: break
+                    _stop.wait(0.15)
+                    continue
+                if suspended:
+                    stream.start()
+                    suspended=False
                 try:
                     chunk = audio_q.get(timeout=0.5)
                 except queue.Empty:
                     continue
-                if state["paused"] or state["guard_paused"]:
+                if paused() or state["guard_paused"]:
                     speech, in_speech, pre_roll = [], False, []
                     continue
                 rms = float(np.sqrt(np.mean(chunk * chunk)))
-                threshold = max(0.012, noise * 3.0)
+                threshold = max(0.004, min(0.035,noise * 2.5))
                 if rms > threshold:
                     if not in_speech:
                         in_speech, speech = True, list(pre_roll)
@@ -126,23 +177,25 @@ def _run() -> None:
                     if silence > 12:  # ~360 ms pause = end of phrase
                         audio = np.concatenate(speech)
                         in_speech, speech = False, []
-                        dur = len(audio) / RATE
+                        dur = len(audio) / rate
+                        if rate != RATE:
+                            audio = np.interp(np.arange(int(dur*RATE))*rate/RATE,np.arange(len(audio)),audio).astype(np.float32)
                         if 0.35 < dur < 7:
                             segments, _ = model.transcribe(audio, language="en", beam_size=1, vad_filter=False,
                                                            initial_prompt="Hey Athena.")
                             text = " ".join(s.text for s in segments).strip()
                             # Do not retain ambient conversations. Only show recognized addresses.
                             protected = v2_voice.protected()
-                            if state["paused"] or not v2_voice.wake_allowed(protection=protected):
+                            if paused() or not v2_voice.wake_allowed(protection=protected):
                                 continue
                             command = match(text)
                             if command is not None and (not protected or v2_voice.strict_address(text)):
-                                state["last_heard"] = text
+                                state["last_heard"] = "Hey Athena"
                                 _fire(command)
                 else:
                     noise = 0.97 * noise + 0.03 * rms
                     pre_roll = (pre_roll + [chunk])[-10:]
-                if in_speech and len(speech) > 7 * RATE / BLOCK:
+                if in_speech and len(speech) > 7 * rate / block:
                     in_speech, speech = False, []  # too long to be a wake phrase
     except Exception as exc:
         state["error"] = f"Microphone error: {exc}"

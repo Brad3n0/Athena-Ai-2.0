@@ -2225,6 +2225,8 @@ $('#micTest').onclick = async () => {
   btn.disabled = true;
   let loudest = 0;
   try {
+    await pauseWake(true);
+    await sleep(250);
     await mic.open();
     loadMics(); // names show up once the mic is allowed
     note.textContent = 'Say something like "Hey Athena, what time is it?"';
@@ -2248,7 +2250,7 @@ $('#micTest').onclick = async () => {
     note.textContent = micHelp(err);
   } finally {
     btn.disabled = false;
-    if (!state.voice?.active) mic.close();
+    if (!state.voice?.active) {mic.close();pauseWake(false);}
   }
 };
 
@@ -2691,13 +2693,30 @@ function voiceTick() {
   } else b.hits = 0;
 }
 
-$('#voiceBtn').onclick = () => startVoice();
+$('#voiceBtn').onclick = () => {speaker.unlock();startVoice();};
+$('#voiceFinish').onclick = () => mic.finish();
+$('#voiceQuickForm').onsubmit = async e=>{
+  e.preventDefault();
+  const input=$('#voiceQuickInput'),text=input.value.trim();
+  if(!text||!state.voice.active||state.abort||state.voice.typedBusy)return;
+  input.value='';state.voice.typedBusy=true;
+  state.voice.wakeUp?.();
+  state.voice.listenAbort?.abort();
+  speaker.stop();
+  setVoiceCaption(text,'you');setVoiceState('thinking');
+  try{
+    await sendMessage(text,{voice:false});
+    const reply=[...state.chat.messages].reverse().find(m=>m.role==='assistant');
+    if(reply&&state.voice.active)setVoiceCaption(splitThinking(reply).content,'athena');
+  }finally{state.voice.typedBusy=false;}
+};
+$('#voiceScreen').onclick=()=>{$('#voiceQuickInput').value="What is on my screen? Describe the visible object or window.";$('#voiceQuickForm').requestSubmit();};
 $('#voiceEnd').onclick = endVoice;
 $('#voiceMute').onclick = () => {
   mic.muted = !mic.muted;
   $('#voiceMute').classList.toggle('off', mic.muted);
   if (mic.muted) { state.voice.listenAbort?.abort(); setVoiceState('muted'); }
-  else if (!speaker.speaking && !state.abort) setVoiceState('listening');
+  else if (!speaker.speaking && !state.abort) {speaker.unlock();setVoiceState('listening');}
 };
 $('#avatarStage').onclick = () => {
   if (state.voice.sleeping) { state.voice.wakeUp?.(); return; }
@@ -2724,20 +2743,22 @@ async function startVoice(firstCommand = '', { popup = false } = {}) {
   if (typeof firstCommand !== 'string') firstCommand = '';
   if (state.voice.active) return;
   if (state.abort) { toast('Finish the current chat reply or press Stop before starting voice.'); return; }
-  if (!state.status.ollama) { toast('Ollama is not running.', 'error'); return; }
+  if (!state.status.ollama) {await refreshStatus();await refreshModels();}
+  if (!state.status.ollama) { toast('Athena’s local AI engine is not ready. Check Brain & models.', 'error'); return; }
   const model = pickDefaultModel('voice');
   if (!model) { toast('Download a model first (Settings → Brain & models).', 'error'); return; }
-  warmModel(model, { quiet: true }); // start loading it while the microphone starts
+  if(!state.status.gameguard?.protected)warmModel(model, { quiet: true }); // no speculative model load during a game
   state.voice.active = true;
   const session = state.voice.session = (globalThis.crypto?.randomUUID?.() || ('voice-' + Date.now() + '-' + Math.random().toString(36).slice(2)));
-  const heartbeat = () => api('/api/v2/voice-session', json('POST', { session, active: true })).catch(() => {});
+  const heartbeat = () => {api('/api/v2/voice-session', json('POST', { session, active: true })).catch(() => {});if(!state.voice.sleeping)pauseWake(true);};
   heartbeat();
   state.voice.heartbeat = setInterval(heartbeat, 10000);
   state.voice.chimeNext = true;
   state.voice.barge = { hits: 0 };
   state.voice.silent = 0;
   state.voice.sleeping = false;
-  pauseWake(true);
+  await pauseWake(true);
+  await sleep(250);
   mic.muted = false;
   $('#voiceMute').classList.remove('off');
   // The same original VoiceOrb is used in both layouts; only the surrounding panel changes.
@@ -2748,17 +2769,18 @@ async function startVoice(firstCommand = '', { popup = false } = {}) {
   showAvatar();
   requestAnimationFrame(voiceTick);
   setVoiceState('listening', 'Starting microphone…');
-  await voicesReady();
+  voicesReady();
   try {
     if (state.status.whisper) await mic.open();
   } catch (e) {
     toast(micHelp(e), 'error', { ms: 9000 });
-    endVoice();
-    return;
+    mic.muted=true;
+    $('#voiceMute').classList.add('off');
+    setVoiceState('muted',micHelp(e));
   }
   speaker.onStart = () => state.voice.active && setVoiceState('speaking');
   speaker.onEnd = () => state.voice.active && state.abort && setVoiceState('thinking');
-  if (state.settings.persona === 'companion' && !state.chat.messages.length && !firstCommand) {
+  if (!mic.muted && state.settings.persona === 'companion' && !state.chat.messages.length && !firstCommand) {
     const n = state.settings.user_name ? `, ${state.settings.user_name}` : '';
     const hi = [
       `Mmm, there you are${n}. I was hoping you'd come talk to me.`,
@@ -2782,6 +2804,7 @@ async function startVoice(firstCommand = '', { popup = false } = {}) {
 
 function endVoice() {
   state.voice.active = false;
+  state.voice.typedBusy=false;
   clearInterval(state.voice.heartbeat);
   if (state.voice.session) {
     api('/api/v2/voice-session', json('POST', { session: state.voice.session, active: false })).catch(() => {});
@@ -2801,7 +2824,7 @@ function endVoice() {
 
 async function voiceLoop() {
   while (state.voice.active) {
-    if (mic.muted) { await sleep(200); continue; }
+    if (mic.muted || state.voice.typedBusy) { await sleep(200); continue; }
     setVoiceState('listening');
     const abort = new AbortController();
     state.voice.listenAbort = abort;
@@ -2809,6 +2832,7 @@ async function voiceLoop() {
     try {
       if (state.status.whisper) {
         if (state.voice.chimeNext !== false) listenChime('start');
+        await mic.open();
         const blob = await mic.record({ signal: abort.signal });
         state.voice.chimeNext = !!blob; // no chime again after a silent timeout
         state.voice.silent = blob || abort.signal.aborted ? 0 : state.voice.silent + 1;
@@ -2821,11 +2845,14 @@ async function voiceLoop() {
         text = await browserRecognize({ signal: abort.signal, lang: state.settings.language });
       }
     } catch (e) {
+      if(abort.signal.aborted)continue;
+      mic.muted=true;$('#voiceMute').classList.add('off');
+      setVoiceState('muted',e.message+' · Unmute to retry or type below.');
       toast(e.message, 'error');
-      await sleep(1500);
       continue;
     }
     if (!state.voice.active) break;
+    if(abort.signal.aborted||state.voice.typedBusy)continue;
     text = text.trim();
     if (!text || /^[\s.,!?]*$/.test(text)) continue;
     if (/^(stop|goodbye|bye|end (the )?(voice )?chat)[.!]?$/i.test(text)) { speaker.reset(); speaker.say('Talk soon!'); await speaker.done(); endVoice(); break; }
@@ -3874,18 +3901,22 @@ function connectEvents() {
     else if (ev.type === 'alert') showAlert(ev);
     else if (ev.type === 'briefing') startBriefing();
     else if (ev.type === 'wake') {
-      if (state.voice.sleeping) { state.voice.wakeUp?.(); return; }
-      if (state.voice.active) return;
-      chime();
-      startVoice(ev.command || '', { popup: true });
+      handleWake();
     }
     else if (ev.type === 'start_voice') startVoice('', { popup: true });
   };
 }
 
+async function handleWake(openWithoutCommand=false){
+  const data=await api('/api/wake/claim',json('POST',{})).catch(()=>({command:null}));
+  if(data.command===null&&!openWithoutCommand)return;
+  if(state.voice.sleeping){state.voice.wakeUp?.();return;}
+  if(state.voice.active)return;
+  startVoice(data.command||'',{popup:true});
+}
 function pauseWake(paused) {
-  if (!state.settings.wake_enabled) return;
-  fetch('/api/wake/pause', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paused }) }).catch(() => {});
+  if (!state.settings.wake_enabled) return Promise.resolve();
+  return fetch('/api/wake/pause', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paused }) }).catch(() => {});
 }
 
 // ------------------------------------------------------------ morning briefing
@@ -4088,12 +4119,23 @@ $('#testHome').onclick = () => testIntegration('home', '#homeStatus');
 async function refreshWake() {
   const w = await api('/api/wake').catch(() => null);
   if (!w) return;
+  const native=await api('/api/wake/inputs').catch(()=>({devices:[]}));
+  const sel=$('#wakeDevice');
+  if(sel && document.activeElement!==sel){
+    sel.replaceChildren(new Option('Windows default',''));
+    for(const d of native.devices||[])sel.add(new Option(d.name,String(d.index)));
+    sel.value=String(state.settings.custom_v2_wake_device??'');
+  }
   $('#wakeStatus').innerHTML = !w.available ? 'Needs the voice add-on — run install-voice.bat, then restart Athena.'
     : w.error ? `<span class="status-bad">${escapeHtml(w.error)}</span>`
     : w.guard_paused ? 'GameGuard: hands-free recognition paused; use the voice button to talk.'
     : w.running ? `<span class="status-ok">● Listening for “Hey Athena”</span>${w.last_heard ? ` · last heard: “${escapeHtml(w.last_heard)}”` : ''}`
     : state.settings.wake_enabled ? 'Starting…' : 'Off';
 }
+$('#wakeDevice').onchange=async e=>{
+  await saveSettings({custom_v2_wake_device:e.target.value});
+  toast('Native wake microphone saved. Restart Athena to use this input.');
+};
 async function refreshDesktop() {
   const d = await api('/api/desktop').catch(() => null);
   if (!d) return;
@@ -4940,7 +4982,7 @@ async function init() {
   $('#lockBtn').hidden = !state.settings.pin_set;
   if (new URLSearchParams(location.search).get('voice') === '1') {
     history.replaceState(null, '', location.pathname);
-    startVoice('', { popup: true });
+    handleWake(true);
   }
 
   // Reconnect automatically if Ollama starts later, and pick up newly pulled models.

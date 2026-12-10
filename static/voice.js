@@ -14,7 +14,8 @@ export class Mic {
   }
 
   async open() {
-    if (this.stream) return;
+    if (this.stream?.getAudioTracks().some(t=>t.readyState==='live') && this.ctx?.state==='running') return;
+    if(this.stream) this.close();
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error('Microphone needs a secure page. Open Athena at http://localhost:8765 on this PC.');
     }
@@ -22,10 +23,16 @@ export class Mic {
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({ audio: this.deviceId ? { ...audio, deviceId: { exact: this.deviceId } } : audio });
     } catch (e) {
-      if (!this.deviceId || e.name !== 'OverconstrainedError') throw e;
+      if (!this.deviceId || !['OverconstrainedError','NotFoundError'].includes(e.name)) throw e;
       this.stream = await navigator.mediaDevices.getUserMedia({ audio }); // the chosen mic was unplugged: use the default
     }
-    this.ctx = new AudioContext();
+    try {
+      this.ctx = new AudioContext();
+      if(this.ctx.state!=='running'){
+        await Promise.race([this.ctx.resume(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('Audio is suspended. Click the microphone button again to allow audio.')),2500))]);
+      }
+      if(this.ctx.state!=='running')throw new Error('Microphone audio context is not running.');
+    }catch(e){this.close();throw e;}
     const src = this.ctx.createMediaStreamSource(this.stream);
     this.analyser = this.ctx.createAnalyser();
     this.analyser.fftSize = 1024;
@@ -52,33 +59,38 @@ export class Mic {
    * Resolves to a Blob, or null if nothing was said / it was cancelled.
    */
   record({ onLevel, silenceMs = 1100, maxMs = 45000, waitMs = 20000, signal } = {}) {
-    return new Promise((resolve) => {
+    return new Promise((resolve,reject) => {
+      if(signal?.aborted){resolve(null);return;}
+      if(!this.stream?.getAudioTracks().some(t=>t.readyState==='live')){reject(new Error('Microphone disconnected. Reopen voice or select an input in Settings.'));return;}
       const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
       const rec = new MediaRecorder(this.stream, mime ? { mimeType: mime } : undefined);
       const chunks = [];
       const t0 = performance.now();
-      let spoke = false, lastVoice = t0, noise = 0.01, calib = [], timer, cancelled = false;
+      let spoke = false, lastVoice = t0, noise = 0.002, calib = [], timer, cancelled = false, forced = false, peak = 0;
+      const cleanup=()=>{clearInterval(timer);signal?.removeEventListener('abort',abort);this._stop=null;onLevel?.(0);};
+      const stop = () => {if(rec.state!=='inactive')rec.stop();};
+      const abort=()=>{cancelled=true;stop();};
 
       rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
       rec.onstop = () => {
-        clearInterval(timer);
-        onLevel?.(0);
-        resolve(spoke && !cancelled && chunks.length ? new Blob(chunks, { type: rec.mimeType }) : null);
+        cleanup();
+        resolve((spoke || forced || peak>=0.003) && !cancelled && chunks.length ? new Blob(chunks, { type: rec.mimeType }) : null);
       };
-      const stop = () => rec.state !== 'inactive' && rec.stop();
-      this._stop = stop;
-      signal?.addEventListener('abort', () => { cancelled = true; stop(); }, { once: true });
+      rec.onerror = e=>{cancelled=true;cleanup();stop();reject(e.error||new Error('Microphone recording failed'));};
+      this._stop = ()=>{forced=true;stop();};
+      signal?.addEventListener('abort',abort,{once:true});
 
       rec.start(250);
       timer = setInterval(() => {
         const now = performance.now();
         const lvl = this.muted ? 0 : this.level();
-        onLevel?.(Math.min(1, lvl * 12));
-        if (now - t0 < 350) { calib.push(lvl); return; }
+        peak=Math.max(peak,lvl);
+        onLevel?.(Math.min(1, lvl * 20));
+        if (now - t0 < 350) { calib.push(lvl); if(lvl>=0.008){spoke=true;lastVoice=now;} return; }
         // Background noise = the quietest moments of the first third of a second. (Using the average meant that
         // talking straight away was mistaken for noise, and then nothing quieter than a shout counted as speech.)
-        if (calib.length) { noise = Math.min(0.02, Math.max(0.004, Math.min(...calib))); calib = []; }
-        const threshold = Math.min(0.045, Math.max(0.011, noise * 2.4));
+        if (calib.length) { noise = Math.min(0.012, Math.max(0.001, Math.min(...calib))); calib = []; }
+        const threshold = Math.min(0.025, Math.max(0.003, noise * 2.4));
         if (lvl > threshold) { spoke = true; lastVoice = now; }
         if ((spoke && now - lastVoice > silenceMs) || now - t0 > maxMs || (!spoke && now - t0 > waitMs)) stop();
       }, 50);
@@ -258,8 +270,7 @@ export class Speaker {
     if (item.gen !== this.gen) return; // stopped meanwhile
     if (!buffer) { // fall back to the system voice for this sentence
       this.playing = null;
-      this.pending--;
-      this._say(item.text);
+      this._speakSystem(item.text);
       if (!this.playing) this._playNext();
       return;
     }

@@ -447,12 +447,16 @@ class Service:
 
 async def start(backend):
     global _service
+    from . import v2_inbox
+    v2_inbox.start()
     _service = Service(backend)
     _service.task = asyncio.create_task(_service.loop())
 
 
 async def stop():
     global _service
+    from . import v2_inbox
+    v2_inbox.stop()
     if _service and _service.task:
         _service.task.cancel()
         await asyncio.gather(_service.task, return_exceptions=True)
@@ -483,6 +487,34 @@ async def voice_session(req: VoiceSessionRequest):
         _voice_sessions.pop(req.session, None)
     return {"ok": True}
 
+
+class EchoReminder(BaseModel):
+    text: str = Field(min_length=1,max_length=300)
+    at: str = Field(min_length=1,max_length=40)
+
+class EchoConnection(BaseModel):
+    enabled: bool
+
+@router.get("/echo/day")
+async def echo_day():
+    from . import scheduler,v2_inbox
+    return {"reminders":[scheduler.describe(r) for r in scheduler.pending()[:30]],
+            "outlook":v2_inbox.snapshot()}
+
+@router.post("/echo/reminder")
+async def echo_reminder(req: EchoReminder):
+    from . import scheduler
+    try:
+        return scheduler.describe(scheduler.add(req.text,scheduler.parse_when(req.at)))
+    except ValueError as exc:
+        raise HTTPException(400,str(exc)) from exc
+
+@router.post("/echo/outlook")
+async def echo_outlook(req: EchoConnection):
+    from . import v2_inbox
+    store.update_settings({"custom_v2_outlook_read":req.enabled})
+    v2_inbox.request_refresh()
+    return {"enabled":req.enabled}
 
 @router.get("/status")
 async def status():

@@ -1103,6 +1103,10 @@ async def pick_vision_model() -> str | None:
         return chosen or None
     if chosen and chosen in names:
         return chosen
+    # The built-in brain can advertise vision even when its display name is ATH-X.
+    from . import engine
+    if engine.wanted() and engine.brain_files()[1] and names:
+        return names[0]
     for hint in VISION_HINTS:
         hit = next((n for n in names if hint in n), None)
         if hit:
@@ -1113,11 +1117,14 @@ async def pick_vision_model() -> str | None:
 async def look_at_screen(question: str = "") -> dict[str, Any]:
     from . import pc
 
+    if not store.get_settings().get("screen_enabled",True):
+        return {"error":"Screen access is disabled in Settings."}
     model = await pick_vision_model()
     if not model:
         return {"error": "Looking at the screen needs a vision model. Download 'qwen3-vl:8b' (or 'gemma3:4b' for smaller PCs) in Settings → Brain & models."}
     try:
-        image = await run_in_threadpool(pc.screenshot)
+        from . import desktop
+        image = await run_in_threadpool(desktop.capture_screen)
     except pc.PCError as exc:
         return {"error": str(exc)}
     prompt = ("Describe what is on this computer screen in detail: the apps and windows, any visible text, "
@@ -3117,7 +3124,22 @@ settings_hooks.append(_wake_settings_hook)
 async def wake_status():
     from . import wake
 
-    return {"available": wake.available(), **{k: v for k, v in wake.state.items() if k != "last_wake"}}
+    return {"available": wake.available(), **{k: v for k, v in wake.state.items() if k != "last_wake"}, "paused":wake.paused()}
+
+@app.post("/api/wake/claim")
+async def wake_claim(request: Request):
+    from . import wake
+    if not request.client or request.client.host not in ("127.0.0.1","::1","localhost"):
+        raise HTTPException(403,"Wake commands are local to this PC")
+    return {"command":wake.take_pending()}
+
+@app.get("/api/wake/inputs")
+async def wake_inputs():
+    from . import wake
+    try:
+        return {"devices":await run_in_threadpool(wake.input_devices)}
+    except Exception:
+        return {"devices":[],"error":"Native microphone devices unavailable. Check voice installation."}
 
 
 @app.post("/api/wake/pause")

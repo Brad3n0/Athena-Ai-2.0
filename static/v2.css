@@ -43,3 +43,5 @@
 #v2Workspace #v2StudioFiles {margin-bottom:24px;}
 .studio-chat-card {border:1px solid var(--border);border-radius:12px;padding:12px;display:grid;gap:8px;}
 .studio-chat-card button,.studio-chat-card a {display:inline-block;margin-right:8px;}
+
+.echo-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.echo-dashboard{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0 24px}.echo-dashboard>section{border:1px solid var(--border);border-radius:14px;padding:14px;min-width:0}.echo-dashboard h4{margin:0 0 10px;color:var(--accent)}.echo-dashboard p{font-size:12px;color:var(--text-2);overflow-wrap:anywhere}.echo-item{border-bottom:1px solid var(--border);padding:8px 0;font-size:13px;overflow-wrap:anywhere}.echo-item p{margin:4px 0}.echo-dashboard form{display:grid;gap:8px;margin-top:12px}.echo-dashboard form input{min-width:0;background:var(--bg-input);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px}.echo-dashboard #echoMail,.echo-dashboard #echoAgenda{max-height:240px;overflow:auto}@media(max-width:600px){.echo-dashboard{grid-template-columns:1fr}}

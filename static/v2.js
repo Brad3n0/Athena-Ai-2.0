@@ -129,7 +129,8 @@ async function refresh() {
   if (refreshing || !dialog.open) return;
   refreshing=true;
   try {
-    const [s,j,p]=await Promise.all([api('v2/status'),api('v2/jobs'),api('v2/profiles')]);
+    const [s,j,p,day]=await Promise.all([api('v2/status'),api('v2/jobs'),api('v2/profiles'),api('v2/echo/day')]);
+    renderDay(day);
     if(!dialog.open)return;
     if (!setting && !guardDirty && !['v2Games','v2Mode','v2Reserve','v2Cap','v2Protect','v2Discord'].includes(document.activeElement?.id)) {$('v2Protect').checked=s.protect;$('v2Discord').checked=s.discord_guard;$('v2Mode').value=s.mode||'auto';$('v2Games').value=(s.games||[]).join('\n');$('v2Reserve').value=s.storage?.reserve_gib||20;$('v2Cap').value=s.storage?.model_cap_gib||35;}
     $('v2Adaptive').textContent=(s.adaptive?.profile||'assistant')+(s.adaptive?.foreground?' · '+s.adaptive.foreground:'');
@@ -231,3 +232,22 @@ async function refreshStudioCards(){
   }finally{cardPollBusy=false;}
 }
 setInterval(refreshStudioCards,5000);
+
+function renderDay(day){
+  const a=$('echoAgenda'),m=$('echoMail'),o=day.outlook;
+  if(changed(a,[day.reminders,o.agenda])){
+    a.replaceChildren();
+    if(!day.reminders.length&&!o.agenda.length)a.append(node('p','Nothing upcoming yet. Add a reminder or connect Outlook.'));
+    for(const r of day.reminders){const item=node('div','');item.className='echo-item';item.append(node('strong',r.text),node('p',r.when));a.append(item);}
+    for(const r of o.agenda){const item=node('div','');item.className='echo-item';item.append(node('strong',r.title),node('p',r.when));a.append(item);}
+  }
+  if(changed(m,[o.status,o.mail,o.checked])){
+    m.replaceChildren(node('p',o.status));
+    if(o.checked)m.append(node('p','Last checked '+new Date(o.checked*1000).toLocaleTimeString()));
+    for(const r of o.mail){const item=node('div','');item.className='echo-item';item.append(node('strong',r.subject),node('p',r.sender+' · '+r.received));m.append(item);}
+  }
+  if(document.activeElement!==$('echoOutlook'))$('echoOutlook').checked=o.enabled;
+}
+$('echoRefresh').onclick=refresh;
+$('echoOutlook').onchange=async e=>{try{await api('v2/echo/outlook','POST',{enabled:e.target.checked});message('Outlook preference saved.');await refresh();}catch(e){message(e.message);}};
+$('echoReminderForm').onsubmit=async e=>{e.preventDefault();try{await api('v2/echo/reminder','POST',{text:$('echoReminderText').value,at:$('echoReminderAt').value});$('echoReminderText').value='';message('Reminder saved.');await refresh();}catch(e){message(e.message);}};

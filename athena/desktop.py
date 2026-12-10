@@ -132,8 +132,9 @@ class DesktopApp:
             return
         PROFILE_DIR.mkdir(parents=True, exist_ok=True)
         self.proc = subprocess.Popen([
-            self.browser, f"--app={url}", f"--user-data-dir={PROFILE_DIR}", "--window-size=1150,820",
-            "--autoplay-policy=no-user-gesture-required", "--use-fake-ui-for-media-stream",  # auto-allow the mic for Athena
+            self.browser, f"--app={url}", f"--user-data-dir={PROFILE_DIR}",
+            "--window-size=420,540" if voice else "--window-size=1150,820",
+            "--autoplay-policy=no-user-gesture-required", # microphone permission remains under the user's control
             "--no-first-run", "--no-default-browser-check", "--disable-features=Translate",
         ])
 
@@ -147,6 +148,24 @@ class DesktopApp:
     def close_window(self) -> None:
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
+
+
+def capture_screen():
+    """Hide Athena's own desktop window for an explicitly requested screen capture."""
+    from . import pc
+    windows = []
+    if WIN:
+        user32 = ctypes.windll.user32
+        windows = [h for h in _windows_with_title(TITLE) if not user32.IsIconic(h)]
+        for h in windows:
+            user32.ShowWindow(h,6)
+        if windows:
+            time.sleep(0.25)
+    try:
+        return pc.screenshot()
+    finally:
+        for h in windows:
+            _bring_to_front(h)
 
 
 # --------------------------------------------------------------- startup
@@ -357,6 +376,8 @@ def main(host: str = "127.0.0.1", port: int = 8765, hidden: bool = False) -> Non
 
     # Hook Athena's background features into the desktop.
     wake.on_wake.append(lambda command: app.show(voice=True) if not app.window_open() else app.show())
+    from . import v2_inbox
+    v2_inbox.on_notice = lambda count: app.notify(f"{count} new unread email(s). Open Echo to review.", "Athena Echo") if not app.window_open() else None
     scheduler.on_fire.append(lambda r: None if app.window_open() else app.notify(f"⏰ {r['text']}", "Athena reminder"))
 
     config = uvicorn.Config(server.app, host=host, port=port, log_level="warning")

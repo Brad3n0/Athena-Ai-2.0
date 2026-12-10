@@ -264,6 +264,8 @@
   <div class="avatar-stage" id="avatarStage" title="Tap to interrupt"></div>
   <div class="voice-state" id="voiceState">Starting…</div>
   <div class="voice-caption" id="voiceCaption"></div>
+  <form id="voiceQuickForm" class="voice-quick-form"><input id="voiceQuickInput" aria-label="Type a request to Athena" placeholder="Ask Athena…" autocomplete="off"><button type="submit" class="ghost">Send</button></form>
+  <div class="voice-quick-actions"><button type="button" class="ghost" id="voiceFinish">Done speaking</button><button type="button" class="ghost" id="voiceScreen">Look at screen</button></div>
   <div class="voice-controls">
     <button class="round" id="voiceMute" title="Mute microphone">
       <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg>
@@ -437,6 +439,8 @@
 
         <h3>“Hey Athena”</h3>
         <label class="check"><input type="checkbox" id="setWake" /> Listen for “Hey Athena” and start talking hands-free</label>
+        <label>Background wake microphone<select id="wakeDevice"><option value="">Windows default</option></select></label>
+        <p class="muted small">Voice chat uses the microphone above; wake listening uses the Windows input selected here. Restart after changing the wake input.</p>
         <p class="muted small" id="wakeStatus"></p>
         <h3>Voice &amp; GameGuard</h3>
         <label class="check"><input type="checkbox" data-setting="custom_v2_wake_protected" /> Keep hands-free wake recognition active while GameGuard is protecting games or Discord (requires “Hey Athena”)</label>
@@ -906,6 +910,9 @@
       </form>
     </section>
     <section class="v2-panel" id="v2EchoPanel" role="tabpanel" aria-labelledby="v2TabEcho" hidden>
+      <div class="echo-heading"><div><h3>Echo · your day</h3><p class="v2-note">Quiet background assistant · reminders, inbox and scheduled tasks.</p></div><button type="button" class="ghost" id="echoRefresh">Refresh</button></div>
+      <div class="echo-dashboard"><section><h4>School &amp; calendar</h4><div id="echoAgenda">Loading…</div><form id="echoReminderForm"><input id="echoReminderText" aria-label="Reminder" placeholder="Assignment, exam or event" maxlength="300" required><input id="echoReminderAt" aria-label="Reminder date and time" type="datetime-local" required><button type="submit" class="ghost">Add reminder</button></form></section>
+      <section><h4>Inbox</h4><div id="echoMail">Not connected</div><label class="check"><input type="checkbox" id="echoOutlook"> Read unread mail &amp; calendar from running classic Outlook</label><p class="v2-note">Read-only · local Windows profile. New Outlook, Gmail and Canvas are not directly connected. Quiet checks pause while gaming.</p></section></div>
       <h3>Your Echoes</h3>
       <p class="v2-note">Persistent agents run one scheduled occurrence at a time, keep their own instructions and optional memory, and wait for GameGuard. Research Echoes search only the exact public query you approve; system Echoes sample CPU and RAM. No general command execution. Pausing or deleting stops future occurrences, not a task already running.</p>
       <div id="v2Profiles"></div>
