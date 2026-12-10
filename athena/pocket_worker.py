@@ -11,7 +11,7 @@ from pathlib import Path
 VOICES = ("eve", "jane", "mary")
 ROOT = Path(__file__).resolve().parent.parent
 PACK = ROOT / "models" / "pocket-voice"
-os.environ.setdefault("HF_HOME", str(PACK / "hf"))
+os.environ["HF_HOME"] = str(PACK / "hf")
 os.environ.setdefault("OMP_NUM_THREADS", "2")
 os.environ.setdefault("MKL_NUM_THREADS", "2")
 
@@ -37,7 +37,9 @@ def synthesize(model, states, text, voice):
 
 def main():
     preparing = "--prepare" in sys.argv
-    if not preparing:
+    if preparing:
+        os.environ.pop("HF_HUB_OFFLINE", None)
+    else:
         os.environ["HF_HUB_OFFLINE"] = "1"
     out = sys.stdout
     with contextlib.redirect_stdout(sys.stderr):
