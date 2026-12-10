@@ -51,3 +51,9 @@ def reasoning_level(requested, text, *, complex_context=False):
         if not re.search(r"\b(?:my|our|this|that|it|today|latest|current)\b", text, re.I):
             return "quick"
     return "cognition"
+
+
+def standalone_reflex(text):
+    """Only discard older context for unmistakably standalone greetings or arithmetic."""
+    text=str(text or "").strip()
+    return is_greeting(text) or bool(re.fullmatch(r"(?:what is |calculate )?[-+]?\d+(?:\.\d+)?\s*[+\-*/×÷]\s*[-+]?\d+(?:\.\d+)?[? ]*",text,re.I))
