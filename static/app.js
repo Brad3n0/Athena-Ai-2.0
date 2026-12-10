@@ -1500,7 +1500,8 @@ function stepHtml(t, i, openSteps) {
     const statusText = escapeHtml(r.message || r.status || '');
     const link = r.status === 'done' && r.download === '/api/v2/files/' + r.job_id
       ? `<a class="side-link" href="/api/v2/files/${r.job_id}" download>Download ${escapeHtml((r.format||'file').toUpperCase())}</a>` : '';
-    return `<div class="step studio-chat-card" data-studio-id="${r.job_id}"><strong>${escapeHtml(r.title||'Studio document')}</strong><div class="small">${statusText}</div><div>${link}<button type="button" class="ghost" data-unified-v2="v2TabStudio">Open Studio · files &amp; progress</button></div></div>`;
+    const open=link? `<button type="button" class="ghost" data-studio-open="${r.job_id}">Open file</button>`:'';
+    return `<div class="step studio-chat-card" data-studio-id="${r.job_id}"><strong>${escapeHtml(r.title||'Studio document')}</strong><div class="small">${statusText}</div><div>${link}${open}<button type="button" class="ghost" data-unified-v2="v2TabStudio">Open Studio · files &amp; progress</button></div></div>`;
   } else if (r?.results?.length && t.name === 'web_search') {
     detail = `<ol>${r.results.map((x) => `<li><a href="${escapeHtml(x.url)}" target="_blank" rel="noopener">${escapeHtml(x.title)}</a><div class="muted small">${escapeHtml(x.snippet)}</div></li>`).join('')}</ol>`;
   } else if (r?.results?.length && t.name === 'find_files') {
@@ -1941,6 +1942,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
         model, mode, think_level: thinkLevel, research: research || undefined, auto_approve: !!chat.autoApprove, project_id: chat.project_id || null, workspace: chat.workspace?.path || null, canvas: voice ? null : canvasForChat(),
         // A long chat: the oldest part is sent as her running summary of it, not word for word.
         summary: summaryFor(chat)?.text || undefined,
+        studio_job_id: chat.messages.slice(0,-1).reverse().flatMap(m=>(m.tools||[]).slice().reverse()).find(t=>['queue_studio_document','studio_status'].includes(t.name)&&t.result?.job_id)?.result.job_id || undefined,
         messages: chat.messages.slice(summaryFor(chat)?.upto || 0, -1).map(({ role, content, images }) => ({ role, content, images })),
       }),
       signal: abort.signal,
@@ -2802,7 +2804,8 @@ async function startVoice(firstCommand = '', { popup = false } = {}) {
   if (!state.status.ollama) { toast('Athena’s local AI engine is not ready. Check Brain & models.', 'error'); return; }
   const model = pickDefaultModel('voice');
   if (!model) { toast('Download a model first (Settings → Brain & models).', 'error'); return; }
-  if(!state.status.gameguard?.protected)warmModel(model, { quiet: true }); // no speculative model load during a game
+  // A spoken command may be a direct desktop action; don't load the AI speculatively.
+  if(!firstCommand&&!popup&&state.settings.preload_model===true&&!state.status.gameguard?.protected)warmModel(model,{quiet:true});
   state.voice.active = true;
   const session = state.voice.session = (globalThis.crypto?.randomUUID?.() || ('voice-' + Date.now() + '-' + Math.random().toString(36).slice(2)));
   const heartbeat = () => {api('/api/v2/voice-session', json('POST', { session, active: true })).catch(() => {});if(!state.voice.sleeping)pauseWake(true);};
@@ -5147,3 +5150,12 @@ $('#openBrain').addEventListener('click', async () => {
      input.focus();
    }
  });
+
+document.addEventListener('click',async e=>{
+  const btn=e.target.closest('[data-studio-open]');
+  if(!btn)return;
+  btn.disabled=true;
+  try{const r=await api('/api/v2/files/'+btn.dataset.studioOpen+'/open',json('POST',{}));toast(r.message);}
+  catch(err){toast(err.message,'error');}
+  finally{btn.disabled=false;}
+});

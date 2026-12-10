@@ -70,3 +70,35 @@ def assistant_status(args):
         "permissions": {k: bool(settings.get(k)) for k in
                         ("pc_enabled", "screen_enabled", "files_enabled", "memory_enabled", "web_enabled")},
         "note": "Last GameGuard sample; unknown GPU measurements are not estimates."}
+
+def open_document(ident):
+    """Open only a verified Studio artifact. Do not use a guessed path."""
+    import os,sys,subprocess
+    from pathlib import Path
+    if not store.get_settings().get("pc_enabled",True):
+        raise ValueError("Computer control is disabled in Capabilities")
+    result=studio_status({"job_id":ident})
+    if not result.get("download"):
+        raise ValueError(result.get("error") or "No verified document is ready. Open Studio to check its status.")
+    path=Path(result["file_path"])
+    if sys.platform.startswith("win"):
+        # Prefer the installed Office executable rather than a broken Windows file association.
+        app={"docx":"WINWORD.EXE","pptx":"POWERPNT.EXE","xlsx":"EXCEL.EXE"}.get(result["format"])
+        if app:
+            import winreg
+            for root in (winreg.HKEY_CURRENT_USER,winreg.HKEY_LOCAL_MACHINE):
+                for view in (0,winreg.KEY_WOW64_64KEY,winreg.KEY_WOW64_32KEY):
+                    try:
+                        with winreg.OpenKey(root,r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\"+app,0,winreg.KEY_READ|view) as key:
+                            exe=Path(winreg.QueryValueEx(key,None)[0].strip('"'))
+                        if exe.is_file() and exe.name.lower()==app.lower():
+                            subprocess.Popen([str(exe),str(path)])
+                            return {**result,"opened":True,"message":"Sent the verified file to Microsoft Office."}
+                    except OSError:pass
+            # Do not hand an Office file to Media Player or another unrelated default.
+            subprocess.Popen(["explorer.exe","/select,",str(path)])
+            return {**result,"opened":False,"message":"Office app not found. The verified file is selected in File Explorer; use Open with Word, PowerPoint or Excel."}
+        os.startfile(str(path))
+    else:
+        raise ValueError("Open on PC is available on Windows; use Download instead.")
+    return {**result,"opened":True,"message":"Sent the verified file to the default PDF viewer."}

@@ -271,6 +271,8 @@ def copy_file(source: str, destination: str) -> dict[str, Any]:
 
 def write_file(path: str, content: str, overwrite: bool = False) -> dict[str, Any]:
     p = resolve(path, must_exist=False)
+    if p.suffix.lower() in {".docx",".pptx",".xlsx",".pdf",".doc",".ppt",".xls"}:
+        raise FileError("Office/PDF files must be created with Studio, not the plain-text writer.")
     if p.exists() and not overwrite:
         p = _unique(p)
     p.parent.mkdir(parents=True, exist_ok=True)

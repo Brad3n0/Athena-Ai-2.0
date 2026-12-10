@@ -686,6 +686,25 @@ async def chat(request: Request):
     raw_history = body.get("messages") if isinstance(body.get("messages"), list) else []
     chat_summary = str(body.get("summary") or "")[:6000]
     covered = 0
+    from . import commands,v2_doc_requests
+    last_raw=raw_history[-1] if raw_history and isinstance(raw_history[-1],dict) else {}
+    request_text=last_raw.get("content") if last_raw.get("role")=="user" and isinstance(last_raw.get("content"),str) else ""
+    explicit_doc=v2_doc_requests.request_format(request_text) if not no_tools and not body.get("research") and not last_raw.get("images") else None
+    open_doc=not no_tools and not body.get("research") and not last_raw.get("images") and v2_doc_requests.open_request(request_text)
+    # Resolve obvious direct commands before any long-chat summarization can wake the model.
+    direct=commands.match(request_text) if not no_tools and not body.get("research") and not last_raw.get("images") and not explicit_doc and not open_doc else None
+    if direct:
+        allowed={t.name for t in enabled_tools(settings)}
+        if all(name in allowed for name,_ in direct):
+            return StreamingResponse(_quick_stream(direct,settings,auto_approve),media_type="application/x-ndjson")
+        async def disabled_command():
+            yield _event("token",content="That action is disabled in Settings → Capabilities.")
+            yield _event("done",stats={})
+        return StreamingResponse(disabled_command(),media_type="application/x-ndjson")
+    if explicit_doc:
+        return StreamingResponse(_document_stream(model,request_text,explicit_doc,settings,raw_history),media_type="application/x-ndjson")
+    if open_doc:
+        return StreamingResponse(_open_document_stream(body.get("studio_job_id"),settings),media_type="application/x-ndjson")
     if len(raw_history) > 8:  # a long chat: fold the oldest part into a summary if it no longer fits
         raw_history, chat_summary, covered = await fit_history(raw_history, chat_summary, model, settings)
     history = _clean_messages(raw_history)
@@ -1014,6 +1033,10 @@ async def chat(request: Request):
                 fn = call.get("function") or {}
                 name = fn.get("name", "")
                 args = parse_args(fn.get("arguments"))
+                # Check model-generated calls against the current permission set, not just advertised schemas.
+                if name not in {t.name for t in enabled_tools(store.get_settings())} and not (code_root and name in workspace.NAMES) and not (builder and name=="new_project"):
+                    messages.append({"role":"tool","content":json.dumps({"error":"Tool disabled or unavailable"}),"tool_name":name})
+                    continue
                 step = store.new_id()
                 yield _event("tool_start", id=step, name=name, args=args)
 
@@ -1089,6 +1112,61 @@ async def chat(request: Request):
         yield _event("done", stats={})
 
     return StreamingResponse(generate(), media_type="application/x-ndjson")
+
+
+async def _document_stream(model, text, fmt, settings, history):
+    from . import v2_doc_requests as docs,v2_jarvis
+    if not settings.get("studio_enabled",True) or not settings.get("tools_enabled",True):
+        yield _event("error",message="Enable Studio exports and Tasks & reminders in Capabilities.")
+        return
+    step=store.new_id()
+    title=docs.title_for(text,fmt)
+    yield _event("tool_start",id=step,name="queue_studio_document",args={"title":title,"format":fmt})
+    try:
+        # The model supplies content only. It cannot choose a format or claim completion.
+        await make_room(model)
+        recent=[m for m in _clean_messages(history[-6:]) if m["role"]=="user"]
+        context="\n\n".join(m["content"][:10000] for m in recent[:-1])
+        response=await client.post(f"{OLLAMA}/api/chat",json={
+            "model":model,"stream":False,"keep_alive":keep_alive(settings),
+            "messages":[{"role":"system","content":docs.prompt_for(fmt)},
+                        {"role":"user","content":("Earlier user context:\n"+context+"\n\n" if context else "")+text}],
+            "options":{"num_predict":3000,"temperature":0.4}
+        },timeout=httpx.Timeout(10.0,read=300))
+        response.raise_for_status()
+        result=response.json()
+        if result.get("error"):raise ValueError(result["error"])
+        content=docs.clean_content((result.get("message") or {}).get("content") or "")
+        theme="navy_gold" if re.search(r"navy|gold",text,re.I) else "dark" if re.search(r"black|dark",text,re.I) else "default"
+        out=await v2_jarvis.queue_document({"title":title,"format":fmt,"content":content,"theme":theme},tool_ctx(settings))
+    except Exception as exc:
+        out={"error":"Document creation failed: "+str(exc)[:300]}
+    yield _event("tool",id=step,name="queue_studio_document",args={"title":title,"format":fmt},result=out)
+    if out.get("download"):
+        answer=f"Created your {fmt.upper()} file: {title}. Download it or open it using the document card."
+    elif out.get("error"):
+        answer=out["error"]
+    else:
+        answer=f"Your document is {out.get('status','not ready')}. {out.get('message','Check Studio for details.')} No download is available yet."
+    yield _event("token",content=answer)
+    yield _event("done",stats={})
+
+
+async def _open_document_stream(ident,settings):
+    from . import v2_jarvis
+    if not isinstance(ident,str):
+        yield _event("token",content="There is no verified Studio document associated with this conversation. Create one first, or open an existing file from Studio.")
+        yield _event("done",stats={})
+        return
+    step=store.new_id()
+    yield _event("tool_start",id=step,name="studio_status",args={"job_id":ident})
+    try:
+        out=await run_in_threadpool(v2_jarvis.open_document,ident)
+    except (ValueError,OSError) as exc:
+        out={"error":str(exc)}
+    yield _event("tool",id=step,name="studio_status",args={"job_id":ident},result=out)
+    yield _event("token",content=out.get("error") or out["message"])
+    yield _event("done",stats={})
 
 
 VISION_HINTS = ("qwen3-vl", "qwen2.5vl", "qwen2.5-vl", "llava", "minicpm-v", "llama3.2-vision", "moondream",

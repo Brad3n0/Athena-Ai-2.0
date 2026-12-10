@@ -61,6 +61,7 @@ function renderJobs(jobs, root=$('v2Jobs')) {
     }
     if (job.download) {
       const link=node('a','Download '+job.result.format.toUpperCase());link.href=job.download;link.download='';link.className='side-link';el.append(link);
+      const open=node('button','Open file');open.type='button';open.className='ghost';open.onclick=async()=>{try{const r=await api('v2/files/'+job.id+'/open','POST',{});message(r.message);}catch(e){message(e.message);}};el.append(open);
       const location=node('p','Saved locally: '+job.file_path);location.className='v2-file-path';el.append(location);
       const copy=node('button','Copy file path');copy.type='button';copy.className='ghost';
       copy.onclick=async()=>{try{await navigator.clipboard.writeText(job.file_path);message('File path copied. Paste into File Explorer.');}catch{message('Copy the displayed path into File Explorer.');}};el.append(copy);

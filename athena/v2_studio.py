@@ -71,3 +71,17 @@ def create_artifact(root, name, spec):
         return target
     finally:
         Path(tmp).unlink(missing_ok=True)
+
+def valid_artifact(path, fmt):
+    """Reject mislabeled plain text and incomplete Office containers."""
+    import zipfile
+    try:
+        p=Path(path)
+        if fmt=="pdf":
+            with p.open("rb") as stream:return stream.read(5)==b"%PDF-"
+        required={"docx":"word/document.xml","pptx":"ppt/presentation.xml","xlsx":"xl/workbook.xml"}.get(fmt)
+        if not required:return False
+        with zipfile.ZipFile(p) as z:
+            return {"[Content_Types].xml",required}.issubset(z.namelist())
+    except (OSError,ValueError,zipfile.BadZipFile):
+        return False

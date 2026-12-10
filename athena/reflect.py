@@ -130,7 +130,7 @@ def run(ollama: str) -> dict[str, Any]:
 def _quiet_moment() -> bool:
     from . import v2_service
     game, discord = v2_service.protection()
-    if game or discord or v2_service.background_busy():
+    if game or discord or v2_service.background_busy() or store.get_settings().get("custom_v2_pause_background",False):
         return False
     hour = datetime.now().hour
     if not (hour >= 20 or hour < 6):

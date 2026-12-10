@@ -424,8 +424,8 @@ def main(host: str = "127.0.0.1", port: int = 8765, hidden: bool = False) -> Non
     app = DesktopApp(url)
     running["active"] = True
 
-    if _port_open(port):  # Athena is already running — just show her
-        app.show()
+    if _port_open(port):  # A hidden startup must not bring an existing window forward.
+        if not hidden:app.show()
         return
 
     # Hook Athena's background features into the desktop.

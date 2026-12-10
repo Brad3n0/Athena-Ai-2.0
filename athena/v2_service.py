@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import httpx
 import psutil
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -296,7 +296,8 @@ class Service:
         if job["status"] == "done" and result and result.get("file"):
             fmt = result.get("format")
             path = self.root / (job["id"] + "." + str(fmt))
-            if fmt in EXTENSIONS and path.is_file():
+            from .v2_studio import valid_artifact
+            if fmt in EXTENSIONS and valid_artifact(path,fmt):
                 view["download"] = "/api/v2/files/" + job["id"]
                 view["file_path"] = str(path.resolve())
                 view["size_bytes"] = path.stat().st_size
@@ -641,7 +642,18 @@ async def download(job_id: str):
     if fmt not in EXTENSIONS:
         raise HTTPException(404, "File not found")
     file = (s.root / (job_id + "." + fmt)).resolve()
-    if file.parent != s.root.resolve() or not file.is_file():
+    from .v2_studio import valid_artifact
+    if file.parent != s.root.resolve() or not valid_artifact(file,fmt):
         raise HTTPException(404, "File not found")
     name = re.sub(r"[^A-Za-z0-9 _.-]", "_", result.get("title", "Athena document")).strip(" .")[:80] or "Athena document"
     return FileResponse(file, filename=name + "." + fmt)
+
+@router.post("/files/{job_id}/open")
+async def open_file(job_id: str, request: Request):
+    from . import server,v2_jarvis
+    if not server._from_this_pc(request):
+        raise HTTPException(403,"Open on PC is local-only")
+    try:
+        return await asyncio.to_thread(v2_jarvis.open_document,job_id)
+    except (ValueError,OSError) as exc:
+        raise HTTPException(400,str(exc)) from exc

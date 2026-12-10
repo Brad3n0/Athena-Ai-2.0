@@ -1,0 +1,38 @@
+"""Explicit document requests use a deterministic route, not model-selected file tools."""
+import re
+FORMATS=r"powerpoint(?: presentation)?|slide deck|pptx|word(?: document)?|docx|excel(?: spreadsheet| workbook)?|xlsx|pdf"
+PREFIX=r"^(?:(?:hey\s+)?athena[, ]+)?(?:(?:please|can you|could you|would you|i want you to)\s+)*"
+def request_format(text):
+    text=text.strip()
+    m=re.match(PREFIX+r"(?:create|make|generate|write|build|prepare|export|draft|design|produce)\b(?P<rest>.*)",text,re.I|re.S)
+    if not m:return None
+    # Avoid treating a request to explain how to create a file as a creation request.
+    hit=re.search(r"\b("+FORMATS+r")\b",m.group("rest")[:180],re.I)
+    if not hit:return None
+    val=hit.group(1).lower()
+    if val.startswith(("powerpoint","slide","pptx")):return "pptx"
+    if val.startswith(("word","docx")):return "docx"
+    if val.startswith(("excel","xlsx")):return "xlsx"
+    return "pdf"
+
+def open_request(text):
+    return bool(re.fullmatch(PREFIX+r"(?:open|launch|show me)\s+(?:the |my |that |this )?(?:file|document|powerpoint|presentation|word document|spreadsheet|pdf|last (?:file|document)|it)[.!? ]*",text.strip(),re.I))
+
+def title_for(text,fmt):
+    # A descriptive title, not a filesystem path; renderer owns the filename.
+    text=re.sub(r"\s+"," ",text.strip())
+    m=re.search(r"\b(?:about|on|covering|regarding)\s+(.+)",text,re.I)
+    value=m.group(1) if m else text
+    return value.strip(" .!?")[:110] or {"pptx":"Presentation","docx":"Document","xlsx":"Spreadsheet","pdf":"Document"}[fmt]
+
+def prompt_for(fmt):
+    layout={"pptx":"Write actual slide content. Each block is one slide: first line a short title, then 3–5 concise bullet lines. Separate slides with exactly one blank line. Do not add a title slide (renderer adds it).","docx":"Write the complete document with # headings and paragraphs separated by blank lines.","pdf":"Write the complete document with # headings and paragraphs separated by blank lines.","xlsx":"Return only valid CSV with a header row and data rows. Quote comma-containing cells."}
+    return "You are a document content writer. Output the finished content only, no markdown code fence, no file paths, no promises, no status messages. "+layout[fmt]
+
+def clean_content(text):
+    text=text.strip()
+    text=re.sub(r"<think>[\s\S]*?</think>","",text).strip()
+    if text.startswith("```") and text.endswith("```"):
+        text=re.sub(r"^```[^\n]*\n","",text)[:-3].strip()
+    if not text or len(text)<15:raise ValueError("The model did not return enough document content")
+    return text[:24000]
