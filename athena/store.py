@@ -31,6 +31,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # Default model per mode. Empty = let the UI pick the best installed one.
     "models": {"assistant": "", "code": "", "voice": "", "vision": "", "study": ""},
     "tools_enabled": True,
+    "studio_enabled": True,
+    "routines_enabled": True,
     # Abilities
     "memory_enabled": True,
     "files_enabled": True,

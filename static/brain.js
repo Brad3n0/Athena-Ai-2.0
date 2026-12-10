@@ -174,6 +174,7 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle } = {})
   async function reload() {
     try { data = await api('/api/brain'); } catch (e) { $b('sub').textContent = `OFFLINE: ${e.message}`; return; }
     map = build(data, theme);
+    hover=null;pinned=null;$b('card').hidden=true;
     paintPanels();
   }
 

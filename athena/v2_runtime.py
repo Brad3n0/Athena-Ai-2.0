@@ -149,7 +149,7 @@ class EchoQueue:
                 created+=1
         return created
 
-    def claim(self, guard: GameGuard, resources: Resources, lease_seconds=300):
+    def claim(self, guard: GameGuard, resources: Resources, lease_seconds=300, admit=None):
         if lease_seconds <= 0: raise ValueError('Invalid lease')
         now = time.time()
         with self.db() as c:
@@ -158,7 +158,7 @@ class EchoQueue:
             c.execute("UPDATE jobs SET status='review' WHERE status='running' AND lease<=?",(now,))
             if c.execute("SELECT 1 FROM jobs WHERE status='running'").fetchone(): return None
             for row in c.execute("SELECT * FROM jobs WHERE status='queued' AND due<=? ORDER BY due,id",(now,)).fetchall():
-                if guard.decide(row['tier'],resources).allowed:
+                if (admit is None or admit(json.loads(row['payload']))) and guard.decide(row['tier'],resources).allowed:
                     c.execute("UPDATE jobs SET status='running',lease=? WHERE id=?",(now+lease_seconds,row['id']))
                     return {'id':row['id'],'tier':row['tier'],'payload':json.loads(row['payload'])}
         return None

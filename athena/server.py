@@ -752,7 +752,7 @@ async def chat(request: Request):
                                  media_type="application/x-ndjson")
 
     routine = None
-    if history and history[-1]["role"] == "user" and not no_tools and settings.get("pc_enabled", True):
+    if history and history[-1]["role"] == "user" and not no_tools and settings.get("pc_enabled", True) and settings.get("routines_enabled",True):
         routine = routines_mod.match_phrase(history[-1]["content"])
 
     # Everyday commands ("open YouTube", "message Jake on Discord: ...", "pause the music") run straight away,
@@ -2108,6 +2108,9 @@ async def delete_routine(routine_id: str):
 
 @app.post("/api/routines/{routine_id}/run")
 async def run_routine_now(routine_id: str):
+    settings=store.get_settings()
+    if not settings.get("routines_enabled",True) or not settings.get("pc_enabled",True):
+        raise HTTPException(403,"Enable routines and computer control in Settings → Capabilities.")
     from . import routines
     from .tools import run_steps
 

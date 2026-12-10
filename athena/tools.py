@@ -760,6 +760,10 @@ async def run_steps(routine, ctx, on_step=None, on_start=None):
     from starlette.concurrency import run_in_threadpool
 
     from . import routines
+    settings=ctx.get("settings",{})
+    if not settings.get("routines_enabled",True) or not settings.get("pc_enabled",True):
+        raise ValueError("Routines or computer control disabled in Settings")
+    allowed={t.name for t in enabled_tools(settings)}
     said, results = [], []
     for i, step in enumerate(routine["steps"]):
         name, args = routines.step_call(step)
@@ -771,6 +775,8 @@ async def run_steps(routine, ctx, on_step=None, on_start=None):
         elif name == "wait":
             await asyncio.sleep(min(max(float(args.get("seconds") or 2), 0), 60))
             result = {"waited": args.get("seconds", 2)}
+        elif name not in allowed:
+            result={"error":"This routine step is disabled by your capability settings"}
         else:
             tool = BY_NAME.get(name)
             result = await arun_tool(name, args, ctx) if tool and tool.arun else await run_in_threadpool(run_tool, name, args)
@@ -922,11 +928,16 @@ def enabled_tools(settings: dict[str, Any]) -> list[Tool]:
         groups.add("images")
     if settings.get("ha_url") and settings.get("ha_token"):
         groups.add("home")
+    excluded=set()
+    if not settings.get("studio_enabled",True):
+        excluded.add("queue_studio_document")
+    if not settings.get("routines_enabled",True):
+        excluded.update(("list_routines","run_routine","create_routine","delete_routine"))
     if settings.get("offline_mode"):  # nothing that reaches the internet
         groups.discard("web")
         groups.discard("sports")
-        return [t for t in TOOLS if t.group in groups and t.name not in ONLINE_TOOLS]
-    return [t for t in TOOLS if t.group in groups]
+        excluded.update(ONLINE_TOOLS)
+    return [t for t in TOOLS if t.group in groups and t.name not in excluded]
 
 
 # Tools that need the internet (hidden in offline mode; web search, pages and weather are the "web" group)

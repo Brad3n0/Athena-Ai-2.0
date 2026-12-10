@@ -535,13 +535,15 @@
         <h3 class="cap-heading">Capabilities</h3>
         <p class="muted small cap-intro">Choose what Athena can use. Changes save automatically.</p>
         <div class="capability-list">
-          <label class="check capability-row"><span><b>Tasks &amp; Studio</b><small>Reminders, timers and chat document tools.</small></span><input type="checkbox" id="setTools" role="switch" /></label>
+          <label class="check capability-row"><span><b>Tasks &amp; reminders</b><small>Timers, reminders and task tools in chat.</small></span><input type="checkbox" id="setTools" role="switch" /></label>
           <label class="check capability-row"><span><b>File system access</b><small>Find, read and organize permitted folders.</small></span><input type="checkbox" id="setFiles" role="switch" /></label>
-          <label class="check capability-row"><span><b>Computer control</b><small>Apps, windows, clipboard and routines.</small></span><input type="checkbox" id="setPc" role="switch" /></label>
+          <label class="check capability-row"><span><b>Computer control</b><small>Apps, windows, clipboard and keyboard.</small></span><input type="checkbox" id="setPc" role="switch" /></label>
           <label class="check capability-row"><span><b>Screen vision</b><small>Look at your screen when asked.</small></span><input type="checkbox" id="setScreen2" role="switch" /></label>
           <label class="check capability-row"><span><b>Web access</b><small>Search and read online information.</small></span><input type="checkbox" id="setWeb" role="switch" /></label>
           <label class="check capability-row"><span><b>Memory</b><small>Use saved facts in conversations.</small></span><input type="checkbox" id="setMemory" role="switch" /></label>
           <label class="check capability-row"><span><b>Image generation</b><small>Requires a compatible local image engine.</small></span><input type="checkbox" id="setImagesEnabled" role="switch" /></label>
+          <label class="check capability-row"><span><b>Studio exports</b><small>Create Word, PowerPoint, Excel and PDF files.</small></span><input type="checkbox" data-setting="studio_enabled" data-default-on role="switch" /></label>
+          <label class="check capability-row"><span><b>Routines</b><small>Run saved actions; requires computer control.</small></span><input type="checkbox" data-setting="routines_enabled" data-default-on role="switch" /></label>
           <label class="check capability-row"><span><b>Hey Athena</b><small>Listen for the wake phrase in the background.</small></span><input type="checkbox" data-cap-mirror="setWake" role="switch" /></label>
           <label class="check capability-row"><span><b>PC notifications</b><small>System heads-ups and alerts.</small></span><input type="checkbox" data-cap-mirror="setAlerts" role="switch" /></label>
           <label class="check capability-row"><span><b>Background Echo tasks</b><small>Run scheduled tasks when allowed.</small></span><input type="checkbox" data-cap-invert="custom_v2_pause_background" role="switch" /></label>

@@ -5083,23 +5083,24 @@ init();
 
 // ------------------------------------------------------------ 🧠 Athena's Brain (holographic map of her mind)
 // The 3D version (three.js) loads only when you open it; PCs without WebGL get the flat version.
-let brainMod = null;
+let brainMod = null, brainMode='', brain3dFailed=false;
 const brainSignal = (...args) => brainMod?.brainSignal(...args);
 $('#openBrain').addEventListener('click', async () => {
   if (isNarrow()) toggleSidebar(false);
   const opts = { api, toast, onAsk: (text) => sendMessage(text), style: 'athena', // her own look; the other styles are kept in brain.js but not offered
     onStyle: (k) => saveSettings({ brain_style: k }) };
   const flat=async()=>{
-    try{brainMod=await import('./brain.js');brainMod.openBrain(opts);}
+    try{brainMod=await import('./brain.js');brainMode='canvas';brainMod.openBrain(opts);}
     catch(e){document.querySelectorAll('.brain-view').forEach(el=>el.remove());brainMod=null;toast('Brain display could not start: '+e.message,'error');}
   };
   if(state.status.gameguard?.protected||document.documentElement.dataset.gameguard==='on'){
     brainMod?.closeBrain?.();await flat();return;
   }
   try{
-    if(!brainMod)brainMod=await import('./brain3d.js');
-    if(brainMod.openBrain({...opts,onFailure:()=>{brainMod?.closeBrain?.();flat();}})===false)await flat();
-  }catch(e){brainMod?.closeBrain?.();document.querySelectorAll('.brain-view.brain-3d').forEach(el=>el.remove());await flat();}
+    if(brain3dFailed){await flat();return;}
+    if(brainMode!=='3d'){brainMod?.closeBrain?.();brainMod=await import('./brain3d.js');brainMode='3d';}
+    if(brainMod.openBrain({...opts,onFailure:()=>{brainMod?.closeBrain?.();if(document.documentElement.dataset.gameguard!=='on')brain3dFailed=true;flat();}})===false){brain3dFailed=true;await flat();}
+  }catch(e){brain3dFailed=true;brainMod?.closeBrain?.();document.querySelectorAll('.brain-view.brain-3d').forEach(el=>el.remove());await flat();}
 });
 
  // In-app guide routes through existing controls; examples never send a message.
@@ -5111,7 +5112,7 @@ $('#openBrain').addEventListener('click', async () => {
        openSettings(f.target);
        const focusIds = {'Daily briefing & weather':'secConnections','Screen vision':'setScreen2','Computer commands':'setPc','Phone access':'setPhone','Desktop app & shortcuts':'secDesktop','PC health & alerts':'pcStatusBtn','Privacy, PIN & backups':'secPrivacy','Updates & health check':'secUpdates','Knowledge folders':'secDocs','Image generation & editing':'setImagesEnabled','GitHub integration':'ghStatus','Smart home':'setHaUrl','Hey Athena & hotkeys':'setWake'};
        const target = document.getElementById(focusIds[f.title]);
-       if(target) requestAnimationFrame(()=>target.scrollIntoView({block:'center'}));
+       if(target){target.closest('details')?.setAttribute('open','');requestAnimationFrame(()=>target.scrollIntoView({block:'center'}));}
        return;
      }
      if (f.kind === 'v2' || f.kind === 'studio') {

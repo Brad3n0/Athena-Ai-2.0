@@ -26,4 +26,6 @@ jobs:
       - name: Install Chromium
         run: npx playwright install chromium
       - name: Browser chat smoke test
-        run: node tests/browser_chat_smoke.mjs
+        run: |
+          node tests/browser_chat_smoke.mjs
+          node tests/browser_brain_smoke.mjs

@@ -222,6 +222,8 @@ class Service:
             return response.json().get("models", [])
 
     async def submit(self, req):
+        if not store.get_settings().get("studio_enabled",True) and (req.kind=="studio" or (req.kind=="draft" and req.format!="text")):
+            raise ValueError("Studio exports are disabled in Settings → Capabilities")
         if not req.title.strip() or not req.text.strip():
             raise ValueError("Enter a title and content")
         if req.kind == "studio" and req.format not in EXTENSIONS:
@@ -254,6 +256,8 @@ class Service:
     async def run_document(self, ident):
         # An explicit foreground export is CPU-only, not an autonomous AI job.
         # Keep the single-job lease and disk safety check; never duplicate a render.
+        if not store.get_settings().get("studio_enabled",True):
+            return False
         job = self.queue.claim_render(ident)
         if not job:
             return False
@@ -276,6 +280,8 @@ class Service:
             settings = store.get_settings()
             if job["due"] > time.time():
                 reason = "Scheduled for later"
+            elif not settings.get("studio_enabled",True) and (payload["kind"]=="studio" or (payload["kind"]=="draft" and payload.get("format")!="text")):
+                reason = "Studio exports are disabled in Settings → Capabilities"
             elif settings.get("custom_v2_pause_background"):
                 reason = "New Echo jobs are paused"
             elif v2_storage.free_bytes(self.root) < 2 * v2_storage.GIB and job["tier"] != "light":
@@ -380,7 +386,8 @@ class Service:
                                    free_vram_gb=None if blocked or not due_ai else self.gpu_free)
         if store.get_settings().get("custom_v2_pause_background", False):
             return
-        job = self.queue.claim(self.guard, self.resources, lease_seconds=600)
+        studio=store.get_settings().get("studio_enabled",True)
+        job = self.queue.claim(self.guard,self.resources,lease_seconds=600,admit=lambda p: studio or (p["kind"]!="studio" and not (p["kind"]=="draft" and p.get("format")!="text")))
         if not job:
             return
         self.active = job["id"]
