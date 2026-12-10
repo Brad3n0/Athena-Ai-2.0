@@ -16,7 +16,11 @@ def capture(device=None, seconds=5):
     try:
         wake.set_paused(True)
         # Allow the background listener to release its stream.
-        time.sleep(0.65)
+        deadline=time.monotonic()+2.0
+        while wake.state.get("stream_open") and time.monotonic()<deadline:
+            time.sleep(0.05)
+        if wake.state.get("stream_open"):
+            raise RuntimeError("Wake listener is still releasing the microphone. Try Speak again.")
         import numpy as np
         import sounddevice as sd
         selected,rate,channels=wake.input_config_channels(sd,device)
