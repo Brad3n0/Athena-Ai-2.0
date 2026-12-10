@@ -52,11 +52,34 @@ def paused():
 
 def input_devices():
     import sounddevice as sd
-    return [{"index":i,"name":d["name"]} for i,d in enumerate(sd.query_devices()) if d["max_input_channels"]>0]
+    devices=sd.query_devices()
+    hostapis=sd.query_hostapis()
+    return [{"index":i,"name":d["name"]+" · "+hostapis[d["hostapi"]]["name"]}
+            for i,d in enumerate(devices) if d["max_input_channels"]>0]
+
+def input_config_channels(sd, requested=None):
+    device = None if requested in (None,"") else int(requested)
+    try:
+        info = sd.query_devices(device, "input")
+    except Exception as exc:
+        raise RuntimeError("Selected microphone is unavailable. Select Windows default or another input in Voice settings.") from exc
+    maximum = int(info["max_input_channels"])
+    if maximum < 1:
+        raise RuntimeError("Selected device has no microphone input")
+    # Native rate and multiple channels first; some interfaces expose their mic on channel 2.
+    for channels in dict.fromkeys((min(maximum,8),min(maximum,2),1)):
+        for rate in dict.fromkeys((int(info["default_samplerate"]),RATE)):
+            try:
+                sd.check_input_settings(device=device,channels=channels,dtype="float32",samplerate=rate)
+                return device,rate,channels
+            except Exception:
+                continue
+    raise RuntimeError("Selected microphone has no supported input format")
 
 def input_config(sd, requested=None):
+    # Preserve the original mono API for any older caller.
     device = None if requested in (None,"") else int(requested)
-    info = sd.query_devices(device, "input")
+    info = sd.query_devices(device,"input")
     for rate in dict.fromkeys((RATE,int(info["default_samplerate"]))):
         try:
             sd.check_input_settings(device=device,channels=1,dtype="float32",samplerate=rate)
@@ -64,6 +87,13 @@ def input_config(sd, requested=None):
         except Exception:
             continue
     raise RuntimeError("Selected microphone has no supported input rate")
+
+def strongest_channel(data):
+    import numpy as np
+    if data.ndim != 2 or not data.shape[1]:
+        return data.reshape(-1)
+    energy = np.mean(data.astype(np.float32)**2,axis=0) if data.shape[0] else np.zeros(data.shape[1])
+    return data[:,int(np.argmax(energy))].copy()
 
 
 def available() -> bool:
@@ -146,7 +176,7 @@ def _run() -> None:
         if paused() or state['guard_paused']:
             return
         try:
-            audio_q.put_nowait(indata[:, 0].copy())
+            audio_q.put_nowait(strongest_channel(indata))
         except queue.Full:
             pass
 
@@ -156,9 +186,9 @@ def _run() -> None:
     protected = False
     try:
         from . import store
-        device,rate = input_config(sd,store.get_settings().get("custom_v2_wake_device"))
+        device,rate,channels = input_config_channels(sd,store.get_settings().get("custom_v2_wake_device"))
         block = int(rate*0.03)
-        with sd.InputStream(device=device,samplerate=rate, channels=1, dtype="float32", blocksize=block, callback=callback) as stream:
+        with sd.InputStream(device=device,samplerate=rate, channels=channels, dtype="float32", blocksize=block, callback=callback) as stream:
             state.update(running=True, error="", input_rate=rate)
             suspended=False
             while not _stop.is_set():
