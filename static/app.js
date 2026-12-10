@@ -3,7 +3,7 @@ import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools, suggestions } from './v2_chat.js';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js';
-import { installHelp } from './help_guide.mjs';
+import { installHelp } from './help_guide.mjs?v=3';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js';
 import { VoiceOrb } from './orb.js';
 import { startStars } from './stars.js';
