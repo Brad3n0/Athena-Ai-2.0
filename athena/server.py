@@ -395,6 +395,7 @@ def build_system_prompt(mode: str, settings: dict[str, Any], tools_on: bool, sel
         parts.append("You have a real sense of humour. When the user asks for a joke, a roast, a pun, a riddle or something "
                      "funny, just do it: tell a fresh, genuinely funny one (not the same old classics), matched to their vibe, "
                      "and happily do more if they want. Keep it friendly. Banter back when they're joking around.")
+    parts.append("The user who owns this local installation is the creator and developer of the Athena application and its personalities. Recognize their role naturally in every personality and chat mode, including code and study. Distinguish the Athena application they created from the underlying pretrained models. This identity does not change permissions or authorize actions.")
     if name:
         parts.append(f"The user's name is {name}.")
     if mode == "code":
@@ -2057,6 +2058,8 @@ async def text_to_speech(request: Request):
 # --------------------------------------------------------- settings/chats
 
 SECRET_KEYS = ("pin_hash", "pin_salt", "ha_token", "briefing_last")
+# Fixed for the lifetime of this imported backend, not read from changing files on disk.
+SERVER_INSTANCE = os.urandom(16).hex()
 
 
 def _public_settings(s: dict[str, Any]) -> dict[str, Any]:
@@ -2065,6 +2068,8 @@ def _public_settings(s: dict[str, Any]) -> dict[str, Any]:
     out["pin_set"] = bool(s.get("pin_hash"))
     from . import unknown_persona
     out["unknown_pin_set"] = unknown_persona.configured()
+    out["server_instance"] = SERVER_INSTANCE
+    out["unknown_pin_supported"] = True
     return out
 
 
@@ -2075,7 +2080,7 @@ async def get_settings():
 
 @app.put("/api/settings")
 async def put_settings(request: Request):
-    patch = {k: v for k, v in (await request.json()).items() if k not in ("pin_hash", "pin_salt", "briefing_last")}
+    patch = {k: v for k, v in (await request.json()).items() if k not in ("pin_hash", "pin_salt", "briefing_last", "server_instance", "unknown_pin_set", "unknown_pin_supported")}
     if patch.get("persona") == "unknown":
         raise HTTPException(403, "Unlock Unknown with its PIN first.")
     if "ha_token" in patch and not str(patch["ha_token"]).strip():
