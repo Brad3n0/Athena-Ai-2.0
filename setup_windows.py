@@ -7,6 +7,7 @@ from pathlib import Path
 import hashlib
 import subprocess
 import sys
+import time
 
 ROOT = Path(__file__).resolve().parent
 VENV = ROOT / ".venv"
@@ -32,6 +33,41 @@ def stamp(path, value):
 def run(*args):
     subprocess.run([sys.executable, *args], cwd=ROOT, check=True)
 
+def install_pocket(force=False):
+    """Prepare the free voice pack once. A failure must not prevent Athena starting."""
+    pack = ROOT / "models" / "pocket-voice"
+    py = pack / "venv" / ("Scripts/python.exe" if sys.platform.startswith("win") else "bin/python")
+    ready = pack / "ready"
+    attempt = pack / "last-attempt"
+    if py.exists() and matches(ready, "4.0.1"):
+        return True
+    if not force:
+        try:
+            if time.time() - attempt.stat().st_mtime < 1800:
+                return False
+        except OSError:
+            pass
+    try:
+        pack.mkdir(parents=True, exist_ok=True)
+        attempt.touch()
+        ready.unlink(missing_ok=True)
+        print("Preparing Athena's free local female voice pack...", flush=True)
+        if not py.exists():
+            run("-m", "venv", str(pack / "venv"))
+        def pocket(*args):
+            subprocess.run([str(py), *args], cwd=ROOT, check=True, timeout=900)
+        pocket("-m", "pip", "install", "torch", "--index-url", "https://download.pytorch.org/whl/cpu")
+        pocket("-m", "pip", "install", "pocket-tts==4.0.1")
+        pocket(str(ROOT / "athena" / "pocket_worker.py"), "--prepare")
+        # Confirm the worker wrote its readiness marker after generating all three previews.
+        if not matches(ready, "4.0.1"):
+            raise OSError("Voice smoke test did not finish")
+        print("Free Pocket voices are ready.", flush=True)
+        return True
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"Pocket voice setup incomplete: {exc}. Heart and Nicole remain available.", file=sys.stderr, flush=True)
+        return False
+
 def install(voice_only=False):
     core = fingerprint("requirements.txt")
     voice = fingerprint("requirements.txt", "requirements-voice.txt")
@@ -54,11 +90,15 @@ def install(voice_only=False):
         # Check both voice imports and assets before marking installation complete.
         run("-c", "from athena import speech, tts, wake; assert speech.available() and tts.available() and wake.available()")
         stamp(voice_stamp, voice)
+    install_pocket(force=voice_only)
     print("Athena setup is ready.", flush=True)
 
 if __name__ == "__main__":
     try:
-        install(voice_only="--repair-voice" in sys.argv)
+        if "--pocket-only" in sys.argv:
+            install_pocket(force="--repair-voice" in sys.argv)
+        else:
+            install(voice_only="--repair-voice" in sys.argv)
     except (OSError, subprocess.CalledProcessError) as exc:
         print(f"Athena setup could not finish: {exc}", file=sys.stderr)
         print("Check your connection and disk space, then run start.bat again.", file=sys.stderr)
