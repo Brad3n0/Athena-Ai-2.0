@@ -4240,7 +4240,7 @@ async function refreshWake() {
     : w.error ? `<span class="status-bad">${escapeHtml(w.error)}</span>`
      : w.guard_paused ? 'GameGuard paused the wake listener. Enable the hands-free option below to use it while gaming or Discord is running.'
     : w.paused ? 'Wake listener temporarily paused for voice chat.'
-    : w.running && w.stream_open ? `<span class="status-ok">● Listening for “Hey Athena”</span>${w.last_heard ? ` · last heard: “${escapeHtml(w.last_heard)}”` : ''}`
+    : w.running && w.stream_open ? `<span class="status-ok">● Listening for “Hey Athena”</span>${w.desktop_running ? ' · Ready in the tray' : ' · Open Athena.exe for wake while the window is closed'}${w.last_heard ? ` · last heard: “${escapeHtml(w.last_heard)}”` : ''}`
     : state.settings.wake_enabled ? 'Starting…' : 'Off';
 }
 $('#wakeDevice').onchange=async e=>{
