@@ -1,6 +1,6 @@
 // Athena AI — front-end app
 import { renderMarkdown, toSpeech } from './markdown.js';
-import { assistantPresentation, sourcesFromTools, suggestions } from './v2_chat.js';
+import { assistantPresentation, sourcesFromTools } from './v2_chat.js';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js';
 import { installHelp } from './help_guide.mjs?v=3';
@@ -1383,13 +1383,10 @@ function updateAssistantEl(el, m, displayParts = null) {
   const idx = Number(el.dataset.idx);
   const isLast = state.chat && idx === state.chat.messages.length - 1;
   if (isLast && content && !m.error && !m.voice) {
-    const question=state.chat.messages.slice(0,idx).reverse().find(x=>x.role==='user')?.content||'';
-    const chips = /```canvas/.test(content) ? ['Make it more formal', 'Make it shorter', 'Proofread it']
-      : /```(graph|plot)/.test(content) ? ['Explain the graph', 'Where do they cross?', 'Show another example']
-      : /```(flashcards|quiz)/.test(content) ? ['Make it harder', 'More questions', 'Explain the ones I missed', CHEAT_CHIP]
-      : state.mode === 'study' ? ['Make flashcards from this', 'Quiz me on this', 'Explain it simpler', CHEAT_CHIP]
-      : polished ? suggestions(question,richCopy(content),sources)
-      : /```(?!graph|plot|flashcards|quiz|canvas)/.test(content) ? ['Explain the code', 'Add comments', 'Make it simpler'] : ['Tell me more', 'Make it shorter', 'Give me an example'];
+    // Keep only explicit study-artifact actions; no automatic suggestions in conversation.
+    const chips = state.mode === 'study' && /```(flashcards|quiz)/.test(content)
+      ? ['Make it harder', 'More questions', 'Explain the ones I missed', CHEAT_CHIP]
+      : [];
     if(chips.length)el.querySelector('.body').insertAdjacentHTML('beforeend', `<div class="followups">${chips.map((c) => `<button type="button" data-followup="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join('')}</div>`);
   }
 }
