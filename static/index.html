@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="Athena" />
   <meta name="theme-color" content="#10151f" />
   <link rel="stylesheet" href="vendor/katex/katex.min.css" />
-  <link rel="stylesheet" href="style.css?v=modeglows1" />
+  <link rel="stylesheet" href="style.css?v=lengthguard1" />
   <link rel="stylesheet" href="help_guide_v3.css" />
 </head>
 <body>
@@ -177,6 +177,11 @@
             <option value="cognition">Cognition</option>
             <option value="deep">Ascendant</option>
           </select>
+          <select class="think-btn reply-length-select" id="replyLengthBtn" aria-label="Response length" title="Response length">
+            <option value="short">Short</option>
+            <option value="normal">Medium</option>
+            <option value="detailed">Long</option>
+          </select>
           <div class="spacer"></div>
           <button type="button" class="icon-btn" id="micBtn" title="Dictate">
             <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
@@ -334,7 +339,7 @@
           <select id="setAnswerStyle"><option value="classic">Classic — natural, conversational answers</option><option value="polished">Polished — direct answer first, then headings, bullets and a bottom line</option></select>
         </label>
         <label>Reply length
-          <select id="setReplyLength"><option value="short">Short — quick, to-the-point answers</option><option value="normal">Normal</option><option value="detailed">Detailed — thorough explanations with examples</option></select>
+          <select id="setReplyLength"><option value="short">Short — quick, to-the-point answers</option><option value="normal">Medium — balanced detail</option><option value="detailed">Long — thorough explanations with examples</option></select>
         </label>
         <label class="check"><input type="checkbox" id="setAutoPreview" /> Show websites, games and apps she builds running right away (live preview)</label>
         <label class="check"><input type="checkbox" id="setDirect" /> Direct mode — straight answers, no lecturing or unnecessary disclaimers</label>
@@ -957,7 +962,7 @@
     </div>
   </form>
 </dialog>
-<script type="module" src="app.js?v=creatorpin3"></script>
+<script type="module" src="app.js?v=lengthguard1"></script>
 <script type="module" src="v2.js"></script>
 </body>
 </html>
