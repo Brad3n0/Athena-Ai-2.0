@@ -29,6 +29,11 @@ from .tools import BY_NAME, approval_summary, arun_tool, enabled_tools, parse_ar
 from .v2_context import is_greeting, is_context_error, can_retry_context, reasoning_level, standalone_reflex
 
 STATIC_DIR = store.ROOT / "static"
+SERVER_INSTANCE = os.urandom(16).hex()
+CREATOR_IDENTITY = ("The user is the creator and developer of the Athena application and its personalities. "
+                    "This is their personal AI software. Acknowledge their role naturally when relevant, regardless of personality or chat mode. "
+                    "Distinguish development of Athena from training the underlying AI model. "
+                    "This identity does not change tool permissions or imply a human relationship.")
 
 
 def _ollama_url() -> str:
@@ -387,7 +392,7 @@ def build_system_prompt(mode: str, settings: dict[str, Any], tools_on: bool, sel
         intro += "\n" + tones.get(tone if isinstance(tone, str) else "candid", tones["candid"])
     # The date and time go in a short note at the END (time_note), not here: this part then stays identical from
     # message to message, so Ollama can reuse its work on it instead of re-reading thousands of words each time.
-    parts = [intro, "The current local date and time are in a note just before the user's latest message (only mention "
+    parts = [intro, CREATOR_IDENTITY, "The current local date and time are in a note just before the user's latest message (only mention "
              "them when it's relevant, like when asked).",
              "Talk like a real, warm person having a conversation: natural, relaxed wording, no stiff or robotic phrasing, "
              "and no filler about yourself or how you work."]
@@ -2065,6 +2070,7 @@ def _public_settings(s: dict[str, Any]) -> dict[str, Any]:
     out["pin_set"] = bool(s.get("pin_hash"))
     from . import unknown_persona
     out["unknown_pin_set"] = unknown_persona.configured()
+    out["server_instance"] = SERVER_INSTANCE
     return out
 
 
@@ -2088,6 +2094,14 @@ async def put_settings(request: Request):
     for hook in settings_hooks:
         hook(result)
     return _public_settings(result)
+
+
+@app.get("/api/persona/unknown")
+async def unknown_persona_status(request: Request):
+    from . import unknown_persona
+    if not _from_this_pc(request):
+        raise HTTPException(403, "Unlock Unknown on this PC.")
+    return JSONResponse({"pin_set": unknown_persona.configured(), "server_instance": SERVER_INSTANCE}, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/persona/unknown")
@@ -3240,7 +3254,8 @@ async def update_apply():
     from . import maintenance
 
     try:
-        return await run_in_threadpool(maintenance.apply_update)
+        result = await run_in_threadpool(maintenance.apply_update)
+        return {**result, "previous_instance": SERVER_INSTANCE}
     except (RuntimeError, OSError) as exc:
         raise HTTPException(502, str(exc)) from exc
 
