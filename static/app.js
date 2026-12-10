@@ -126,7 +126,9 @@ async function api(path, opts = {}) {
   if (res.status === 401) showLock();
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || `${res.status} ${res.statusText}`);
+    const error = new Error(err.detail || `${res.status} ${res.statusText}`);
+    error.status = res.status;
+    throw error;
   }
   return res.json();
 }
@@ -3700,17 +3702,26 @@ function selfModel({ automatic = false } = {}) {
 }
 
 /** Athena is restarting (update or a change to herself): reload the page once she's back. */
-function waitForRestart() {
+function restartConfirmed(previous, current, wentDown) {
+  if(!current)return false;
+  if(previous)return Boolean(current.server_instance && current.server_instance!==previous);
+  return Boolean(current.server_instance || wentDown);
+}
+function waitForRestart(previous=state.settings.server_instance) {
   const started = Date.now();
   let wentDown = false;
   const poll = async () => {
-    const up = await fetch('/api/settings', { cache: 'no-store' }).then((x) => x.ok).catch(() => false);
-    if (!up) wentDown = true;
-    if (up && (wentDown || Date.now() - started > 15000)) { location.reload(); return; }
-    if (Date.now() - started > 180000) { toast('Athena is taking a while to restart. If nothing happens, double-click start.bat.', 'error', { ms: 20000 }); return; }
-    setTimeout(poll, 1500);
+    const current=await fetch('/api/settings',{cache:'no-store'}).then(x=>x.ok?x.json():null).catch(()=>null);
+    if(!current)wentDown=true;
+    if(restartConfirmed(previous,current,wentDown)){location.reload();return;}
+    if(Date.now()-started>180000){
+      toast('Athena has not confirmed a new backend. Quit Athena from the Windows tray, then reopen it.', 'error', {ms:20000});
+      $('#updApply').disabled=false;
+      return;
+    }
+    setTimeout(poll,1500);
   };
-  setTimeout(poll, 2500);
+  setTimeout(poll,2500);
 }
 
 $('#folderBtn').onclick = openWorkspaceDialog;
@@ -4089,8 +4100,22 @@ function personaName(id) {  // "companion" -> "Companion", or a custom personali
   return (BUILTIN_PERSONAS[id] || '').split(' — ')[0] || (state.settings.personas || []).find((p) => p.id === id)?.name || id;
 }
 const BUILTIN_PERSONAS = { assistant: 'Assistant — clear, direct, straight to the point', companion: 'Companion — flirty, savage, foul-mouthed', study: 'Study Buddy — patient tutor', unknown: 'Unknown — locked' };
-function openUnknownPin(){
-  const d=$('#unknownPinDialog'), setup=!state.settings.unknown_pin_set;
+async function openUnknownPin(){
+  const d=$('#unknownPinDialog');
+  if(d.open)return;
+  let capability;
+  try {
+    capability=await api('/api/persona/unknown',{cache:'no-store'});
+    if(typeof capability.pin_set!=='boolean'||!capability.server_instance)throw Object.assign(new Error('Old server'),{status:405});
+  } catch(err) {
+    if([404,405].includes(err.status)||err instanceof SyntaxError){
+      toast('Unknown needs the updated backend. Right-click Athena near the Windows clock, choose Quit Athena, then reopen Athena.', 'error', {ms:18000});
+    } else toast(err.message,'error');
+    return;
+  }
+  if(d.open)return;
+  state.settings.unknown_pin_set=capability.pin_set;
+  const setup=!capability.pin_set;
   $('#unknownPinHint').textContent=setup?'Create your private PIN for Unknown.':'Enter your private PIN to activate Unknown.';
   $('#unknownPinConfirmLabel').hidden=!setup;
   $('#unknownPinConfirm').required=setup;
@@ -4109,7 +4134,11 @@ $('#unknownPinForm').onsubmit=async e=>{
     $('#unknownPinDialog').close();
     fillPersonas();
     toast('Unknown is now active');
-  }catch(err){$('#unknownPinError').textContent=err.message;}
+  }catch(err){
+    $('#unknownPinError').textContent=[404,405].includes(err.status)
+      ? 'An older Athena server is running. Quit Athena from the Windows tray, then reopen it. Your PIN has not been changed.'
+      : err.message;
+  }
   finally{b.disabled=false;}
 };
 function fillPersonas() {
@@ -5020,7 +5049,7 @@ async function applyUpdate() {
   let r;
   try { r = await api('/api/update/apply', { method: 'POST' }); } catch (e) { toast(e.message, 'error'); $('#updApply').disabled = false; return; }
   if (r.note) { try { sessionStorage.setItem('athena-update-note', r.note); } catch { /* ignore */ } }
-  waitForRestart(); // the old Athena closes, the new one starts, then the page reloads
+  waitForRestart(r.previous_instance || state.settings.server_instance); // require a fresh backend
 }
 $('#updCheck').onclick = () => checkUpdate();
 $('#updApply').onclick = applyUpdate;
