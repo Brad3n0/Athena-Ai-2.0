@@ -19,27 +19,30 @@ def capture(device=None, seconds=5):
         time.sleep(0.65)
         import numpy as np
         import sounddevice as sd
-        selected,rate=wake.input_config(sd,device)
+        selected,rate,channels=wake.input_config_channels(sd,device)
         info=sd.query_devices(selected,"input")
         frames=queue.Queue(maxsize=300)
         def cb(indata,count,t,status):
-            try:frames.put_nowait(indata[:,0].copy())
+            try:frames.put_nowait(indata.copy())
             except queue.Full:pass
         chunks=[]
         deadline=time.monotonic()+seconds
-        with sd.InputStream(device=selected,samplerate=rate,channels=1,dtype="float32",blocksize=int(rate*.05),callback=cb):
+        with sd.InputStream(device=selected,samplerate=rate,channels=channels,dtype="float32",blocksize=int(rate*.05),callback=cb):
             deadline=time.monotonic()+seconds
             while time.monotonic()<deadline:
                 try:chunks.append(frames.get(timeout=min(.2,max(.01,deadline-time.monotonic()))))
                 except queue.Empty:pass
-        raw=np.concatenate(chunks) if chunks else np.zeros(0,dtype=np.float32)
+        raw=wake.strongest_channel(np.concatenate(chunks,axis=0)) if chunks else np.zeros(0,dtype=np.float32)
+        raw=np.nan_to_num(raw,nan=0.0,posinf=0.0,neginf=0.0)
         peak=float(np.max(np.abs(raw))) if raw.size else 0.0
-        result={"device":str(info["name"]),"peak":peak,"samples":int(raw.size),"text":""}
-        if not raw.size or peak<.001:
-            return {**result,"error":"Windows input produced no usable signal. Check selected input, headset mute and Windows microphone privacy."}
-        audio=raw
+        rms=float(np.sqrt(np.mean(raw*raw))) if raw.size else 0.0
+        result={"device":str(info["name"]),"peak":peak,"rms":rms,"samples":int(raw.size),"channels":channels,"rate":rate,"text":""}
+        if not raw.size or peak<.0001 or rms<.00001:
+            return {**result,"error":"No usable microphone audio from "+str(info["name"])+". Check its Windows Sound input meter, mute and microphone privacy; select another native input in Voice settings if needed."}
+        # Improve quiet but real signals, never amplify silence into a transcription.
+        audio=raw*min(12.0,0.15/max(peak,1e-8)) if peak<0.03 else raw
         if rate!=16000:
-            audio=np.interp(np.arange(int(len(raw)*16000/rate))*rate/16000,np.arange(len(raw)),raw).astype(np.float32)
+            audio=np.interp(np.arange(int(len(audio)*16000/rate))*rate/16000,np.arange(len(audio)),audio).astype(np.float32)
         if not speech.available():
             return {**result,"error":"Microphone works, but offline speech recognition is missing. Run install-voice.bat."}
         settings=store.get_settings()
