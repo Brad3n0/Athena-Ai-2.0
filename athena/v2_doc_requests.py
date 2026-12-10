@@ -40,7 +40,7 @@ def clean_content(text):
     return text[:24000]
 
 def wants_downloads(text):
-    return bool(re.search(r"\b(?:save|put|place|copy|download|export|create|make)\b.{0,180}\bdownloads(?:\s+folder)?\b",text,re.I|re.S))
+    return bool(re.search(r"\b(?:save|put|place|copy|download|export|create|make)\b.{0,180}\b(?:downloads(?:\s+folder)?|download\s+folder)\b",text,re.I|re.S))
 
 def confirmation(text):
     return bool(re.fullmatch(r"(?:(?:yes|yeah|yep|sure|okay|ok)[, ]*)?(?:please\s+)?(?:make|create|generate|export|do)\s+(?:it|that|this)[.! ]*",text.strip(),re.I))

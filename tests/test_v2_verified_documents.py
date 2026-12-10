@@ -52,6 +52,9 @@ class VerifiedDocuments(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(docs.request_format("Give me a PowerPoint on the Civil War"),"pptx")
         self.assertEqual(docs.request_format("Put together a slide deck about Florida"),"pptx")
         self.assertTrue(docs.wants_downloads("just put it under the downloads folder"))
+        self.assertTrue(docs.wants_downloads("make it downloadable and put it under the download folder"))
+        self.assertFalse(docs.wants_downloads("explain the download folder"))
+        self.assertTrue(any(getattr(route,"path",None)=="/api/v2/files/{job_id}/save-downloads" and "POST" in (getattr(route,"methods",None) or set()) for route in server.app.routes))
         self.assertTrue(docs.confirmation("yeah make it"))
         self.assertEqual(docs.previous_document_request([{"role":"user","content":"Make me a PowerPoint on Florida"},{"role":"user","content":"yeah make it"}]),("Make me a PowerPoint on Florida","pptx"))
 

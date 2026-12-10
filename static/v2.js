@@ -9,7 +9,7 @@ async function api(path, method = 'GET', data) {
   });
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new Error(response.status === 401 ? 'Unlock Athena first.' : typeof error.detail === 'string' ? error.detail : 'Request failed: ' + response.status);
+    throw new Error(response.status === 401 ? 'Unlock Athena first.' : response.status === 405 && path.endsWith('/save-downloads') ? 'Save to Downloads is unavailable on the running server. Fully quit Athena (including its tray icon or black server window), start it again, then retry. Download the file using Download PPTX / DOCX in the meantime.' : typeof error.detail === 'string' ? error.detail : 'Request failed: ' + response.status);
   }
   return response.json();
 }
