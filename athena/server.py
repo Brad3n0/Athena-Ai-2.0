@@ -1755,8 +1755,7 @@ async def status():
         "whisper": speech.available(),
         "kokoro": tts.available(),
         "custom_voice": False,
-        "kokoro_voices": {**tts.CURATED_VOICES, **_pocket_voice_options()},
-        "pocket_voice": _pocket_voice_ready(),
+        "kokoro_voices": tts.CURATED_VOICES,
         "athena_root": str(store.ROOT),  # "fix yourself" opens this folder in Code mode
     }
     from . import engine
@@ -2016,8 +2015,6 @@ async def prepare_speech(request: Request):
 
 @app.post("/api/tts")
 async def text_to_speech(request: Request):
-    from . import pocket_voice
-
     body = await request.json()
     text = str(body.get("text", "")).strip()
     if not text:
@@ -2025,15 +2022,6 @@ async def text_to_speech(request: Request):
     settings = store.get_settings()
     lang = str(body.get("lang") or "en")[:2]
     voice = str(body.get("voice") or settings.get("kokoro_voice") or "af_heart")
-    if voice in pocket_voice.VOICES and lang == "en":
-        try:
-            wav = await run_in_threadpool(pocket_voice.synthesize, text, voice)
-            return Response(wav, media_type="audio/wav")
-        except Exception as exc:
-            if body.get("strict"):
-                raise HTTPException(503, f"Pocket voice unavailable: {exc}") from None
-            # Keep ordinary speech working if the optional pack is absent.
-            voice = "af_heart"
     if voice not in tts.CURATED_VOICES:
         voice = "af_heart"
     if not tts.available():
@@ -2051,14 +2039,6 @@ async def text_to_speech(request: Request):
 
 SECRET_KEYS = ("pin_hash", "pin_salt", "ha_token", "briefing_last")
 
-
-def _pocket_voice_options():
-    from . import pocket_voice
-    return pocket_voice.VOICES
-
-def _pocket_voice_ready():
-    from . import pocket_voice
-    return pocket_voice.available()
 
 def _public_settings(s: dict[str, Any]) -> dict[str, Any]:
     out = {k: v for k, v in s.items() if k not in SECRET_KEYS}
