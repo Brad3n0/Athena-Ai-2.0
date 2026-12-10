@@ -20,14 +20,16 @@ FILES = {
 # Athena's signature voices: blends of Kokoro voices for a soft, breathy, sultry sound.
 PRESETS = {
     "athena_silk": [("af_nicole", 0.55), ("af_bella", 0.45)],
-    "athena_velvet": [("af_nicole", 0.5), ("af_heart", 0.5)],
+    "athena_velvet": [("af_nicole", 0.55), ("af_heart", 0.30), ("af_nova", 0.15)],
+    "athena_whisper": [("af_nicole", 0.90), ("af_heart", 0.10)],
     "athena_honey": [("af_bella", 0.6), ("af_sky", 0.25), ("af_nicole", 0.15)],
 }
 
 # Friendly names for the voices (Kokoro also has male and other-language voices).
 VOICES = {
     "athena_silk": "Athena Silk — soft, breathy, sultry (default)",
-    "athena_velvet": "Athena Velvet — warm, smooth, sultry",
+    "athena_velvet": "Athena Velvet — warm, mature, soothing (US)",
+    "athena_whisper": "Athena Whisper — soft, breathy, ASMR-style (US)",
     "athena_honey": "Athena Honey — sweet, playful, flirty",
     "af_bella": "Bella — bright, energetic (US)",
     "af_heart": "Heart — warm, expressive (US)",
@@ -45,6 +47,10 @@ VOICES = {
     "bf_lily": "Lily — sweet (UK)",
     "bf_alice": "Alice — crisp (UK)",
 }
+
+# Gentle pacing and output gain for these original local voice blends.
+# They are soft-spoken approximations, not recordings or true whispered speech.
+DELIVERY = {"athena_velvet": (0.92, 0.96), "athena_whisper": (0.85, 0.88)}
 
 # Other languages Kokoro can speak: language -> (voice, phonemizer language)
 LANG_VOICES = {
@@ -112,13 +118,23 @@ def synthesize(text: str, voice: str = "athena_silk", speed: float = 1.0, langua
         if voice not in VOICES:
             voice = "athena_silk"
         lang = "en-gb" if voice.startswith("b") else "en-us"
-    speed = min(max(float(speed), 0.5), 2.0)
+    pace, gain = DELIVERY.get(voice, (1.0, 1.0))
+    speed = min(max(float(speed) * pace, 0.5), 2.0)
     with _lock:
         engine = _get_engine()
         style = voice
         if voice in PRESETS:
             style = sum(engine.get_voice_style(name) * weight for name, weight in PRESETS[voice]).astype(np.float32)
         samples, rate = engine.create(text[:2000], voice=style, speed=speed, lang=lang)
+    samples = np.asarray(samples, dtype=np.float32)
+    if voice in DELIVERY:
+        # Short fades prevent clicks at sentence boundaries without distorting the voice.
+        samples = samples.copy() * gain
+        n = min(int(rate * 0.008), samples.size // 2)
+        if n:
+            fade = np.linspace(0, 1, n, dtype=np.float32)
+            samples[:n] *= fade
+            samples[-n:] *= fade[::-1]
     pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype("<i2").tobytes()
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
