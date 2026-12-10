@@ -902,7 +902,7 @@ TOOLS += [
     Tool("queue_studio_document", "tasks", "Create a real downloadable Office or PDF document when the user asks for a file. Supply the actual finished content, not an instruction to write it later. For PowerPoint, separate slides with blank lines; first line is the slide title and following lines are bullets. Studio adds a title slide automatically. For Word and PDF, use # headings and paragraphs; Excel uses CSV. Theme applies to PowerPoint only. This attempts immediate CPU-only export and may return a queued or failed job. Only say the file is ready when the tool returns a verified download URL; otherwise report the actual state and reason.",
          {"title": S("Document title"), "content": S("Complete document content, up to 24000 characters"),
           "format": S("Output file format", enum=["docx", "pptx", "xlsx", "pdf"]),
-          "theme": S("PowerPoint theme", enum=["default", "dark", "navy_gold"])},
+          "theme": S("PowerPoint theme", enum=["default", "dark", "navy_gold", "blue", "heritage", "green", "purple", "red"])},
          ["title", "content", "format"], arun=v2_jarvis.queue_document),
     Tool("studio_status", "tasks", "Check a Studio document job by its exact job ID. A completed job includes its download path; never invent a file link.",
          {"job_id": S("Job ID previously returned by queue_studio_document")}, ["job_id"], run=v2_jarvis.studio_status),

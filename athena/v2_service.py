@@ -175,7 +175,7 @@ class JobRequest(BaseModel):
     title: str = Field(min_length=1, max_length=120)
     text: str = Field(min_length=1, max_length=24000)
     format: Literal["text", "docx", "pptx", "xlsx", "pdf"] = "text"
-    theme: Literal["default", "dark", "navy_gold"] = "default"
+    theme: Literal["default", "dark", "navy_gold", "blue", "heritage", "green", "purple", "red"] = "default"
     model: str = Field(default="", max_length=150)
     delay_minutes: int = Field(default=0, ge=0, le=525600)
     repeat_minutes: int = Field(default=0, ge=0, le=525600)

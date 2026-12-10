@@ -28,7 +28,7 @@ def title_for(text,fmt):
     return value.strip(" .!?")[:110] or {"pptx":"Presentation","docx":"Document","xlsx":"Spreadsheet","pdf":"Document"}[fmt]
 
 def prompt_for(fmt):
-    layout={"pptx":"Write actual slide content. Each block is one slide: first line a short title, then 3–5 concise bullet lines. Separate slides with exactly one blank line. Do not add a title slide (renderer adds it).","docx":"Write the complete document with # headings and paragraphs separated by blank lines.","pdf":"Write the complete document with # headings and paragraphs separated by blank lines.","xlsx":"Return only valid CSV with a header row and data rows. Quote comma-containing cells."}
+    layout={"pptx":"Write actual slide content. Each block is one slide: first line a short title, then 2–4 concise bullet lines. Use specific facts and readable phrases, not long paragraphs. For a timeline, start each bullet with its year; do not invent dates or statistics. Separate slides with exactly one blank line. Do not add a title slide (renderer adds it).","docx":"Write the complete document with # headings and paragraphs separated by blank lines.","pdf":"Write the complete document with # headings and paragraphs separated by blank lines.","xlsx":"Return only valid CSV with a header row and data rows. Quote comma-containing cells."}
     return "You are a document content writer. Output the finished content only, no markdown code fence, no file paths, no promises, no status messages. "+layout[fmt]
 
 def clean_content(text):
@@ -53,3 +53,11 @@ def previous_document_request(history):
             if fmt:
                 return text,fmt
     return None
+
+def presentation_theme(text):
+    t=text.casefold()
+    if re.search(r"\b(?:black and white|black & white|dark theme|dark mode|black background)\b",t):return "dark"
+    if re.search(r"\b(?:navy(?: and gold)?|gold)\s*(?:theme|style|palette|background|colors?)\b",t) or "navy and gold" in t:return "navy_gold"
+    for color in ("blue","green","purple","red","heritage"):
+        if re.search(r"\b"+color+r"\s+(?:theme|style|palette|background|colors?)\b",t):return color
+    return "default"

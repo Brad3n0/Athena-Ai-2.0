@@ -1152,7 +1152,7 @@ async def _document_stream(model, text, fmt, settings, history, save_downloads=F
         result=response.json()
         if result.get("error"):raise ValueError(result["error"])
         content=docs.clean_content((result.get("message") or {}).get("content") or "")
-        theme="navy_gold" if re.search(r"navy|gold",text,re.I) else "dark" if re.search(r"black|dark",text,re.I) else "default"
+        theme=docs.presentation_theme(text) if fmt=="pptx" else "default"
         out=await v2_jarvis.queue_document({"title":title,"format":fmt,"content":content,"theme":theme},tool_ctx(settings))
     except Exception as exc:
         out={"error":"Document creation failed: "+str(exc)[:300]}
