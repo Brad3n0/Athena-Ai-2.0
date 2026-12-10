@@ -52,6 +52,10 @@ VOICES = {
 # They are soft-spoken approximations, not recordings or true whispered speech.
 DELIVERY = {"athena_velvet": (0.92, 0.96), "athena_whisper": (0.85, 0.88)}
 
+# Expose only the curated American female voices in settings. Keep internal legacy
+# presets for old saved conversations, not as selectable options.
+CURATED_VOICES = {"af_heart": "Heart — natural (Kokoro, US)", "af_nicole": "Nicole — soft-spoken (Kokoro, US)"}
+
 # Other languages Kokoro can speak: language -> (voice, phonemizer language)
 LANG_VOICES = {
     "es": ("ef_dora", "es"), "fr": ("ff_siwis", "fr-fr"), "it": ("if_sara", "it"), "pt": ("pf_dora", "pt-br"),
