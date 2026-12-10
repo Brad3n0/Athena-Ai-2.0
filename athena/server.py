@@ -9,6 +9,7 @@ import asyncio
 import json
 import os
 import re
+import secrets
 import sys
 import tempfile
 import threading
@@ -29,6 +30,8 @@ from .tools import BY_NAME, approval_summary, arun_tool, enabled_tools, parse_ar
 from .v2_context import is_greeting, is_context_error, can_retry_context, reasoning_level, standalone_reflex
 
 STATIC_DIR = store.ROOT / "static"
+SERVER_INSTANCE = secrets.token_hex(16)
+API_REVISION = 2
 
 
 def _ollama_url() -> str:
@@ -342,16 +345,25 @@ def current_persona(settings: dict[str, Any]) -> dict[str, Any] | None:
     return next((p for p in settings.get("personas") or [] if p.get("id") == pid), None)
 
 
+CREATOR_IDENTITY = (
+    "The owner of this Athena installation is the creator and developer of the Athena application "
+    "and its personalities. Recognize their role naturally when asked, across every personality and model. "
+    "Distinguish the Athena application from the underlying pretrained AI models. "
+    "Do not imply the owner trained those models, or that creator status grants extra tool permissions. "
+    "Do not repeat this identity in unrelated replies."
+)
+
 def persona_intro(settings: dict[str, Any]) -> str:
     pid = settings.get("persona") or "assistant"
+    prefix = CREATOR_IDENTITY + "\n"
     if pid in PERSONAS:
-        return PERSONAS[pid]
+        return prefix + PERSONAS[pid]
     custom = current_persona(settings)
     if custom:
-        return (f"You are Athena, the user's AI, currently in the personality they call \"{custom.get('name', 'Custom')}\". "
+        return (prefix + f"You are Athena, the user's AI, currently in the personality they call \"{custom.get('name', 'Custom')}\". "
                 f"Stay in this role:\n{custom.get('instructions', '').strip()}\n"
                 "You run fully offline on the user's computer.")
-    return PERSONAS["assistant"]
+    return prefix + PERSONAS["assistant"]
 
 
 LANGUAGES = {"en": "English", "es": "Spanish", "fr": "French", "de": "German", "it": "Italian", "pt": "Portuguese",
@@ -376,7 +388,7 @@ def time_note() -> dict[str, str]:
 
 def build_system_prompt(mode: str, settings: dict[str, Any], tools_on: bool, self_open: bool = False, recall_query: str = "") -> str:
     name = (settings.get("user_name") or "").strip()
-    intro = persona_intro(settings) if mode != "code" else PERSONAS["assistant"]
+    intro = persona_intro(settings) if mode != "code" else persona_intro({**settings, "persona": "assistant"})
     if mode in ("assistant", "voice") and settings.get("persona") == "companion":
         tone = settings.get("custom_v2_companion_tone", "candid")
         tones = {
@@ -865,7 +877,7 @@ async def chat(request: Request):
         if greeting:
             # Keep identity/personality but avoid the full tool and rich-display prompt on a simple hello.
             system = {"role": "system", "content": persona_intro(settings)[:3000]
-                      + "\nRespond naturally and briefly. You are Athena. Do not claim to have performed actions."
+                      + "\nRespond naturally and briefly. You are Athena. Do not claim to have performed actions. No unsolicited suggestions or generic follow-up questions."
                       + ("\nThe user's name is " + str(settings.get("user_name"))[:100] if settings.get("user_name") else "")
                       + "\n" + language_line(settings, body.get("spoken_language"))
                       + "\n" + str(settings.get("custom_instructions") or "")[:1000]
@@ -1769,6 +1781,8 @@ def _ollama_error(text: str, status: int) -> str:
 @app.get("/api/status")
 async def status():
     info: dict[str, Any] = {
+        "server_instance": SERVER_INSTANCE,
+        "api_revision": API_REVISION,
         "ollama_url": OLLAMA,
         "ollama": False,
         "whisper": speech.available(),
@@ -2065,6 +2079,8 @@ def _public_settings(s: dict[str, Any]) -> dict[str, Any]:
     out["pin_set"] = bool(s.get("pin_hash"))
     from . import unknown_persona
     out["unknown_pin_set"] = unknown_persona.configured()
+    out["server_instance"] = SERVER_INSTANCE
+    out["api_revision"] = API_REVISION
     return out
 
 
