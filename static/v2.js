@@ -36,7 +36,7 @@ tabs.forEach((tab,i)=>{
 const signatures=new Map();
 function changed(root, data){
   const signature=JSON.stringify(data);
-  if(signatures.get(root.id)===signature || root.contains(document.activeElement))return false;
+  if(signatures.get(root.id)===signature || (root.id==='v2Profiles' && root.contains(document.activeElement)))return false;
   signatures.set(root.id,signature);
   return true;
 }
@@ -201,3 +201,33 @@ $('v2Form').onsubmit=async e=>{
   }catch(e){message(e.message);}
   finally{submitting=false;$('v2Submit').disabled=false;}
 };
+
+ // Refresh visible chat cards even when Studio is closed. No inference or GPU polling.
+let cardPollBusy=false;
+async function refreshStudioCards(){
+  if(cardPollBusy || document.hidden)return;
+  const cards=[...document.querySelectorAll('.studio-chat-card[data-studio-id]')]
+    .filter(c=>!c.dataset.terminal && /^[0-9a-f]{32}$/.test(c.dataset.studioId)).slice(-8);
+  if(!cards.length)return;
+  cardPollBusy=true;
+  try{
+    for(const card of cards){
+      if(!card.isConnected)continue;
+      try{
+        const j=await api('v2/jobs/'+card.dataset.studioId);
+        if(!card.isConnected)continue;
+        const small=card.querySelector('.small'), actions=card.lastElementChild;
+        small.textContent=j.download?'Document created and available to download.':j.reason||j.result?.message||({running:'Creating document…',queued:'Waiting',review:'Needs attention',cancelled:'Cancelled'})[j.status]||j.status;
+        let link=actions.querySelector('a');
+        if(j.download==='/api/v2/files/'+card.dataset.studioId){
+          if(!link){link=node('a','Download '+(j.payload.format||'file').toUpperCase());link.className='side-link';link.download='';link.href=j.download;actions.prepend(link);}
+          card.dataset.terminal='true';
+        }else{
+          link?.remove();
+          if(['done','review','cancelled'].includes(j.status))card.dataset.terminal='true';
+        }
+      }catch(e){/* Keep the last known state; Studio can be opened to retry. */}
+    }
+  }finally{cardPollBusy=false;}
+}
+setInterval(refreshStudioCards,5000);
