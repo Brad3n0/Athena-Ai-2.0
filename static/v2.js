@@ -1,4 +1,5 @@
 // Athena 2.0 workbench. Uses the original theme and same-origin authenticated API.
+import {saveStudioFile} from './v2_download.mjs';
 const $ = id => document.getElementById(id);
 const dialog = $('v2Workspace');
 let timer = null, refreshing = false, submitting = false, setting = false, guardDirty=false, echoDirty=false;
@@ -9,7 +10,9 @@ async function api(path, method = 'GET', data) {
   });
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new Error(response.status === 401 ? 'Unlock Athena first.' : response.status === 405 && path.endsWith('/save-downloads') ? 'Save to Downloads is unavailable on the running server. Fully quit Athena (including its tray icon or black server window), start it again, then retry. Download the file using Download PPTX / DOCX in the meantime.' : typeof error.detail === 'string' ? error.detail : 'Request failed: ' + response.status);
+    const failure=new Error(response.status === 401 ? 'Unlock Athena first.' : typeof error.detail === 'string' ? error.detail : 'Request failed: ' + response.status);
+    failure.status=response.status;
+    throw failure;
   }
   return response.json();
 }
@@ -62,7 +65,7 @@ function renderJobs(jobs, root=$('v2Jobs')) {
     if (job.download) {
       const link=node('a','Download '+job.result.format.toUpperCase());link.href=job.download;link.download='';link.className='side-link';el.append(link);
       const open=node('button','Open file');open.type='button';open.className='ghost';open.onclick=async()=>{try{const r=await api('v2/files/'+job.id+'/open','POST',{});message(r.message);}catch(e){message(e.message);}};el.append(open);
-      const save=node('button','Save to Downloads');save.type='button';save.className='ghost';save.onclick=async()=>{save.disabled=true;try{const r=await api('v2/files/'+job.id+'/save-downloads','POST',{});message(r.message);}catch(e){message(e.message);}finally{save.disabled=false;}};el.append(save);
+      const save=node('button','Save to Downloads');save.type='button';save.className='ghost';save.onclick=async()=>{save.disabled=true;try{message(await saveStudioFile(job,api,()=>link.click()));}catch(e){message(e.message);}finally{save.disabled=false;}};el.append(save);
       const location=node('p','Saved locally: '+job.file_path);location.className='v2-file-path';el.append(location);
       const copy=node('button','Copy file path');copy.type='button';copy.className='ghost';
       copy.onclick=async()=>{try{await navigator.clipboard.writeText(job.file_path);message('File path copied. Paste into File Explorer.');}catch{message('Copy the displayed path into File Explorer.');}};el.append(copy);

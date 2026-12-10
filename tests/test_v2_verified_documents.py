@@ -73,3 +73,37 @@ class VerifiedDocuments(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(one.read_bytes(),two.read_bytes())
                 source.unlink()
                 with self.assertRaises(OSError):v2_jarvis.save_to_downloads("test")
+
+    async def test_http_save_downloads_and_browser_download(self):
+        import httpx
+        import io
+        from pptx import Presentation
+        from docx import Document
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            svc=v2_service.Service.__new__(v2_service.Service)
+            svc.root=root/"studio";svc.root.mkdir()
+            svc.queue=EchoQueue(svc.root/"jobs.db");svc.guard=GameGuard();svc.active=None;svc.resources=Resources()
+            folder=root/"Downloads"
+            with patch.object(v2_service,"current",return_value=svc),patch.object(v2_service.v2_storage,"free_bytes",return_value=100*1024**3),patch.object(v2_jarvis,"downloads_directory",return_value=folder),patch.object(v2_jarvis.store,"get_settings",return_value={"files_enabled":True,"studio_enabled":True}),patch.object(server.security,"pin_set",return_value=False):
+                transport=httpx.ASGITransport(app=server.app,client=("127.0.0.1",12345))
+                async with httpx.AsyncClient(transport=transport,base_url="http://localhost") as client:
+                    for fmt in ("pptx","docx"):
+                        ident=await svc.submit(v2_service.JobRequest(kind="studio",title="American Revolution",text="Origins\n- Independence\n\nLegacy\n- Constitution",format=fmt))
+                        path="/api/v2/files/"+ident
+                        original=await client.get(path)
+                        self.assertEqual(original.status_code,200,original.text[:100] if original.status_code!=200 else "")
+                        self.assertIn("attachment",original.headers["content-disposition"])
+                        saved=await client.post(path+"/save-downloads",json={})
+                        self.assertEqual(saved.status_code,200,saved.text)
+                        target=Path(saved.json()["saved_to"])
+                        self.assertEqual(target.parent,folder)
+                        self.assertEqual(target.read_bytes(),original.content)
+                        if fmt=="pptx":self.assertGreaterEqual(len(Presentation(io.BytesIO(original.content)).slides),2)
+                        else:self.assertTrue(Document(io.BytesIO(original.content)).paragraphs)
+                        again=await client.post(path+"/save-downloads",json={})
+                        self.assertEqual(again.status_code,200)
+                        self.assertNotEqual(again.json()["saved_to"],str(target))
+                        (svc.root/(ident+"."+fmt)).unlink()
+                        self.assertEqual((await client.get(path)).status_code,404)
+                        self.assertEqual((await client.post(path+"/save-downloads",json={})).status_code,400)
