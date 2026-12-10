@@ -41,20 +41,29 @@ function changed(root, data){
   return true;
 }
 function node(tag, text) {const el=document.createElement(tag);el.textContent=text;return el;}
-function renderJobs(jobs) {
-  const root=$('v2Jobs');if(!changed(root,jobs))return;root.replaceChildren();
-  if (!jobs.length) root.append(node('p','No Echo tasks yet.'));
+function renderJobs(jobs, root=$('v2Jobs')) {
+  if(!changed(root,jobs))return;root.replaceChildren();
+  if (!jobs.length) root.append(node('p',root.id==='v2StudioFiles'?'No documents yet. Ask Athena in chat to make one.':'No Echo tasks yet.'));
   for (const job of [...jobs].reverse()) {
     const el=document.createElement('article');el.className='v2-job';
-    el.append(node('strong',job.payload.title),node('p',job.status+' · '+new Date(job.due*1000).toLocaleString()));
+    el.append(node('strong',job.payload.title),node('p',({queued:'Waiting',running:'Creating',done:'Completed',review:'Needs attention',cancelled:'Cancelled'})[job.status]||job.status));
+    if(job.reason)el.append(node('p',job.reason));
+    if(job.status==='queued'&&job.can_run_now){
+      const run=node('button','Create now');run.type='button';run.className='primary';
+      run.onclick=async()=>{run.disabled=true;try{await api('v2/jobs/'+job.id+'/run','POST');}catch(e){message(e.message);}finally{run.disabled=false;await refresh();}};
+      el.append(run);
+    }
     if (job.result?.message) {const result=node('pre',job.result.message);result.className='v2-result';el.append(result);}
     if (job.status==='queued') {
       const cancel=node('button','Cancel');cancel.type='button';
       cancel.onclick=async()=>{try{await api('v2/jobs/'+job.id+'/cancel','POST');await refresh();}catch(e){message(e.message);}};
       el.append(cancel);
     }
-    if (job.status==='done' && job.result?.file) {
-      const link=node('a','Download '+job.result.format.toUpperCase());link.href='/api/v2/files/'+job.id;link.className='side-link';el.append(link);
+    if (job.download) {
+      const link=node('a','Download '+job.result.format.toUpperCase());link.href=job.download;link.download='';link.className='side-link';el.append(link);
+      const location=node('p','Saved locally: '+job.file_path);location.className='v2-file-path';el.append(location);
+      const copy=node('button','Copy file path');copy.type='button';copy.className='ghost';
+      copy.onclick=async()=>{try{await navigator.clipboard.writeText(job.file_path);message('File path copied. Paste into File Explorer.');}catch{message('Copy the displayed path into File Explorer.');}};el.append(copy);
     }
     root.append(el);
   }
@@ -133,6 +142,8 @@ async function refresh() {
       ' · CPU '+Math.round(r.cpu_percent)+'% · RAM '+Math.round(r.ram_percent)+'%'+
       (r.free_vram_gb==null?' · VRAM not measured':' · Free VRAM '+r.free_vram_gb.toFixed(1)+' GB')+
       (s.active?' · Echo working':' · Echo idle');
+    $('v2StudioFolder').textContent='Files are saved in: '+j.studio_folder;
+    renderJobs(j.jobs.filter(x=>['studio','draft'].includes(x.payload.kind)&&x.payload.format!=='text'),$('v2StudioFiles'));
     renderJobs(j.jobs);renderProfiles(p.profiles);
   } catch(e) {message(e.message);}
   finally {refreshing=false;}
@@ -150,7 +161,7 @@ function fields() {
   const kind=$('v2Kind').value, format=$('v2Format');
   $('v2ModelLabel').hidden=kind!=='draft';
   $('v2MemoryLabel').hidden=$('v2Repeat').value==='0';
-  $('v2Submit').textContent=$('v2Repeat').value==='0'?'Queue task':'Create Echo';
+  $('v2Submit').textContent=$('v2Repeat').value==='0'?(kind==='studio'&&Number($('v2Delay').value)===0?'Create document':'Queue task'):'Create Echo';
   $('v2FormatLabel').hidden=['reminder','system','research'].includes(kind);
   format.querySelector('[value="text"]').disabled=kind==='studio';
   if(kind==='studio' && format.value==='text') format.value='docx';
@@ -166,7 +177,7 @@ function fields() {
 $('openV2').onclick=()=>{if(dialog.open)return;guardDirty=false;$('v2Model').replaceChildren();dialog.showModal();fields();refresh();timer=setInterval(()=>{if(!document.hidden)refresh();},10000);};
 $('v2Close').onclick=()=>dialog.close();
 dialog.addEventListener('close',()=>{clearInterval(timer);timer=null;});
-$('v2Kind').onchange=fields;$('v2Format').onchange=fields;$('v2Repeat').onchange=fields;
+$('v2Kind').onchange=fields;$('v2Format').onchange=fields;$('v2Repeat').onchange=fields;$('v2Delay').oninput=fields;
 $('v2Refresh').onclick=refresh;
 async function setGuard(){
   setting=true;
@@ -184,8 +195,9 @@ $('v2Form').onsubmit=async e=>{
       format:['reminder','system','research'].includes(kind)?'text':$('v2Format').value,model:kind==='draft'?$('v2Model').value:'',
       delay_minutes:Number($('v2Delay').value),repeat_minutes:Number($('v2Repeat').value),
       memory:$('v2Repeat').value==='0'?'':$('v2Memory').value});
-    message(result.profile?'Persistent Echo created. GameGuard controls its runs.':'Task saved to Echo. GameGuard will admit it when appropriate.');
-    $('v2Text').value='';selectTab($('v2TabEcho'));await refresh();
+    const job=result.job;
+    message(result.profile?'Persistent Echo created. GameGuard controls its runs.':job?.download?'Document created. Download it below.':job?.reason||job?.result?.message||'Task saved; check its status.');
+    $('v2Text').value='';selectTab($(!result.profile&&['studio','draft'].includes(kind)?'v2TabStudio':'v2TabEcho'));await refresh();
   }catch(e){message(e.message);}
   finally{submitting=false;$('v2Submit').disabled=false;}
 };

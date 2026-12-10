@@ -1547,7 +1547,7 @@ dialog::backdrop {transition:background-color 180ms ease,overlay 200ms allow-dis
 :root[data-layout="unified"] .unified-only {display:revert;}
 :root[data-layout="unified"] .unified-navigation {display:flex;flex-direction:column;gap:2px;margin:3px 0 10px;}
 :root[data-layout="unified"] .unified-side-menu {display:block;}
-:root[data-layout="unified"] :is(#openBrain,#openV2,#openSaved,#openDecks,#openGuide,#canvasBtn,#pdfBtn) {display:none;}
+:root[data-layout="unified"] :is(#openV2,#openSaved,#openDecks,#openGuide,#canvasBtn,#pdfBtn) {display:none;}
 :root[data-layout="unified"] .brand > span:last-child {font-family:var(--font);letter-spacing:0;font-size:16px;font-weight:650;}
 :root[data-layout="unified"] .welcome h1 {font-family:var(--font);letter-spacing:-.7px;font-weight:550;font-size:30px;}
 :root[data-layout="unified"] .sidebar-top {padding:6px 4px 10px;margin-bottom:8px;}

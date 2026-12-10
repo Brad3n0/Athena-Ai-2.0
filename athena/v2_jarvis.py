@@ -26,28 +26,31 @@ async def queue_document(args, ctx):
         theme=args.get("theme", "default"),
     )
     ident = await service.current().submit(req)
-    return {
-        "job_id": ident, "status": "queued", "title": req.title,
-        "format": req.format, "message": "Studio task queued. GameGuard controls when it runs.",
-        "next": "Open Athena Studio / Echo for progress, or use studio_status with this job ID. Do not claim the file exists yet.",
-    }
+    return studio_status({"job_id": ident})
 
 
 def studio_status(args):
     ident = str(args.get("job_id") or "")
     if not re.fullmatch(r"[0-9a-f]{32}", ident):
         return {"error": "Use the job ID returned when the Studio task was queued."}
-    job = _service().current().queue.get(ident)
+    service = _service().current()
+    job = service.queue.get(ident)
     if not job:
         return {"error": "Job not found"}
     payload = json.loads(job["payload"])
     if payload.get("kind") not in {"studio", "draft"}:
         return {"error": "Not a Studio document job"}
-    result = json.loads(job["result"]) if job["result"] else {}
+    view = service.job_view(job)
+    result = view["result"] or {}
     out = {"job_id": ident, "status": job["status"], "title": payload["title"],
-           "message": result.get("message", "Waiting for completion")}
-    if job["status"] == "done" and result.get("file") and result.get("format") in _service().EXTENSIONS:
-        out["download"] = "/api/v2/files/" + ident
+           "format": payload.get("format", result.get("format", "text")),
+           "message": view.get("reason") or result.get("message", "Waiting for completion")}
+    if view.get("download"):
+        out.update(download=view["download"], file_path=view["file_path"])
+    elif job["status"] == "done" and result.get("file"):
+        out["status"] = "missing"
+    if not out.get("download"):
+        out["next"] = "Open Studio for the current status. Do not claim a file is ready."
     return out
 
 

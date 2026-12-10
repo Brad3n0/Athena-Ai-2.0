@@ -190,3 +190,6 @@ Choose Minimal, Subtle (default) or Immersive in Settings → Appearance. Subtle
 
 ### Athena Unified
 The default layout groups document and project actions in Workspace, opens Echo directly, keeps Athena's Brain and Settings nearby, and puts advanced chat controls in a single Tools menu. The home composer is centered; ongoing chats retain their scrollable conversation. Settings → Appearance → Layout switches back to Classic. All menu entries reuse existing handlers and permissions; no additional model inference or new automatic task execution is introduced.
+
+### Studio exports and files
+One-time exports from chat or pasted finished text run immediately when the worker is free; no background model or GameGuard wait is required for these explicit CPU-only operations. Scheduled jobs still respect GameGuard. Studio lists current status, waiting reason, verified downloads and the local path (normally `data/studio`). Use Create now on an eligible older queued export. Files are not automatically deleted. Brain is available directly in the sidebar in either layout.

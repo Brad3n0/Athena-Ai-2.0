@@ -38,3 +38,8 @@
 }
 :root[data-gameguard="on"] #v2Workspace *, :root[data-motion="reduce"] #v2Workspace * {animation:none!important;transition:none!important;}
 @media(prefers-reduced-motion:reduce){#v2Workspace *{animation:none!important;transition:none!important;}}
+
+#v2Workspace .v2-file-path {overflow-wrap:anywhere;user-select:text;}
+#v2Workspace #v2StudioFiles {margin-bottom:24px;}
+.studio-chat-card {border:1px solid var(--border);border-radius:12px;padding:12px;display:grid;gap:8px;}
+.studio-chat-card button,.studio-chat-card a {display:inline-block;margin-right:8px;}

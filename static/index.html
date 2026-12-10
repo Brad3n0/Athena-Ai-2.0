@@ -41,7 +41,7 @@
     <nav class="unified-only unified-navigation" aria-label="Athena features">
       <div class="unified-menu-wrap unified-side-menu"><button type="button" class="unified-toggle" id="unifiedWorkspaceToggle" aria-expanded="false" aria-controls="unifiedWorkspace"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10H3z"/></svg><span>Workspace</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button><div class="unified-menu" id="unifiedWorkspace"><button type="button" class="unified-option" data-unified-v2="v2TabStudio" data-unified-kind="studio">Studio · Word, PowerPoint, Excel, PDF</button><button type="button" class="unified-option" data-unified-target="canvasBtn">Writing canvas · Mortalize &amp; Oracle</button><button type="button" class="unified-option" data-unified-target="pdfBtn">PDF viewer</button><button type="button" class="unified-option" data-unified-target="folderBtn">Open code project folder</button><button type="button" class="unified-option" data-unified-target="openSaved">Saved replies</button><button type="button" class="unified-option" data-unified-target="openDecks">Flashcard decks</button><button type="button" class="unified-option" data-unified-target="openGuide">Athena guide</button></div></div>
       <button type="button" class="side-link" data-unified-v2="v2TabEcho"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="6" transform="rotate(-30 12 12)"/></svg><span>Echo</span></button>
-      <button type="button" class="side-link" data-unified-target="openBrain"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/><path d="M12 4v5.5M12 14.5V20M4 12h5.5M14.5 12H20"/></svg><span>Athena's Brain</span></button>
+      <button type="button" class="side-link" data-unified-v2="v2TabStudio"><svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v5h5M8 12h8M8 16h8"/></svg><span>Studio &amp; files</span></button>
     </nav>
     <div class="projects" id="projectList"></div>
     <nav class="chat-list" id="chatList"></nav>
@@ -873,7 +873,7 @@
       <p class="v2-note">Automatically protects known games and Discord, prioritizes Office/developer work, and resumes background work when resources allow. Only local process names and idle time are used.</p>
       <label class="check"><input type="checkbox" id="v2Protect"> Protect gaming or calls now</label>
       <label class="check"><input type="checkbox" id="v2Discord" checked> Defer demanding jobs whenever Discord is open</label>
-      <p class="v2-note">Fullscreen detection and manual protection defer new demanding Echo jobs. Discord detection is conservative, not actual call detection. Reminders can still run. Existing foreground AI may use the GPU.</p>
+      <p class="v2-note">Auto adapts to games and apps. Gaming priority keeps demanding background jobs paused until you change modes. Balanced keeps the model warm, but still protects detected games. Discord protection detects the app, not a call: turn it off if Discord is always open. Explicit Studio exports are CPU-only and can run while protection is active; scheduled jobs still wait. Foreground chat can still use the GPU.</p>
     </section>
     <section class="v2-panel" id="v2StoragePanel" role="tabpanel" aria-labelledby="v2TabStorage" hidden>
       <h3>StorageGuard</h3>
@@ -882,12 +882,16 @@
       <button class="ghost" type="button" id="v2ApplyStorage">Save storage limits</button>
       <div id="v2Storage"></div>
       <button class="ghost" type="button" id="v2ScanStorage">Measure Athena folders</button>
-      <p class="v2-note">No automatic file deletion. Limits apply to built-in downloads and backup admission, not external Ollama downloads or every optional add-on.</p>
+      <p class="v2-note">Free disk reserve: space Athena tries to leave unused for Windows. Brain budget: the maximum storage for built-in AI models, not RAM or VRAM. Studio refuses exports below 2 GiB free. Nothing is deleted automatically. External Ollama models are outside these limits.</p>
     </section>
     <section class="v2-panel" id="v2StudioPanel" role="tabpanel" aria-labelledby="v2TabStudio" hidden>
-      <h3>New Echo task / Studio document</h3>
+      <h3>Studio · your documents</h3>
+      <p class="v2-note">Create a file in chat or paste finished content below. One-time exports run immediately when the worker is free; scheduled Echo work respects protection.</p>
+      <p id="v2StudioFolder" class="v2-note"></p>
+      <div id="v2StudioFiles"></div>
+      <h3>Create a document or schedule a task</h3>
       <form id="v2Form">
-        <label>Task type<select id="v2Kind"><option value="studio">Create document from my text</option><option value="draft">AI draft (local model)</option><option value="reminder">Reminder</option><option value="system">Lightweight PC health report</option><option value="research">Public web search (read-only)</option></select></label>
+        <label>Task type<select id="v2Kind"><option value="studio">Export finished text to a file</option><option value="draft">Generate AI content (background model)</option><option value="reminder">Reminder</option><option value="system">Lightweight PC health report</option><option value="research">Public web search (read-only)</option></select></label>
         <label>Title<input id="v2Title" maxlength="120" required></label>
         <label id="v2FormatLabel">Output<select id="v2Format"><option value="docx">Word (.docx)</option><option value="pptx">PowerPoint (.pptx)</option><option value="xlsx">Excel (.xlsx)</option><option value="pdf">PDF</option><option value="text">Plain text</option></select></label>
         <label id="v2ModelLabel" hidden>Installed model<select id="v2Model"></select></label>

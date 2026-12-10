@@ -191,6 +191,15 @@ class GuardRequest(BaseModel):
     model_cap: int = Field(default=35, ge=10, le=200)
 
 
+def render_error(exc):
+    if isinstance(exc, ImportError):
+        return "Studio dependency missing. Run start.bat to repair the installation."
+    if isinstance(exc, ValueError):
+        return str(exc)[:240]
+    if isinstance(exc, OSError):
+        return "Studio could not write the file. Check free disk space and folder permissions."
+    return "Studio failed (" + type(exc).__name__ + "). Check the document content."
+
 class Service:
     def __init__(self, backend):
         self.backend = backend
@@ -237,7 +246,57 @@ class Service:
         pending = self.queue.pending_count()
         if pending >= 100:
             raise ValueError("Echo queue is full")
-        return self.queue.add(payload, tier, time.time() + req.delay_minutes * 60)
+        ident = self.queue.add(payload, tier, time.time() + req.delay_minutes * 60)
+        if req.kind == "studio" and not req.delay_minutes:
+            await self.run_document(ident)
+        return ident
+
+    async def run_document(self, ident):
+        # An explicit foreground export is CPU-only, not an autonomous AI job.
+        # Keep the single-job lease and disk safety check; never duplicate a render.
+        job = self.queue.claim_render(ident)
+        if not job:
+            return False
+        try:
+            result = await asyncio.to_thread(self.render, job, job["payload"]["text"])
+            self.queue.finish(ident, result)
+        except asyncio.CancelledError:
+            self.queue.finish(ident, {"message":"Interrupted; review before retrying"}, False)
+            raise
+        except Exception as exc:
+            log.warning("Studio export failed: %s", type(exc).__name__)
+            self.queue.finish(ident, {"message": render_error(exc)}, False)
+        return True
+
+    def job_view(self, job):
+        payload = json.loads(job["payload"])
+        result = json.loads(job["result"]) if job["result"] else None
+        view = {**job, "payload":payload, "result":result}
+        if job["status"] == "queued":
+            settings = store.get_settings()
+            if job["due"] > time.time():
+                reason = "Scheduled for later"
+            elif settings.get("custom_v2_pause_background"):
+                reason = "New Echo jobs are paused"
+            elif v2_storage.free_bytes(self.root) < 2 * v2_storage.GIB and job["tier"] != "light":
+                reason = "StorageGuard: less than 2 GiB free"
+            elif self.active or self.queue.counts().get("running"):
+                reason = "Another task is running"
+            else:
+                reason = self.guard.decide(job["tier"], self.resources).reason
+            view["reason"] = reason
+            view["can_run_now"] = (payload.get("kind") == "studio" and not payload.get("echo_id")
+                                   and job["due"] <= time.time())
+        if job["status"] == "done" and result and result.get("file"):
+            fmt = result.get("format")
+            path = self.root / (job["id"] + "." + str(fmt))
+            if fmt in EXTENSIONS and path.is_file():
+                view["download"] = "/api/v2/files/" + job["id"]
+                view["file_path"] = str(path.resolve())
+                view["size_bytes"] = path.stat().st_size
+            else:
+                view["reason"] = "Saved file is missing; recreate the document."
+        return view
 
     def render(self, job, content):
         p = job["payload"]
@@ -370,8 +429,8 @@ class Service:
             raise
         except Exception as exc:
             log.warning("Echo job failed: %s", type(exc).__name__)
-            self.queue.finish(job["id"], {"message": "Job failed (" + type(exc).__name__ +
-                              "). Check dependencies, model availability and document format."}, False)
+            self.queue.finish(job["id"], {"message": render_error(exc) if job["payload"]["kind"] == "studio" else
+                              "Job failed (" + type(exc).__name__ + "). Check model availability and format."}, False)
         finally:
             self.active = None
 
@@ -491,17 +550,34 @@ async def pause_background(req: PauseBackgroundRequest):
 
 @router.get("/jobs")
 async def jobs():
-    out = []
-    for job in current().queue.recent(100):
-        out.append({**job, "payload": json.loads(job["payload"]),
-                    "result": json.loads(job["result"]) if job["result"] else None})
-    return {"jobs": out}
+    s = current()
+    return {"jobs": [s.job_view(job) for job in s.queue.recent(100)], "studio_folder": str(s.root.resolve())}
+
+
+@router.get("/jobs/{job_id}")
+async def job_status(job_id: str):
+    s = current()
+    job = s.queue.get(job_id) if re.fullmatch(r"[0-9a-f]{32}", job_id) else None
+    if not job:
+        raise HTTPException(404, "Job not found")
+    return s.job_view(job)
+
+
+@router.post("/jobs/{job_id}/run")
+async def run_job(job_id: str):
+    s = current()
+    if not re.fullmatch(r"[0-9a-f]{32}", job_id) or not await s.run_document(job_id):
+        raise HTTPException(409, "Only due one-time Studio exports can run now, and no other task may be running")
+    return s.job_view(s.queue.get(job_id))
 
 
 @router.post("/jobs")
 async def add_job(req: JobRequest):
     try:
-        return {"id": await current().submit(req), "profile": bool(req.repeat_minutes)}
+        s = current()
+        ident = await s.submit(req)
+        return {"id": ident, "profile": bool(req.repeat_minutes),
+                "job": None if req.repeat_minutes else s.job_view(s.queue.get(ident))}
     except (ValueError, httpx.HTTPError) as exc:
         raise HTTPException(400, str(exc) if isinstance(exc, ValueError) else "Local AI engine unavailable") from exc
 

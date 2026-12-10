@@ -163,6 +163,23 @@ class EchoQueue:
                     return {'id':row['id'],'tier':row['tier'],'payload':json.loads(row['payload'])}
         return None
 
+    def claim_render(self, job_id, lease_seconds=600):
+        """Claim an explicitly requested, one-time CPU render without starting AI."""
+        now = time.time()
+        with self.db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            c.execute("UPDATE jobs SET status='review' WHERE status='running' AND lease<=?", (now,))
+            if c.execute("SELECT 1 FROM jobs WHERE status='running'").fetchone():
+                return None
+            row = c.execute("SELECT * FROM jobs WHERE id=? AND status='queued' AND tier='render' AND due<=?", (job_id, now)).fetchone()
+            if not row:
+                return None
+            payload = json.loads(row["payload"])
+            if payload.get("kind") != "studio" or payload.get("echo_id"):
+                return None
+            c.execute("UPDATE jobs SET status='running',lease=? WHERE id=?", (now+lease_seconds,job_id))
+            return {"id":job_id,"tier":"render","payload":payload}
+
     def finish(self, job_id, result, success=True):
         with self.db() as c:
             changed=c.execute("UPDATE jobs SET status=?,result=?,lease=NULL WHERE id=? AND status='running' AND lease>?",('done' if success else 'review',json.dumps(result),job_id,time.time())).rowcount
