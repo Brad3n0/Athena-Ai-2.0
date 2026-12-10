@@ -150,6 +150,13 @@ def match(text: str) -> list[Call] | None:
             n = t[m.start("n"):m.end("n")].strip(" '\"")
             return [("find_installed", {"name": n, "open": True})]
 
+    # Direct explicit HTTP(S) URLs retain case and path, without waking a language model.
+    url = re.fullmatch(LEAD+r"(?:open|go to|visit|pull up)\s+(?P<url>https?://[^\s]+)",t,re.I)
+    if url:
+        address=url.group("url")
+        if address.startswith(("http://","https://")):
+            return [("open_website",{"site":address})]
+
     # ---- open an app or site: "open youtube", "launch spotify", "pull up netflix", "open discord and spotify"
     m = re.match(LEAD + r"(?:open|launch|start|run|load|go to|pull up|bring up|fire up|boot up)\s+(?:up\s+)?(?P<what>.+?)" + TAIL, low)
     if m:
