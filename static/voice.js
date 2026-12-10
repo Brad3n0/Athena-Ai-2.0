@@ -37,13 +37,18 @@ export class Mic {
     this.analyser = this.ctx.createAnalyser();
     this.analyser.fftSize = 1024;
     src.connect(this.analyser);
+    // Keep the graph actively pulled without playing the microphone through the headphones.
+    this.sink=this.ctx.createGain();
+    this.sink.gain.value=0;
+    this.analyser.connect(this.sink);
+    this.sink.connect(this.ctx.destination);
     this.buf = new Float32Array(this.analyser.fftSize);
   }
 
   close() {
     this.stream?.getTracks().forEach((t) => t.stop());
     this.ctx?.close().catch(() => {});
-    this.stream = this.ctx = this.analyser = null;
+    this.stream = this.ctx = this.analyser = this.sink = null;
   }
 
   level() {
@@ -58,7 +63,7 @@ export class Mic {
    * Record one utterance. Stops automatically after a pause in speech.
    * Resolves to a Blob, or null if nothing was said / it was cancelled.
    */
-  record({ onLevel, silenceMs = 1100, maxMs = 45000, waitMs = 20000, signal } = {}) {
+  record({ onLevel, silenceMs = 1100, maxMs = 45000, waitMs = 20000, signal, fixed=false } = {}) {
     return new Promise((resolve,reject) => {
       if(signal?.aborted){resolve(null);return;}
       if(!this.stream?.getAudioTracks().some(t=>t.readyState==='live')){reject(new Error('Microphone disconnected. Reopen voice or select an input in Settings.'));return;}
@@ -74,7 +79,8 @@ export class Mic {
       rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
       rec.onstop = () => {
         cleanup();
-        resolve((spoke || forced || peak>=0.003) && !cancelled && chunks.length ? new Blob(chunks, { type: rec.mimeType }) : null);
+        this.lastCapture={peak,bytes:chunks.reduce((n,c)=>n+c.size,0),durationMs:Math.round(performance.now()-t0)};
+        resolve((fixed || spoke || forced || peak>=0.003) && !cancelled && chunks.length ? new Blob(chunks, { type: rec.mimeType }) : null);
       };
       rec.onerror = e=>{cancelled=true;cleanup();stop();reject(e.error||new Error('Microphone recording failed'));};
       this._stop = ()=>{forced=true;stop();};
@@ -92,7 +98,7 @@ export class Mic {
         if (calib.length) { noise = Math.min(0.012, Math.max(0.001, Math.min(...calib))); calib = []; }
         const threshold = Math.min(0.025, Math.max(0.003, noise * 2.4));
         if (lvl > threshold) { spoke = true; lastVoice = now; }
-        if ((spoke && now - lastVoice > silenceMs) || now - t0 > maxMs || (!spoke && now - t0 > waitMs)) stop();
+        if (now - t0 > maxMs || (!fixed && ((spoke && now - lastVoice > silenceMs) || (!spoke && now - t0 > waitMs)))) stop();
       }, 50);
     });
   }

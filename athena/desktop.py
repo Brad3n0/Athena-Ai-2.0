@@ -77,6 +77,10 @@ def find_browser() -> str | None:
 def _windows_with_title(title: str) -> list[int]:
     user32 = ctypes.windll.user32  # type: ignore[attr-defined]
     found: list[int] = []
+    from ctypes import wintypes
+    user32.IsWindowVisible.argtypes=[wintypes.HWND]
+    user32.GetWindowTextLengthW.argtypes=[wintypes.HWND]
+    user32.GetWindowTextW.argtypes=[wintypes.HWND,wintypes.LPWSTR,ctypes.c_int]
 
     @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)  # type: ignore[attr-defined]
     def enum(hwnd, _):
@@ -91,6 +95,53 @@ def _windows_with_title(title: str) -> list[int]:
     user32.EnumWindows(enum, 0)
     return found
 
+
+def colorref(rgb):
+    """Windows COLORREF stores RGB as 0x00BBGGRR."""
+    r,g,b=rgb
+    return r | (g<<8) | (b<<16)
+
+def apply_titlebar():
+    """Best effort per-window Windows 11 colors, never change the system accent."""
+    if not WIN:
+        return False
+    try:
+        import psutil
+        from ctypes import wintypes
+        user32=ctypes.windll.user32
+        user32.GetWindowThreadProcessId.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.DWORD)]
+        dwm=ctypes.windll.dwmapi.DwmSetWindowAttribute
+        dwm.argtypes=[wintypes.HWND,wintypes.DWORD,ctypes.c_void_p,wintypes.DWORD]
+        dwm.restype=ctypes.c_long
+        profile=os.path.normcase(str(PROFILE_DIR.resolve()))
+        applied=False
+        for hwnd in _windows_with_title(TITLE):
+            pid=wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
+            try:
+                proc=psutil.Process(pid.value)
+                if proc.name().lower() not in ("msedge.exe","chrome.exe","chromium.exe"):
+                    continue
+                args=proc.cmdline()
+                # Only Athena's dedicated browser profile, not arbitrary browser windows.
+                if not any(a.startswith("--user-data-dir=") and os.path.normcase(str(Path(a.split("=",1)[1].strip('"')).resolve()))==profile for a in args):
+                    continue
+            except (psutil.Error,OSError):
+                continue
+            caption=ctypes.c_uint(colorref((16,21,31)))
+            text=ctypes.c_uint(colorref((245,197,66)))
+            border=ctypes.c_uint(colorref((47,56,74)))
+            for attribute,value in ((35,caption),(36,text),(34,border)):
+                ok=dwm(hwnd,attribute,ctypes.byref(value),ctypes.sizeof(value))==0
+                if attribute==35:applied=applied or ok
+        return applied
+    except Exception:
+        return False
+
+def _apply_titlebar_when_open():
+    for _ in range(24):
+        if apply_titlebar():return
+        time.sleep(.25)
 
 def _bring_to_front(hwnd: int) -> None:
     user32 = ctypes.windll.user32  # type: ignore[attr-defined]
@@ -119,6 +170,7 @@ class DesktopApp:
             windows = _windows_with_title(TITLE)
             if windows:
                 _bring_to_front(windows[0])
+                apply_titlebar()
                 if voice:
                     events.publish("start_voice")
                 return
@@ -137,6 +189,8 @@ class DesktopApp:
             "--autoplay-policy=no-user-gesture-required", # microphone permission remains under the user's control
             "--no-first-run", "--no-default-browser-check", "--disable-features=Translate",
         ])
+        if WIN:
+            threading.Thread(target=_apply_titlebar_when_open,daemon=True,name="athena-titlebar").start()
 
     def notify(self, text: str, title: str = TITLE) -> None:
         try:

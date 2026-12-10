@@ -229,14 +229,21 @@ function engineBanner(eng) {
   }
   return '<b>Loading Athena’s brain…</b> this takes a few seconds.';
 }
-let engineTimer = null, engineWas = '';
+let engineTimer = null, engineWas = '', brainReadyShown=false;
+function showBrainReadyOnce(){
+  if(brainReadyShown)return;
+  brainReadyShown=true;
+  const key='athena-built-in-brain-ready-seen';
+  try{if(localStorage.getItem(key))return;localStorage.setItem(key,'1');}catch{/* once per page if storage is unavailable */}
+  toast('✨ Athena’s own brain is ready. She no longer needs Ollama.','',{ms:2000});
+}
 function watchEngine(eng) {
   clearTimeout(engineTimer);
   if (eng.mode === 'builtin' && (eng.state !== 'ready' || !eng.in_use) && eng.state !== 'error' && !(eng.state==='off' && eng.in_use)) {
     engineTimer = setTimeout(refreshStatus, 2000); // keep the progress moving
   }
   if (eng.in_use && eng.state === 'ready' && engineWas !== 'ready') {
-    if (engineWas) toast('✨ Athena’s own brain is ready. She no longer needs Ollama.');
+    showBrainReadyOnce();
     refreshModels();
   }
   engineWas = eng.in_use ? eng.state : (eng.state || '');
@@ -2230,7 +2237,11 @@ $('#micTest').onclick = async () => {
     await mic.open();
     loadMics(); // names show up once the mic is allowed
     note.textContent = 'Say something like "Hey Athena, what time is it?"';
-    const blob = await mic.record({ waitMs: 7000, maxMs: 10000, onLevel: (l) => { loudest = Math.max(loudest, l); meter.style.width = `${Math.round(l * 100)}%`; } });
+    const blob = await mic.record({ fixed:true, maxMs:5000, onLevel: (l) => { loudest = Math.max(loudest, l); meter.style.width = `${Math.round(l * 100)}%`; } });
+    const capture=mic.lastCapture||{};
+    const device=mic.stream?.getAudioTracks()[0]?.label||'Default input';
+    const details=` Input: ${device}; peak: ${Math.round((capture.peak||0)*1000)/10}%; captured: ${capture.bytes||0} bytes.`;
+    if((capture.peak||0)<0.0005){note.textContent='Permission granted, but no microphone signal was detected.'+details+' Try the Windows mic test below.';return;}
     meter.style.width = '0';
     if (!blob) {
       note.textContent = loudest < 0.08
@@ -2245,7 +2256,7 @@ $('#micTest').onclick = async () => {
       note.textContent = `✓ The mic works. Speech recognition had a problem, though: ${err.message}. Check Settings → Privacy & system → Health check.`;
       return;
     }
-    note.textContent = text ? `✓ I heard: “${text}”` : 'The mic works, but I couldn\'t make out any words. Try speaking a bit louder or closer.';
+    note.textContent = (text ? `✓ I heard: “${text}”` : 'Audio was captured, but speech recognition returned no words. Try the Windows mic test below.')+details;
   } catch (err) {
     note.textContent = micHelp(err);
   } finally {
@@ -2253,6 +2264,49 @@ $('#micTest').onclick = async () => {
     if (!state.voice?.active) {mic.close();pauseWake(false);}
   }
 };
+
+let nativeMicBusy=false;
+async function nativeMicCapture(send=false){
+  if(nativeMicBusy || (send && (!state.voice.active||state.abort||state.voice.typedBusy)))return;
+  if(!send && state.voice.active){$('#nativeMicNote').textContent='Close voice chat first.';return;}
+  if(!['localhost','127.0.0.1','[::1]'].includes(location.hostname)){
+    toast('The Windows microphone is only available on the PC running Athena.','error');return;
+  }
+  nativeMicBusy=true;
+  const btn=send?$('#voiceNative'):$('#nativeMicTest');
+  const note=$('#nativeMicNote');
+  btn.disabled=true;
+  const session=state.voice.session;
+  if(send){
+    state.voice.typedBusy=true;
+    state.voice.listenAbort?.abort();mic.close();
+    setVoiceState('listening','Windows mic: speak now for 5 seconds…');
+  }else note.textContent='Speak now for 5 seconds…';
+  try{
+    const result=await api('/api/voice/native-capture',json('POST',{device:$('#wakeDevice').value||String(state.settings.custom_v2_wake_device??'')}));
+    const detail=`Input: ${result.device}; peak: ${(result.peak*100).toFixed(2)}%.`;
+    const text=result.text||'';
+    const status=result.error||(!text?'No words recognized. '+detail:'Heard: “'+text+'” · '+detail);
+    if(send){
+      if(!state.voice.active||state.voice.session!==session)return;
+      if(text && !result.error){
+        setVoiceCaption(text,'you');setVoiceState('thinking');
+        await sendMessage(text,{voice:true});await speaker.done();
+      }else{setVoiceState('muted',status);toast(status,'error',{ms:10000});}
+    }else note.textContent=status;
+  }catch(e){
+    if(send && state.voice.active){setVoiceState('muted',e.message);toast(e.message,'error',{ms:10000});}
+    else note.textContent=e.message;
+  }finally{
+    nativeMicBusy=false;btn.disabled=false;
+    if(send&&state.voice.active&&state.voice.session===session){
+      state.voice.typedBusy=false;mic.muted=true;$('#voiceMute').classList.add('off');
+      if(overlay.dataset.state!=='muted')setVoiceState('muted','Windows mic ready · click Speak (5s) again or unmute browser mic.');
+    }
+  }
+}
+$('#nativeMicTest').onclick=()=>nativeMicCapture();
+$('#voiceNative').onclick=()=>{speaker.unlock();nativeMicCapture(true);};
 
 // ------------------------------------------------------------ use Athena on your phone
 async function loadPhone() {
@@ -2757,6 +2811,7 @@ async function startVoice(firstCommand = '', { popup = false } = {}) {
   state.voice.chimeNext = true;
   state.voice.barge = { hits: 0 };
   state.voice.silent = 0;
+  state.voice.emptySpeech=false;
   state.voice.sleeping = false;
   state.voice.wakeCommand='';
   await pauseWake(true);
@@ -2765,6 +2820,7 @@ async function startVoice(firstCommand = '', { popup = false } = {}) {
   $('#voiceMute').classList.remove('off');
   // The same original VoiceOrb is used in both layouts; only the surrounding panel changes.
   overlay.classList.toggle('voice-wake-popup', popup);
+  $('#voiceNative').hidden=!['localhost','127.0.0.1','[::1]'].includes(location.hostname);
   overlay.hidden = false;
   $('#voiceModel').textContent = `Voice chat · ${model}${state.status.whisper ? ' · Whisper (offline)' : ''}`;
   $('#voiceCaption').textContent = '';
@@ -2841,7 +2897,11 @@ async function voiceLoop() {
         state.voice.chimeNext = !!blob; // no chime again after a silent timeout
         state.voice.silent = blob || abort.signal.aborted ? 0 : state.voice.silent + 1;
         if (!blob && state.voice.silent >= 3 && state.settings.voice_sleep && state.voice.active) { await voiceDoze(); continue; }
-        if (!blob || !state.voice.active) continue;
+        if (!blob || !state.voice.active) {
+          if(!abort.signal.aborted&&state.voice.active&&state.voice.silent===1)
+            toast('No speech detected. Try Speak (5s) to use the Windows microphone directly.','',{ms:6500});
+          continue;
+        }
         listenChime('end');
         setVoiceState('transcribing');
         text = await transcribe(blob);
@@ -2858,7 +2918,11 @@ async function voiceLoop() {
     if (!state.voice.active) break;
     if(abort.signal.aborted||state.voice.typedBusy)continue;
     text = text.trim();
-    if (!text || /^[\s.,!?]*$/.test(text)) continue;
+    if (!text || /^[\s.,!?]*$/.test(text)) {
+      if(!state.voice.emptySpeech){state.voice.emptySpeech=true;toast('Audio arrived but no words were recognized. Try Speak (5s) or the mic tests in Settings.','',{ms:6500});}
+      continue;
+    }
+    state.voice.emptySpeech=false;
     if (/^(stop|goodbye|bye|end (the )?(voice )?chat)[.!]?$/i.test(text)) { speaker.reset(); speaker.say('Talk soon!'); await speaker.done(); endVoice(); break; }
     const handled = await voiceCommand(text);
     if (handled === 'end') break;

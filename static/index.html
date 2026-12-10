@@ -265,7 +265,7 @@
   <div class="voice-state" id="voiceState">Starting…</div>
   <div class="voice-caption" id="voiceCaption"></div>
   <form id="voiceQuickForm" class="voice-quick-form"><input id="voiceQuickInput" aria-label="Type a request to Athena" placeholder="Ask Athena…" autocomplete="off"><button type="submit" class="ghost">Send</button></form>
-  <div class="voice-quick-actions"><button type="button" class="ghost" id="voiceFinish">Done speaking</button><button type="button" class="ghost" id="voiceScreen">Look at screen</button></div>
+  <div class="voice-quick-actions"><button type="button" class="ghost" id="voiceFinish">Done speaking</button><button type="button" class="ghost" id="voiceNative">Speak (5s)</button><button type="button" class="ghost" id="voiceScreen">Look at screen</button></div>
   <div class="voice-controls">
     <button class="round" id="voiceMute" title="Mute microphone">
       <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg>
@@ -392,7 +392,9 @@
         <label>Microphone
           <select id="setMic"><option value="">Windows default</option></select>
         </label>
-        <div class="mic-test"><button type="button" class="ghost" id="micTest">🎙 Test my mic</button><div class="mic-meter"><i id="micMeter"></i></div><span class="muted small" id="micTestNote"></span></div>
+        <div class="mic-test"><button type="button" class="ghost" id="micTest">🎙 Test browser mic (5s)</button><div class="mic-meter"><i id="micMeter"></i></div><span class="muted small" id="micTestNote"></span></div>
+        <div class="mic-test"><button type="button" class="ghost" id="nativeMicTest">Test Windows mic (5s)</button><span id="nativeMicNote" class="muted small" role="status"></span></div>
+        <p class="muted small">Windows test uses the background wake microphone selection below, independently of browser audio. It records only after clicking, and does not save the recording.</p>
         <label>Voice engine
           <select id="setTtsEngine">
             <option value="auto">Natural voice (Kokoro, offline) — recommended</option>

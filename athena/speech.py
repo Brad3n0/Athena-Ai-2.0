@@ -35,13 +35,14 @@ def model_for(model_name: str, language: str) -> str:
     return model_name
 
 
-def transcribe_full(path: str, model_name: str = "base.en", device: str = "cpu", language: str = "en") -> dict:
+def transcribe_full(path, model_name: str = "base.en", device: str = "cpu", language: str = "en") -> dict:
     """Returns {"text", "language"}. language: "en", "auto" (detect) or a code like "es"."""
     name = model_for(model_name, language)
     with _lock:  # one transcription at a time keeps memory predictable
         model = _get_model(name, device)
         hint = "en" if name.endswith(".en") else (None if language in ("", "auto") else language)
-        segments, info = model.transcribe(path, language=hint, beam_size=1, vad_filter=True)
+        segments, info = model.transcribe(path, language=hint, beam_size=1, vad_filter=True,
+                                          vad_parameters={"threshold":0.35,"min_speech_duration_ms":150})
         text = " ".join(seg.text.strip() for seg in segments).strip()
         return {"text": text, "language": hint or getattr(info, "language", None) or "en"}
 

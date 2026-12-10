@@ -1809,6 +1809,23 @@ async def delete_model(name: str):
 
 # ----------------------------------------------------------------- speech
 
+@app.post("/api/voice/native-capture")
+async def native_capture(request: Request):
+    if not _from_this_pc(request):
+        raise HTTPException(403,"Windows microphone recording is available only on the local PC")
+    if not sys.platform.startswith("win"):
+        raise HTTPException(400,"This microphone fallback is for Windows")
+    body=await request.json()
+    device=body.get("device","")
+    if not isinstance(device,str) or (device and (not device.isdigit() or len(device)>4)):
+        raise HTTPException(400,"Select a valid Windows microphone")
+    from . import v2_native_mic
+    try:
+        return await run_in_threadpool(v2_native_mic.capture,device)
+    except Exception as exc:
+        raise HTTPException(400,"Windows microphone capture failed: "+str(exc)[:250]) from exc
+
+
 @app.post("/api/transcribe")
 async def transcribe(audio: UploadFile = File(...)):
     if not speech.available():

@@ -48,3 +48,8 @@ class VoicePolicyTests(unittest.TestCase):
         self.assertEqual(commands.match("Look at my screen")[0][0],"look_at_screen")
         self.assertEqual(commands.confirm([("look_at_screen",{},{"screen":"A calculator"})]),"A calculator")
         self.assertIsNone(commands.match("What is a computer screen?"))
+
+    def test_titlebar_colorref(self):
+        from athena.desktop import colorref
+        self.assertEqual(colorref((16,21,31)),0x1f1510)
+        self.assertEqual(colorref((245,197,66)),0x42c5f5)

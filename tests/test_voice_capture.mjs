@@ -28,3 +28,11 @@ test('disconnected microphone gives a useful error',async()=>{
   const m=makeMic();m.stream=null;
   await assert.rejects(m.record(),/Microphone disconnected/);
 });
+
+test('fixed capture keeps audio independent of the browser level detector',async()=>{
+  const m=makeMic();m.level=()=>0;
+  const b=await m.record({fixed:true,maxMs:450});
+  assert.ok(b instanceof Blob);
+  assert.equal(m.lastCapture.peak,0);
+  assert.ok(m.lastCapture.bytes>0);
+});
