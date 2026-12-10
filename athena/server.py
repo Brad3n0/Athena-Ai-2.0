@@ -26,7 +26,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import decks, events, files, humanize, knowledge, learning, library, research, scheduler, security, speech, store, tts, workspace
 from .tools import BY_NAME, approval_summary, arun_tool, enabled_tools, parse_args, run_tool
-from .v2_context import is_greeting, is_context_error, can_retry_context
+from .v2_context import is_greeting, is_context_error, can_retry_context, reasoning_level
 
 STATIC_DIR = store.ROOT / "static"
 
@@ -726,7 +726,16 @@ async def chat(request: Request):
         if not _from_this_pc(request):
             raise HTTPException(403,"Open on PC is local-only")
         return StreamingResponse(_open_document_stream(body.get("studio_job_id"),settings),media_type="application/x-ndjson")
-    if len(raw_history) > 8:  # a long chat: fold the oldest part into a summary if it no longer fits
+    level = reasoning_level(body.get("think_level"), request_text,
+                            complex_context=bool(body.get("research") or body.get("workspace")
+                                                 or body.get("canvas") or last_raw.get("images") or mode == "code"))
+    fast_greeting = (level == "quick" and mode in ("assistant", "voice") and is_greeting(request_text)
+                     and not any(body.get(k) for k in ("project_id", "workspace", "canvas", "research"))
+                     and not last_raw.get("images"))
+    # A standalone hello should never trigger a second model call to summarize old messages.
+    if fast_greeting:
+        raw_history = [last_raw]
+    elif len(raw_history) > 8:
         raw_history, chat_summary, covered = await fit_history(raw_history, chat_summary, model, settings)
     history = _clean_messages(raw_history)
     # Emotion tracking: how the user seems in this message (instant, no AI call), for her tone and the mood history.
@@ -751,9 +760,9 @@ async def chat(request: Request):
     if builder:
         use_tools = True
     extra_prompt = project_context(project) + canvas_context(body.get("canvas")) + summary_prompt(chat_summary)
-    level = body.get("think_level") if body.get("think_level") in ("quick", "normal", "deep") else "normal"
-    if mode == "voice" and level == "normal":
-        level = "voice"  # think only briefly, in the thinking channel (never spoken)
+    selected_level = level
+    if mode == "voice" and level != "deep":
+        level = "voice"  # preserve the separate voice thinking channel
         extra_prompt += ("\n\nKeep any thinking to a sentence or two, then answer. Speak directly to the user in the "
                          "first person ('I', 'you'); never describe the user or yourself in the third person, and never "
                          "mention functions or tools, just do things and say what you did.")
@@ -762,7 +771,9 @@ async def chat(request: Request):
                          "consider other approaches, check your facts, maths and code for mistakes, and only then give your "
                          "best, complete answer. If something is uncertain, say so.")
     elif level == "quick" and mode != "voice":
-        extra_prompt += "\n\nThe user wants a quick answer: be brief and get straight to the point."
+        extra_prompt += "\n\nReflex: answer briefly and directly; do not narrate your reasoning."
+    elif level == "cognition":
+        extra_prompt += "\n\nCognition: reason efficiently and answer directly. Use tools when needed; give enough detail for accuracy."
     think = learning.think_value(model, level)
     if lang_line := language_line(settings, body.get("spoken_language")):
         extra_prompt += "\n\n" + lang_line
@@ -774,7 +785,7 @@ async def chat(request: Request):
                          "call new_project first: it creates a folder and gives you tools to write files, run them, screenshot "
                          "the result, fix it, and upload it.")
     # A greeting does not need dozens of tool schemas, retrieved documents or formatting examples.
-    greeting = (mode in ("assistant", "voice") and not project and not code_root
+    greeting = (selected_level == "quick" and mode in ("assistant", "voice") and not project and not code_root
                 and not body.get("canvas") and not body.get("research") and len(history) == 1
                 and history[-1]["role"] == "user" and not history[-1].get("images")
                 and is_greeting(history[-1]["content"]))
@@ -808,6 +819,7 @@ async def chat(request: Request):
 
     async def generate() -> AsyncIterator[bytes]:
         nonlocal use_tools, auto_approve, code_root, model
+        yield _event("reasoning_mode", level=selected_level)
         if user_mood:
             yield _event("mood", mood=user_mood["mood"], intensity=user_mood["intensity"], emoji=emotions.emoji(user_mood["mood"]))
         if covered:
