@@ -1647,3 +1647,9 @@ dialog::backdrop {transition:background-color 180ms ease,overlay 200ms allow-dis
 .settings .cap-advanced{margin-top:16px}
 @media(max-width:550px){.settings label.capability-row,.settings label.cap-select{padding:11px 10px;gap:10px}.settings .cap-select{align-items:flex-start;flex-wrap:wrap}.settings .cap-select select{width:100%;max-width:100%}}
 @media(prefers-reduced-motion:reduce){.settings label.capability-row input[type=checkbox],.settings label.capability-row input[type=checkbox]::after{transition:none}}
+
+/* Reasoning is a primary chat control, not a hidden tool. */
+.reasoning-select { background: var(--bg-elev); color: var(--text-2); cursor: pointer; max-width: 126px; min-width: 0; flex-shrink: 1; padding-right: 6px; }
+.reasoning-select option { background: var(--bg-elev); color: var(--text); }
+.reasoning-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media(max-width:480px){ .reasoning-select { max-width: 106px; padding-left: 6px; font-size: 12px; } }
