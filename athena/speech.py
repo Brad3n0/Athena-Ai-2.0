@@ -68,6 +68,8 @@ def transcribe_full(path, model_name: str = "base.en", device: str = "cpu", lang
                 raise
             # Faster-Whisper 1.2.1 passes a keyword removed by PyAV 19.
             # Decode locally to 16 kHz mono and pass samples instead of a filename.
+            if not isinstance(path, (str, bytes)) and not hasattr(path, "__fspath__") and not hasattr(path, "read"):
+                raise
             segments, info = model.transcribe(decode_compatible(path), **kwargs)
         text = " ".join(seg.text.strip() for seg in segments).strip()
         return {"text": text, "language": hint or getattr(info, "language", None) or "en"}
