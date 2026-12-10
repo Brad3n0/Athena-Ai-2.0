@@ -23,7 +23,7 @@ def _get_model(name: str, device: str):
     key = (name, device)
     if _model is None or _model_key != key:
         compute = "float16" if device == "cuda" else "int8"
-        _model = WhisperModel(name, device=device, compute_type=compute)
+        _model = WhisperModel(name, device=device, compute_type=compute, cpu_threads=2, num_workers=1)
         _model_key = key
     return _model
 

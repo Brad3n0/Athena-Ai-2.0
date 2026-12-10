@@ -41,3 +41,10 @@ class VoicePolicyTests(unittest.TestCase):
             def check_input_settings(self,**kw):
                 if kw["samplerate"]==16000:raise ValueError("unsupported rate")
         self.assertEqual(wake.input_config(Fake(),"3"),(3,48000))
+
+    def test_explicit_screen_command(self):
+        from athena import commands
+        self.assertEqual(commands.match("What is this object on my screen?")[0][0],"look_at_screen")
+        self.assertEqual(commands.match("Look at my screen")[0][0],"look_at_screen")
+        self.assertEqual(commands.confirm([("look_at_screen",{},{"screen":"A calculator"})]),"A calculator")
+        self.assertIsNone(commands.match("What is a computer screen?"))

@@ -41,6 +41,10 @@ def match(text: str) -> list[Call] | None:
     if not low or len(low) > 300 or "\n" in text:
         return None
 
+    # Direct read-only screen request, only when explicitly addressed to the current screen.
+    if re.match(LEAD + r"(?:what(?:'s| is) (?:this (?:object|thing) |that (?:object|thing) )?(?:on my screen|on the screen)|(?:look at|describe|read|explain) (?:my|the) screen)(?:[.!?]|$)",low):
+        return [("look_at_screen",{"question":t})]
+
     # ---- messages: "message Jake on Discord saying I'm on", "tell the squad on discord that ...", "dm jake: yo"
     m = re.match(LEAD + r"(?:send\s+(?:a\s+)?(?:message|msg|text|dm)\s+to|message|msg|text|dm|tell|send)\s+(?P<who>.+?)\s+"
                  r"(?:on|in|through|via|over)\s+(?P<app>" + APP_ALT + r")\s*(?:saying|that says|to say|that|and say|and tell (?:them|him|her)|:|,|-)?\s+(?P<msg>.+)$",
@@ -215,6 +219,8 @@ def confirm(results: list[tuple[str, dict[str, Any], Any]]) -> str:
             lines.append("Here you go." + (f" Saved to {r['saved_to']}." if r.get("saved_to") else ""))
         elif name == "discord_search":
             lines.append(f"Searching Discord for {args.get('query')}" + (f" in {args['where']}." if args.get("where") else "."))
+        elif name == "look_at_screen":
+            lines.append(r.get("screen") or "I couldn't identify the screen content.")
         elif name == "click_on_screen":
             if r.get("clicked") or r.get("found_by"):
                 lines.append(f"Playing {r.get('clicked') or args.get('text')}.")

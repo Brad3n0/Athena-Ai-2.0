@@ -2741,9 +2741,10 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.vo
 
 async function startVoice(firstCommand = '', { popup = false } = {}) {
   if (typeof firstCommand !== 'string') firstCommand = '';
-  if (state.voice.active) return;
+  if (state.voice.active || state.voice.starting) return;
   if (state.abort) { toast('Finish the current chat reply or press Stop before starting voice.'); return; }
-  if (!state.status.ollama) {await refreshStatus();await refreshModels();}
+  state.voice.starting=true;
+  try{if (!state.status.ollama) {await refreshStatus();await refreshModels();}}finally{state.voice.starting=false;}
   if (!state.status.ollama) { toast('Athena’s local AI engine is not ready. Check Brain & models.', 'error'); return; }
   const model = pickDefaultModel('voice');
   if (!model) { toast('Download a model first (Settings → Brain & models).', 'error'); return; }
@@ -2757,6 +2758,7 @@ async function startVoice(firstCommand = '', { popup = false } = {}) {
   state.voice.barge = { hits: 0 };
   state.voice.silent = 0;
   state.voice.sleeping = false;
+  state.voice.wakeCommand='';
   await pauseWake(true);
   await sleep(250);
   mic.muted = false;
@@ -2828,9 +2830,11 @@ async function voiceLoop() {
     setVoiceState('listening');
     const abort = new AbortController();
     state.voice.listenAbort = abort;
-    let text = '';
+    let text = state.voice.wakeCommand || '';
+    state.voice.wakeCommand='';
     try {
-      if (state.status.whisper) {
+      if(text){/* preserve the command spoken with Hey Athena while dozing */}
+      else if (state.status.whisper) {
         if (state.voice.chimeNext !== false) listenChime('start');
         await mic.open();
         const blob = await mic.record({ signal: abort.signal });
@@ -3910,7 +3914,7 @@ function connectEvents() {
 async function handleWake(openWithoutCommand=false){
   const data=await api('/api/wake/claim',json('POST',{})).catch(()=>({command:null}));
   if(data.command===null&&!openWithoutCommand)return;
-  if(state.voice.sleeping){state.voice.wakeUp?.();return;}
+  if(state.voice.sleeping){state.voice.wakeCommand=data.command||'';state.voice.wakeUp?.();return;}
   if(state.voice.active)return;
   startVoice(data.command||'',{popup:true});
 }

@@ -28,3 +28,5 @@ jobs:
         run: |
           node --check static/v2.js
           node --check static/app.js
+          node --check static/voice.js
+          node --test tests/test_voice_capture.mjs
