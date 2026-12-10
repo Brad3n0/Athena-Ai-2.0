@@ -121,7 +121,7 @@ def start() -> None:
             state["error"] = "Wake word needs the voice add-on — run install-voice."
         return
     _stop.clear()
-    _thread = threading.Thread(target=_run, daemon=True, name="athena-wake")
+    _thread = threading.Thread(target=_supervise, daemon=True, name="athena-wake")
     _thread.start()
 
 
@@ -161,6 +161,18 @@ def _fire(command: str) -> None:
         except Exception as exc:
             state["error"] = "Heard Hey Athena but could not open the window: "+str(exc)[:180]
 
+
+def _supervise() -> None:
+    """Restart failed capture/transcription without restarting Athena's AI engine."""
+    while not _stop.is_set():
+        try:
+            _run()
+        except Exception as exc:
+            state["error"] = "Wake listener error: "+str(exc)[:180]
+        finally:
+            state.update(running=False, stream_open=False, guard_paused=False)
+        if _stop.wait(20):
+            break
 
 def _run() -> None:
     import numpy as np
