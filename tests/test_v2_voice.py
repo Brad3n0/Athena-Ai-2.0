@@ -3,7 +3,8 @@ from athena.v2_voice import wake_allowed, quiet_alerts, strict_address
 
 class VoicePolicyTests(unittest.TestCase):
     def test_wake(self):
-        self.assertFalse(wake_allowed({}, True))
+        self.assertTrue(wake_allowed({}, True))
+        self.assertFalse(wake_allowed({"custom_v2_wake_protected": False}, True))
         self.assertTrue(wake_allowed({}, False))
         self.assertTrue(wake_allowed({"custom_v2_wake_protected": True}, True))
     def test_alerts(self):
@@ -64,3 +65,13 @@ class VoicePolicyTests(unittest.TestCase):
             self.assertEqual(wake.take_screen("What is this sword in my game?"),"image")
             self.assertIsNone(wake.take_screen("What is this sword in my game?"))
             wake.take_pending()
+
+    def test_pause_lease_expires(self):
+        from athena import wake
+        from unittest.mock import patch
+        with patch.dict(wake.state,{"paused":False}),patch.object(wake,"_pause_until",0):
+            with patch.object(wake.time,"monotonic",return_value=100):
+                wake.set_paused(True)
+                self.assertTrue(wake.paused())
+            with patch.object(wake.time,"monotonic",return_value=126):
+                self.assertFalse(wake.paused())
