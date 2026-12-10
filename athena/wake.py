@@ -132,7 +132,7 @@ def stop() -> None:
 def set_paused(paused: bool) -> None:
     global _pause_until
     state["paused"] = bool(paused)
-    _pause_until = time.monotonic()+45 if paused else 0.0
+    _pause_until = time.monotonic()+15 if paused else 0.0
 
 
 def _fire(command: str) -> None:
@@ -141,6 +141,7 @@ def _fire(command: str) -> None:
     if now - state["last_wake"] < 2:
         return
     state["last_wake"] = now
+    state["error"] = ""
     screen=None
     try:
         from . import commands,store,pc
@@ -157,8 +158,8 @@ def _fire(command: str) -> None:
     for cb in on_wake:
         try:
             cb(command)
-        except Exception:
-            pass
+        except Exception as exc:
+            state["error"] = "Heard Hey Athena but could not open the window: "+str(exc)[:180]
 
 
 def _run() -> None:
@@ -187,8 +188,8 @@ def _run() -> None:
     protected = False
     try:
         from . import store
-        device,rate,channels = input_config_channels(sd,store.get_settings().get("custom_v2_wake_device"))
-        block = int(rate*0.03)
+        device,rate,channels,block = None,RATE,1,BLOCK
+        selected_setting = None
         with ExitStack() as streams:
             def open_stream():
                 return streams.enter_context(sd.InputStream(device=device,samplerate=rate, channels=channels, dtype="float32", blocksize=block, callback=callback))
@@ -212,9 +213,28 @@ def _run() -> None:
                         except queue.Empty: break
                     _stop.wait(0.15)
                     continue
+                requested=store.get_settings().get("custom_v2_wake_device") or "" if suspended or now-last_policy<0.01 else selected_setting
+                if not suspended and requested!=selected_setting:
+                    streams.close()
+                    state["stream_open"]=False
+                    suspended=True
+                    speech,in_speech,pre_roll=[],False,[]
+                    while not audio_q.empty():
+                        try: audio_q.get_nowait()
+                        except queue.Empty: break
                 if suspended:
-                    open_stream()
-                    state["stream_open"]=True
+                    try:
+                        device,rate,channels=input_config_channels(sd,requested)
+                        block=int(rate*0.03)
+                        open_stream()
+                    except Exception as exc:
+                        streams.close()
+                        state["error"]="Wake microphone unavailable: "+str(exc)[:180]
+                        _stop.wait(2)
+                        continue
+                    selected_setting=requested
+                    noise=0.001
+                    state.update(stream_open=True,error="",input_rate=rate)
                     suspended=False
                 try:
                     chunk = audio_q.get(timeout=0.5)
@@ -224,7 +244,7 @@ def _run() -> None:
                     speech, in_speech, pre_roll = [], False, []
                     continue
                 rms = float(np.sqrt(np.mean(chunk * chunk)))
-                threshold = max(0.004, min(0.035,noise * 2.5))
+                threshold = max(0.001, min(0.025,noise * 2.5))
                 if rms > threshold:
                     if not in_speech:
                         in_speech, speech = True, list(pre_roll)
