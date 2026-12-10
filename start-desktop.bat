@@ -5,6 +5,12 @@ if not exist ".venv\athena-ready" (
   pause
   exit /b 1
 )
-".venv\Scripts\python.exe" -m pip install -q -r requirements.txt >nul 2>nul
+rem Setup skips pip/downloads when fingerprints are unchanged.
+".venv\Scripts\python.exe" setup_windows.py
+if errorlevel 1 (
+  echo Athena setup needs attention. Run start.bat to repair it.
+  pause
+  exit /b 1
+)
 start "" ".venv\Scripts\pythonw.exe" -m athena --desktop
 

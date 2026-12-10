@@ -436,17 +436,27 @@ def main(host: str = "127.0.0.1", port: int = 8765, hidden: bool = False) -> Non
 
     config = uvicorn.Config(server.app, host=host, port=port, log_level="warning")
     srv = uvicorn.Server(config)
-    threading.Thread(target=srv.run, daemon=True, name="athena-server").start()
+    server_thread=threading.Thread(target=srv.run, daemon=True, name="athena-server")
+    server_thread.start()
+    secure=None
+    secure_thread=None
     if host not in ("127.0.0.1", "localhost"):  # phone access: a secure address too, so the phone's mic works
         from .phone import https_server
 
         secure = https_server(server.app, host, port)
         if secure:
-            threading.Thread(target=secure.run, daemon=True, name="athena-https").start()
-    for _ in range(100):
-        if _port_open(port):
-            break
+            secure_thread=threading.Thread(target=secure.run, daemon=True, name="athena-https")
+            secure_thread.start()
+    # Require our own server to have completed startup, not merely an open port.
+    deadline=time.monotonic()+45
+    while server_thread.is_alive() and not srv.started and time.monotonic()<deadline:
         time.sleep(0.1)
+    if not srv.started:
+        srv.should_exit=True
+        if secure:secure.should_exit=True
+        wake.stop()
+        running["active"]=False
+        raise RuntimeError("Athena server did not finish starting; see data/athena-desktop.log")
 
     hotkeys = [_hotkey_listener(app)]
     server.settings_hooks.append(lambda s: (hotkeys[0] and hotkeys[0].stop(), hotkeys.__setitem__(0, _hotkey_listener(app))))
@@ -486,4 +496,14 @@ def main(host: str = "127.0.0.1", port: int = 8765, hidden: bool = False) -> Non
         pystray.MenuItem("Quit Athena", quit_app),
     )
     app.icon = pystray.Icon("athena", make_icon(64), TITLE, menu)
-    app.icon.run()
+    try:
+        app.icon.run()
+    finally:
+        srv.should_exit=True
+        if secure:secure.should_exit=True
+        wake.stop()
+        if hotkeys[0]:hotkeys[0].stop()
+        app.close_window()
+        server_thread.join(timeout=8)
+        if secure_thread:secure_thread.join(timeout=3)
+        running["active"]=False

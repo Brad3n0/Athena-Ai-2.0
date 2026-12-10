@@ -66,7 +66,7 @@ def resolve(path: str, must_exist: bool = True) -> Path:
     raw = (path or "").strip().strip('"').strip("'")
     if not raw:
         raise FileError("No path given")
-    allowed = roots()
+    allowed = [Path(root).resolve() for root in roots()]
     p = Path(os.path.expandvars(os.path.expanduser(raw)))
     if p.is_absolute():
         candidates = [p]
@@ -170,7 +170,8 @@ def list_folder(path: str = "", show_hidden: bool = False) -> dict[str, Any]:
 
 
 def find_files(query: str = "", folder: str = "", kind: str = "", contains: str = "", limit: int = 50) -> dict[str, Any]:
-    bases = [resolve(folder)] if folder else roots()
+    allowed=[Path(root).resolve() for root in roots()]
+    bases = [resolve(folder)] if folder else allowed
     pattern = query.strip().lower()
     wildcard = any(ch in pattern for ch in "*?[")
     exts = CATEGORIES.get(kind.strip().capitalize()) if kind else None
@@ -178,8 +179,11 @@ def find_files(query: str = "", folder: str = "", kind: str = "", contains: str 
     results, scanned = [], 0
     inspected=0
     deadline=time.monotonic()+5
-    allowed=roots()
     from .v2_file_content import OFFICE_EXT,extract
+
+    def permitted(path):
+        try:return _inside(path.resolve(),allowed)
+        except (OSError,RuntimeError):return False
     squashed = re.sub(r"[^a-z0-9]", "", pattern)  # "crimson desert" also finds "CrimsonDesert" and "crimson_desert"
 
     def matches(name: str) -> bool:
@@ -192,7 +196,7 @@ def find_files(query: str = "", folder: str = "", kind: str = "", contains: str 
         for dirpath, dirnames, filenames in os.walk(base):
             if scanned>=MAX_WALK or time.monotonic()>deadline:
                 return {"results":results,"count":len(results),"truncated":True}
-            dirnames[:] = [d for d in dirnames if not d.startswith((".", "$")) and d not in ("node_modules", "__pycache__", "AppData") and _inside((Path(dirpath)/d).resolve(),allowed)]
+            dirnames[:] = [d for d in dirnames if not d.startswith((".", "$")) and d not in ("node_modules", "__pycache__", "AppData") and permitted(Path(dirpath)/d)]
             if pattern and not exts and not needle:  # folders count too ("the folder my game is in")
                 for d in dirnames:
                     if matches(d):
@@ -204,10 +208,7 @@ def find_files(query: str = "", folder: str = "", kind: str = "", contains: str 
                 if pattern and not matches(name):
                     continue
                 p = Path(dirpath) / name
-                try:
-                    if not _inside(p.resolve(),allowed):continue
-                except (OSError,RuntimeError):
-                    continue
+                if not permitted(p):continue
                 if exts is not None and p.suffix.lower() not in exts:
                     continue
                 if needle:

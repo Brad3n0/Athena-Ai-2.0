@@ -143,11 +143,12 @@ def briefing():
     from . import scheduler
     state=snapshot()
     def safe(value):
-        return re.sub(r"[\r\n<>]", " ",str(value or ""))[:200]
+        value=re.sub(r"[\r\n<>]", " ",str(value or ""))[:200]
+        return re.sub(r"([\\\x60*_\[\]()#!|])",r"\\\1",value)
     lines=["## Your Echo briefing","", "### Reminders"]
     reminders=[scheduler.describe(r) for r in scheduler.pending()[:12]]
     lines.extend(["- "+safe(r["text"])+" — "+safe(r["when"]) for r in reminders] or ["No pending reminders."])
-    lines.extend(["","### Email and calendar",safe(state["status"])])
+    lines.extend(["","### Email and calendar",safe(state["status"]),"Unread subjects and senders only; message bodies are not read."])
     if not state["enabled"]:
         lines.append("Connect your accounts in Echo to include unread mail and calendar events.")
         return "\n".join(lines)
