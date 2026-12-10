@@ -1,0 +1,29 @@
+name: Chat runtime validation
+on:
+  push:
+    branches: [chat-runtime-validation, main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  chat:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run chat tests in Node
+        run: node --test tests/test_v2_motion.mjs tests/test_chat_rendering.mjs tests/test_chat_stream_integration.mjs tests/test_help_guide.mjs
+      - name: Parse app JavaScript
+        run: node --check static/app.js
+      - name: Install Chromium browser test dependency
+        run: npm install --no-save --no-package-lock playwright
+      - name: Install Chromium
+        run: npx playwright install chromium
+      - name: Browser chat smoke test
+        run: node tests/browser_chat_smoke.mjs
