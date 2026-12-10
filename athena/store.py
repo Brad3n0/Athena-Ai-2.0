@@ -121,7 +121,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "tts_rate": 0.97,
     # "auto" uses Kokoro (natural offline voice) when installed, else the system voices
     "tts_engine": "auto",
-    "kokoro_voice": "athena_silk",
+    "kokoro_voice": "athena_velvet",
     "custom_voice_id": "",  # which saved custom voice to use
     "persona_voices": {},  # personality id -> voice ("" = usual, a Kokoro voice, or "custom:<id>")
     "voice_pitch": 0.95,
