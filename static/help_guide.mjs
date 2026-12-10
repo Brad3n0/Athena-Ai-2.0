@@ -82,7 +82,26 @@ export function installHelp({navigate, draft}) {
   const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;};
   const button=(text,cls,action)=>{const b=el('button',text,cls);b.type='button';b.onclick=action;return b;};
   const descriptions=['Talk, ask questions and choose a reasoning mode.','Create files, write and organize your day.','Talk hands-free and control your PC.','Gaming performance, privacy and updates.','Find answers, files and connected tools.','Learn a subject or build an app.','Make Athena look and feel like yours.'];
-  const icons=['✦','▤','◉','◇','⌕','⌘','◐'];
+  const iconPaths=[
+    'M4 4h16v12H9l-5 4z',
+    'M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6',
+    'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 11a7 7 0 0 0 14 0 M12 18v4 M9 22h6',
+    'M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6z M9 12l2 2 4-4',
+    'M15 15l5 5 M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0z',
+    'M8 6l-6 6 6 6 M16 6l6 6-6 6 M14 4l-4 16',
+    'M12 3a9 9 0 1 0 0 18c2 0 2-2 1-3-1-2 1-3 3-3h2c5 0 3-12-6-12z M7 10h.01 M11 7h.01 M16 9h.01'
+  ];
+  function categoryIcon(i){
+    const box=el('span','','help-tile-icon');
+    box.setAttribute('aria-hidden','true');
+    const ns='http://www.w3.org/2000/svg';
+    const svg=document.createElementNS(ns,'svg');
+    svg.setAttribute('viewBox','0 0 24 24');
+    const path=document.createElementNS(ns,'path');
+    path.setAttribute('d',iconPaths[i]);
+    svg.append(path);box.append(svg);
+    return box;
+  }
   let selected=null;
   function showCategory(name){selected=name;search.value='';render();root.scrollTop=0;}
   function render(){
@@ -97,9 +116,10 @@ export function installHelp({navigate, draft}) {
       const home=el('div','','help-home');
       groups.forEach((g,i)=>{
         const b=button('','help-category-tile',()=>showCategory(g.name));
-        const copy=el('div','','help-tile-copy');
+        const copy=el('span','','help-tile-copy');
         copy.append(el('strong',g.name),el('small',descriptions[i]));
-        b.append(el('span',icons[i],'help-tile-icon'),copy,el('span','›','help-chevron'));
+        const arrow=el('span','›','help-chevron');arrow.setAttribute('aria-hidden','true');
+        b.append(categoryIcon(i),copy,arrow);
         home.append(b);
       });
       root.append(home);
