@@ -246,8 +246,8 @@ def _run() -> None:
                         _stop.wait(2)
                         continue
                     selected_setting=requested
-                    noise=0.001
-                    state.update(stream_open=True,error="",input_rate=rate)
+                    noise=0.00035
+                    state.update(stream_open=True,error="",input_rate=rate,input_device=str(sd.query_devices(device,"input").get("name","Default microphone")))
                     suspended=False
                 try:
                     chunk = audio_q.get(timeout=0.5)
@@ -257,7 +257,7 @@ def _run() -> None:
                     speech, in_speech, pre_roll = [], False, []
                     continue
                 rms = float(np.sqrt(np.mean(chunk * chunk)))
-                threshold = max(0.001, min(0.025,noise * 2.5))
+                threshold = max(0.00035, min(0.018,noise * 2.2))
                 if rms > threshold:
                     if not in_speech:
                         in_speech, speech = True, list(pre_roll)
@@ -277,8 +277,8 @@ def _run() -> None:
                             if 0.0001 < peak < 0.03:
                                 audio=audio*min(12.0,0.15/peak)
                             segments, _ = model.transcribe(audio, language="en", beam_size=1, vad_filter=False,
-                                                           initial_prompt="Hey Athena.")
-                            text = " ".join(s.text for s in segments).strip()
+                                                           condition_on_previous_text=False, no_speech_threshold=0.6)
+                            text = " ".join(s.text for s in segments if getattr(s,"no_speech_prob",0.0)<0.85).strip()
                             # Drop stale frames accumulated during CPU transcription.
                             for _ in range(80):
                                 try:audio_q.get_nowait()

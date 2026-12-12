@@ -80,6 +80,18 @@ class VoicePolicyTests(unittest.TestCase):
 class DesktopVoicePopupTests(unittest.TestCase):
     def test_top_center_position(self):
         from athena.desktop import voice_popup_position
-        self.assertEqual(voice_popup_position(1920),(820,12))
-        self.assertEqual(voice_popup_position(2560),(1140,12))
+        self.assertEqual(voice_popup_position(1920),(848,12))
+        self.assertEqual(voice_popup_position(2560),(1168,12))
         self.assertEqual(voice_popup_position(200),(0,12))
+
+    def test_recognized_phrase_reaches_desktop_callback_once(self):
+        from athena import wake
+        from unittest.mock import patch
+        seen=[]
+        with patch.object(wake.events,"publish"),patch.object(wake,"on_wake",[seen.append]),patch.dict(wake.state,{"last_wake":0}):
+            command=wake.match("Hey Athena, open Discord")
+            self.assertIsNotNone(command)
+            wake._fire(command)
+            self.assertEqual(seen,["open Discord"])
+            self.assertEqual(wake.take_pending(),"open Discord")
+            self.assertIsNone(wake.take_pending())

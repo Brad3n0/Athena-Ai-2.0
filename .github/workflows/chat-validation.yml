@@ -30,3 +30,4 @@ jobs:
           node tests/browser_chat_smoke.mjs
           node tests/browser_brain_smoke.mjs
           node tests/browser_boot_smoke.mjs
+          node tests/browser_voice_popup_smoke.mjs

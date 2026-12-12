@@ -9,7 +9,7 @@ from . import store, wake, speech
 
 _lock=threading.Lock()
 
-def capture(device=None, seconds=5):
+def capture(device=None, seconds=5, *, until_silence=False, cancel_event=None):
     if not _lock.acquire(blocking=False):
         raise RuntimeError("A Windows microphone capture is already running")
     was_paused=wake.paused()
@@ -30,19 +30,45 @@ def capture(device=None, seconds=5):
             try:frames.put_nowait(indata.copy())
             except queue.Full:pass
         chunks=[]
+        spoke=False
+        quiet_frames=0
+        noise=0.0005
         deadline=time.monotonic()+seconds
         with sd.InputStream(device=selected,samplerate=rate,channels=channels,dtype="float32",blocksize=int(rate*.05),callback=cb):
             deadline=time.monotonic()+seconds
             while time.monotonic()<deadline:
-                try:chunks.append(frames.get(timeout=min(.2,max(.01,deadline-time.monotonic()))))
-                except queue.Empty:pass
+                if cancel_event is not None and cancel_event.is_set():
+                    return {"text":"","cancelled":True}
+                try:
+                    chunk=frames.get(timeout=min(.2,max(.01,deadline-time.monotonic())))
+                except queue.Empty:
+                    continue
+                chunks.append(chunk)
+                if until_silence:
+                    signal=wake.strongest_channel(chunk)
+                    rms=float(np.sqrt(np.mean(signal*signal))) if signal.size else 0.0
+                    if rms > max(.00035,min(.018,noise*2.2)):
+                        spoke=True
+                        quiet_frames=0
+                    elif spoke:
+                        quiet_frames+=len(signal)
+                        if quiet_frames>=rate*.7:
+                            break
+                    else:
+                        noise=.97*noise+.03*rms
+                        if len(chunks)>10:
+                            chunks=chunks[-10:]
+        if cancel_event is not None and cancel_event.is_set():
+            return {"text":"","cancelled":True}
+        if until_silence and not spoke:
+            return {"text":"","silent":True,"device":str(info["name"])}
         raw=wake.strongest_channel(np.concatenate(chunks,axis=0)) if chunks else np.zeros(0,dtype=np.float32)
         raw=np.nan_to_num(raw,nan=0.0,posinf=0.0,neginf=0.0)
         peak=float(np.max(np.abs(raw))) if raw.size else 0.0
         rms=float(np.sqrt(np.mean(raw*raw))) if raw.size else 0.0
         result={"device":str(info["name"]),"peak":peak,"rms":rms,"samples":int(raw.size),"channels":channels,"rate":rate,"text":""}
         if not raw.size or peak<.0001 or rms<.00001:
-            return {**result,"error":"No usable microphone audio from "+str(info["name"])+". Check its Windows Sound input meter, mute and microphone privacy; select another native input in Voice settings if needed."}
+            return {**result,"error":"No usable signal from "+str(info["name"])+". Check its Windows Sound input meter, mute and microphone privacy; select another native input in Voice settings if needed."}
         # Improve quiet but real signals, never amplify silence into a transcription.
         audio=raw*min(12.0,0.15/max(peak,1e-8)) if peak<0.03 else raw
         if rate!=16000:

@@ -23,7 +23,7 @@ WIN = sys.platform.startswith("win")
 MAC = sys.platform == "darwin"
 TITLE = "Athena AI"
 VOICE_TITLE = "Athena Voice"
-VOICE_WIDTH, VOICE_HEIGHT = 280, 240
+VOICE_WIDTH, VOICE_HEIGHT = 224, 196
 PROFILE_DIR = store.DATA_DIR / "browser-profile"
 ICON_FILE = store.DATA_DIR / "athena.ico"
 running = {"active": False}
@@ -157,12 +157,36 @@ def voice_popup_position(screen_width: int) -> tuple[int, int]:
     return max(0, (screen_width - VOICE_WIDTH) // 2), 12
 
 
+def _voice_windows() -> list[int]:
+    """Only touch windows owned by Athena's dedicated browser profile."""
+    if not WIN:
+        return []
+    import psutil
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    result = []
+    profile = os.path.normcase(str(PROFILE_DIR.resolve()))
+    for hwnd in _windows_with_title(VOICE_TITLE):
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        try:
+            proc = psutil.Process(pid.value)
+            if proc.name().lower() not in ("msedge.exe","chrome.exe","chromium.exe"):
+                continue
+            if any(a.startswith("--user-data-dir=") and os.path.normcase(str(Path(a.split("=",1)[1].strip('"')).resolve())) == profile for a in proc.cmdline()):
+                result.append(hwnd)
+        except (psutil.Error, OSError):
+            continue
+    return result
+
+
 def close_voice_popup() -> None:
     if WIN:
         from ctypes import wintypes
         user32 = ctypes.windll.user32
         user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
-        for hwnd in _windows_with_title(VOICE_TITLE):
+        for hwnd in _voice_windows():
             user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
 
 
@@ -215,9 +239,12 @@ class DesktopApp:
             self.show(voice=True, wake_request=True)
             return
         with self._voice_lock:
-            if _windows_with_title(VOICE_TITLE) or time.monotonic()-self._voice_launch_at<3:
+            if _voice_windows() or time.monotonic()-self._voice_launch_at<3:
                 return
             self._voice_launch_at=time.monotonic()
+            from . import wake
+            wake.state["popup_error"] = ""
+            wake.state["popup_visible"] = False
             from ctypes import wintypes
             user32 = ctypes.windll.user32
             user32.GetForegroundWindow.restype = wintypes.HWND
@@ -225,7 +252,7 @@ class DesktopApp:
             x, y = voice_popup_position(user32.GetSystemMetrics(0))
             PROFILE_DIR.mkdir(parents=True, exist_ok=True)
             subprocess.Popen([
-                self.browser, f"--app={self.url}?voice=1&voice_popup=1",
+                self.browser, f"--app={self.url}?voice=1&voice_popup=1&v=orb4",
                 f"--user-data-dir={PROFILE_DIR}", f"--window-size={VOICE_WIDTH},{VOICE_HEIGHT}",
                 f"--window-position={x},{y}", "--autoplay-policy=no-user-gesture-required",
                 "--no-first-run", "--no-default-browser-check", "--disable-features=Translate",
@@ -241,15 +268,33 @@ class DesktopApp:
         user32.GetForegroundWindow.restype = wintypes.HWND
         user32.SetForegroundWindow.argtypes = [wintypes.HWND]
         x, y = voice_popup_position(user32.GetSystemMetrics(0))
-        for _ in range(120):
-            windows = _windows_with_title(VOICE_TITLE)
+        from . import wake
+        for _ in range(150):
+            windows = _voice_windows()
             if windows:
                 hwnd = windows[0]
-                user32.SetWindowPos(hwnd, wintypes.HWND(-1), x, y, VOICE_WIDTH, VOICE_HEIGHT, 0x0010 | 0x0040)
+                # Strip browser chrome on this window only, never the main app.
+                get_long = getattr(user32, "GetWindowLongPtrW", user32.GetWindowLongW)
+                set_long = getattr(user32, "SetWindowLongPtrW", user32.SetWindowLongW)
+                get_long.argtypes = [wintypes.HWND, ctypes.c_int]
+                get_long.restype = ctypes.c_ssize_t
+                set_long.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+                set_long.restype = ctypes.c_ssize_t
+                style = get_long(hwnd, -16)
+                set_long(hwnd, -16, style & ~(0x00C00000 | 0x00040000 | 0x00080000 | 0x00020000 | 0x00010000))
+                exstyle = get_long(hwnd, -20)
+                set_long(hwnd, -20, (exstyle | 0x00000080) & ~0x00040000)
+                if user32.SetWindowPos(hwnd, wintypes.HWND(-1), x, y, VOICE_WIDTH, VOICE_HEIGHT, 0x0010 | 0x0040 | 0x0020):
+                    wake.state["popup_visible"] = True
+                    wake.state["popup_error"] = ""
+                else:
+                    wake.state["popup_error"] = "Windows could not position the voice sphere."
                 if previous and user32.GetForegroundWindow() == hwnd:
                     user32.SetForegroundWindow(previous)
                 return
             time.sleep(.1)
+        wake.state["popup_error"] = "The wake phrase was heard, but the browser did not create the voice window."
+        self.notify(wake.state["popup_error"])
 
     def notify(self, text: str, title: str = TITLE) -> None:
         try:
@@ -465,7 +510,7 @@ def _hotkey_listener(app: DesktopApp):
     if s.get("hotkey"):
         mapping[s["hotkey"]] = _guarded(s["hotkey"], lambda: app.show())
     if s.get("voice_hotkey"):
-        mapping[s["voice_hotkey"]] = _guarded(s["voice_hotkey"], lambda: app.show(voice=True))
+        mapping[s["voice_hotkey"]] = _guarded(s["voice_hotkey"], lambda: app.show_wake())
     try:
         listener = keyboard.GlobalHotKeys(mapping)
         listener.start()
@@ -551,7 +596,7 @@ def main(host: str = "127.0.0.1", port: int = 8765, hidden: bool = False) -> Non
     hotkey = (store.get_settings().get("hotkey") or "").replace("<", "").replace(">", "").title()
     menu = pystray.Menu(
         pystray.MenuItem(f"Open Athena   {hotkey}", lambda: app.show(), default=True),
-        pystray.MenuItem("Talk to Athena", lambda: app.show(voice=True)),
+        pystray.MenuItem("Talk to Athena", lambda: app.show_wake()),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Start with Windows", toggle_autostart, checked=lambda _i: autostart_enabled(), visible=WIN),
         pystray.MenuItem("Quit Athena", quit_app),

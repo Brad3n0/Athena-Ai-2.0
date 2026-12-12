@@ -26,9 +26,26 @@ class NativeCaptureTests(unittest.TestCase):
         self.assertEqual(count,1)
     def test_silent_input_is_not_transcribed(self):
         result,count=self.run_capture(0)
-        self.assertIn("no usable signal",result["error"])
+        self.assertIn("no usable signal",result["error"].lower())
         self.assertEqual(count,0)
     def test_missing_recognition_is_distinguished_from_mic_failure(self):
         result,count=self.run_capture(.02,False)
         self.assertIn("recognition is missing",result["error"])
         self.assertEqual(count,0)
+
+    def test_popup_silence_does_not_transcribe(self):
+        from threading import Event
+        with patch.object(native.wake,"paused",return_value=False),patch.object(native.wake,"set_paused"),patch.object(native.wake,"input_config_channels",return_value=(1,16000,1)),patch.object(native.speech,"transcribe_full") as stt:
+            class Stream:
+                def __init__(self,**kw):self.cb=kw["callback"]
+                def __enter__(self):self.cb(np.zeros((800,1),dtype=np.float32),800,None,None);return self
+                def __exit__(self,*args):pass
+            sd=SimpleNamespace(InputStream=Stream,query_devices=lambda *a:{"name":"Test headset"})
+            with patch.dict(sys.modules,{"sounddevice":sd}):
+                out=native.capture("1",seconds=.01,until_silence=True)
+                self.assertTrue(out["silent"])
+                stt.assert_not_called()
+                cancel=Event();cancel.set()
+                out=native.capture("1",seconds=.01,until_silence=True,cancel_event=cancel)
+                self.assertTrue(out["cancelled"])
+                stt.assert_not_called()

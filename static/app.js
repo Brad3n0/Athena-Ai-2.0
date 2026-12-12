@@ -16,7 +16,7 @@ import { initCanvas, openCanvas, closeCanvas, syncCanvas, canvasOpen, canvasForC
 import { initPdfView, openPdf, togglePdfView, pdfViewHit, pdfFiles, isPdf } from './pdfview.js';
 
 const nativeVoicePopup = new URLSearchParams(location.search).get('voice_popup') === '1';
-const WAKE_BUILD = 'wakeglow3';
+const WAKE_BUILD = 'orb4';
 if (nativeVoicePopup) {
   document.title = 'Athena Voice';
   document.documentElement.dataset.nativeVoicePopup = 'true';
@@ -2763,6 +2763,7 @@ async function startVoice(firstCommand = '', { popup = false } = {}) {
   if (state.voice.active || state.voice.starting) return;
   if (state.abort) { toast('Finish the current chat reply or press Stop before starting voice.'); return; }
   state.voice.starting=true;
+  if(nativeVoicePopup){overlay.hidden=false;if(!state.voice.avatar)showAvatar();setVoiceState('listening','Connecting…');}
   try{if (!state.status.ollama) {await refreshStatus();await refreshModels();}}finally{state.voice.starting=false;}
   if (!state.status.ollama) { toast('Athena’s local AI engine is not ready. Check Brain & models.', 'error'); if(nativeVoicePopup){overlay.hidden=false;setVoiceState('muted','AI engine not ready');} return; }
   const model = pickDefaultModel('voice');
@@ -2771,7 +2772,7 @@ async function startVoice(firstCommand = '', { popup = false } = {}) {
   if(!firstCommand&&!popup&&state.settings.preload_model===true&&!state.status.gameguard?.protected)warmModel(model,{quiet:true});
   state.voice.active = true;
   const session = state.voice.session = (globalThis.crypto?.randomUUID?.() || ('voice-' + Date.now() + '-' + Math.random().toString(36).slice(2)));
-  const heartbeat = () => {api('/api/v2/voice-session', json('POST', { session, active: true })).catch(() => {});if(!state.voice.sleeping&&!document.hidden)pauseWake(true);};
+  const heartbeat = () => {api('/api/v2/voice-session', json('POST', { session, active: true })).catch(() => {});if(!state.voice.sleeping&&(!document.hidden||nativeVoicePopup))pauseWake(true);};
   heartbeat();
   state.voice.heartbeat = setInterval(heartbeat, 5000);
   state.voice.chimeNext = true;
@@ -2790,12 +2791,12 @@ async function startVoice(firstCommand = '', { popup = false } = {}) {
   overlay.hidden = false;
   $('#voiceModel').textContent = `Voice chat · ${model}${state.status.whisper ? ' · Whisper (offline)' : ''}`;
   $('#voiceCaption').textContent = '';
-  showAvatar();
+  if(!state.voice.avatar)showAvatar();
   requestAnimationFrame(voiceTick);
   setVoiceState('listening', 'Starting microphone…');
   voicesReady();
   try {
-    if (state.status.whisper) await mic.open();
+    if (state.status.whisper && !nativeVoicePopup) await mic.open();
   } catch (e) {
     toast(micHelp(e), 'error', { ms: 9000 });
     mic.muted=true;
@@ -2816,7 +2817,7 @@ async function startVoice(firstCommand = '', { popup = false } = {}) {
     state.voice.avatar?.cheer?.(1200);
     await speaker.done();
   }
-  if (!state.status.whisper) toast('Offline speech recognition is not installed — using the browser recognizer (may need internet). Run install-voice for fully offline voice.');
+  if (!state.status.whisper && !nativeVoicePopup) toast('Offline speech recognition is not installed — using the browser recognizer (may need internet). Run install-voice for fully offline voice.');
   if (firstCommand) {
     setVoiceCaption(firstCommand, 'you');
     setVoiceState('thinking');
@@ -2869,6 +2870,19 @@ async function voiceLoop() {
     state.voice.wakeCommand='';
     try {
       if(text){/* preserve the command spoken with Hey Athena while dozing */}
+      else if (nativeVoicePopup) {
+        if(state.voice.chimeNext!==false)listenChime('start');
+        const result=await api('/api/voice/native-capture', { ...json('POST',{device:String(state.settings.custom_v2_wake_device??''),popup:true}),signal:abort.signal });
+        if(!state.voice.active||abort.signal.aborted)continue;
+        if(result.error)throw Error(result.error);
+        if(result.cancelled)continue;
+        text=String(result.text||'');
+        state.voice.chimeNext=!!text;
+        state.voice.silent=text?0:state.voice.silent+1;
+        if(!text&&state.voice.silent>=2){endVoice();break;}
+        if(!text)continue;
+        listenChime('end');
+      }
       else if (state.status.whisper) {
         if (state.voice.chimeNext !== false) listenChime('start');
         await mic.open();
@@ -4003,7 +4017,7 @@ function connectEvents() {
 async function handleWake(openWithoutCommand=false){
   // A minimized page must not consume the command before the native window is restored.
   if(document.hidden&&!openWithoutCommand)return;
-  if(state.voice.starting)return;
+  if(state.voice.starting||state.voice.active&&!state.voice.sleeping)return;
   const data=await api('/api/wake/claim'+(nativeVoicePopup?'?popup=true':''),json('POST',{})).catch(()=>({command:null}));
   if(data.command===null&&!openWithoutCommand)return;
   if(state.voice.sleeping){state.voice.wakeCommand=data.command||'';state.voice.wakeUp?.();return;}
@@ -4265,13 +4279,13 @@ async function refreshWake() {
     if(saved && !(native.devices||[]).some(d=>String(d.index)===saved))sel.add(new Option('Previously selected input unavailable',saved));
     sel.value=saved;
   }
-  const buildNote = w.build===WAKE_BUILD ? ' · Build Wake & Glow 3' : ' · Backend is older than the interface; quit Athena in the tray and restart';
+  const buildNote = w.build===WAKE_BUILD ? ' · Build Voice Sphere 4' : ' · Backend is older than the interface; quit Athena in the tray and restart';
   $('#wakeStatus').innerHTML = (!w.available ? 'Needs the voice add-on — run install-voice.bat, then restart Athena.'
     : w.error ? `<span class="status-bad">${escapeHtml(w.error)}</span>`
      : w.guard_paused ? 'GameGuard paused the wake listener. Enable the hands-free option below to use it while gaming or Discord is running.'
     : w.paused ? 'Wake listener temporarily paused for voice chat.'
     : w.running && w.stream_open ? `<span class="status-ok">● Listening for “Hey Athena”</span>${w.desktop_running ? ' · Ready in the tray' : ' · Open Athena.exe for wake while the window is closed'}${w.last_heard ? ` · last heard: “${escapeHtml(w.last_heard)}”` : ''}`
-    : state.settings.wake_enabled ? 'Starting…' : 'Off') + buildNote;
+    : state.settings.wake_enabled ? 'Starting…' : 'Off') + buildNote + (w.input_device?' · '+escapeHtml(w.input_device):'') + (w.popup_error?' · '+escapeHtml(w.popup_error):'');
 }
 $('#wakePopupTest')?.addEventListener('click',async()=>{
   try {await api('/api/wake/test-popup',json('POST',{}));toast('Voice popup requested.');}
@@ -5102,6 +5116,7 @@ async function init() {
     setTimeout(() => document.documentElement.classList.remove('intro'), 2900);
   }
   if (isNarrow()) toggleSidebar(false);
+  if(nativeVoicePopup){overlay.hidden=false;showAvatar();setVoiceState('listening','Connecting…');}
   await refreshStatus();
   await refreshModels();
   refreshLoaded().then(preloadCurrentModel);
@@ -5150,9 +5165,9 @@ async function init() {
       return;
     }
     checkStatus();
-    if(state.settings.wake_enabled)handleWake();
+    if(state.settings.wake_enabled&&!nativeVoicePopup)handleWake();
   });
-  window.addEventListener('focus',()=>{if(state.settings.wake_enabled&&!document.hidden)handleWake();});
+  window.addEventListener('focus',()=>{if(state.settings.wake_enabled&&!document.hidden&&!nativeVoicePopup)handleWake();});
 }
 
 init().then(()=>{document.documentElement.dataset.bootReady='true';}).catch(error=>{

@@ -2023,6 +2023,19 @@ async def native_capture(request: Request):
         raise HTTPException(400,"Select a valid Windows microphone")
     from . import v2_native_mic
     try:
+        if body.get("popup") is True:
+            import threading
+            cancel=threading.Event()
+            task=asyncio.create_task(run_in_threadpool(v2_native_mic.capture,device,12,until_silence=True,cancel_event=cancel))
+            try:
+                while not task.done():
+                    if await request.is_disconnected():
+                        cancel.set()
+                        break
+                    await asyncio.sleep(.15)
+                return await task
+            finally:
+                cancel.set()
         return await run_in_threadpool(v2_native_mic.capture,device)
     except Exception as exc:
         raise HTTPException(400,"Windows microphone capture failed: "+str(exc)[:250]) from exc
@@ -3308,12 +3321,12 @@ settings_hooks.append(_wake_settings_hook)
 async def wake_status():
     from . import wake, desktop
 
-    return {"available": wake.available(), **{k: v for k, v in wake.state.items() if k != "last_wake"}, "paused":wake.paused(), "desktop_running":bool(desktop.running["active"]), "voice_popup":bool(desktop.running.get("voice_popup")), "build":"wakeglow3"}
+    return {"available": wake.available(), **{k: v for k, v in wake.state.items() if k != "last_wake"}, "paused":wake.paused(), "desktop_running":bool(desktop.running["active"]), "voice_popup":bool(desktop.running.get("voice_popup")), "build":"orb4"}
 
 @app.post("/api/wake/test-popup")
 async def wake_test_popup(request: Request):
     from . import wake, desktop
-    if not request.client or request.client.host not in ("127.0.0.1","::1","localhost"):
+    if not _from_this_pc(request):
         raise HTTPException(403,"Voice popup is local to this PC")
     if not desktop.running.get("active") or not wake.on_wake:
         raise HTTPException(409,"Desktop tray is not running. Quit Athena and open start-desktop.bat.")
@@ -3324,7 +3337,7 @@ async def wake_test_popup(request: Request):
 @app.post("/api/wake/claim")
 async def wake_claim(request: Request, popup: bool = False):
     from . import wake, desktop
-    if not request.client or request.client.host not in ("127.0.0.1","::1","localhost"):
+    if not _from_this_pc(request):
         raise HTTPException(403,"Wake commands are local to this PC")
     if desktop.running.get("voice_popup") and not popup:
         return {"command":None}
@@ -3333,7 +3346,7 @@ async def wake_claim(request: Request, popup: bool = False):
 @app.post("/api/wake/close-popup")
 async def wake_close_popup(request: Request):
     from . import desktop
-    if not request.client or request.client.host not in ("127.0.0.1","::1","localhost"):
+    if not _from_this_pc(request):
         raise HTTPException(403,"Voice popup is local to this PC")
     desktop.close_voice_popup()
     return {"ok":True}

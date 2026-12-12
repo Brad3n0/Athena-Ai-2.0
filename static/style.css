@@ -1706,3 +1706,11 @@ dialog::backdrop {transition:background-color 180ms ease,overlay 200ms allow-dis
 :root[data-native-voice-popup="true"] #stars {display:none!important;}
 :root[data-native-voice-popup="true"] .voice-overlay:not([hidden]) {position:fixed;inset:0;}
 .stats[data-reasoning="quick"] .think-tag,.stats[data-reasoning="quick"] .route-tag {color:var(--reply-ink);}
+
+/* The dedicated wake window shows only the original animated orb and its controls. */
+:root[data-native-voice-popup="true"] #app {visibility:hidden;pointer-events:none;}
+:root[data-native-voice-popup="true"] .voice-overlay {background:radial-gradient(ellipse at 50% 35%,#18294f,#080c17 72%);}
+:root[data-native-voice-popup="true"] .avatar-stage {width:84px;height:84px;}
+:root[data-native-voice-popup="true"] .voice-controls {gap:9px;}
+:root[data-native-voice-popup="true"] .voice-state {max-width:100%;overflow-wrap:anywhere;}
+:root[data-native-voice-popup="true"] .voice-caption {max-height:36px;}
