@@ -28,6 +28,22 @@ try{
  assert.ok(await page.locator('.welcome').isVisible(),'welcome visible');
  await page.locator('#newChat').click();
  assert.ok(await page.locator('.welcome').isVisible(),'new chat works');
+ await page.locator('#topHelp').click();
+ await page.waitForSelector('#helpGuide[open] .help-category-tile');
+ assert.equal(await page.locator('#helpGuide .help-category-tile').count(),7);
+ for(const [width,height] of [[1280,900],[390,600]]){
+   await page.setViewportSize({width,height});
+   const geometry=await page.locator('#helpGuide').evaluate(el=>{const r=el.getBoundingClientRect(),root=el.querySelector('#helpResults');return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,scrollWidth:root.scrollWidth,clientWidth:root.clientWidth,clientHeight:root.clientHeight};});
+   assert.ok(geometry.x>=0&&geometry.y>=0&&geometry.right<=width+1&&geometry.bottom<=height+1,'guide fits viewport');
+   assert.ok(geometry.clientHeight>80&&geometry.scrollWidth<=geometry.clientWidth+1,'guide scrolls vertically without horizontal clipping');
+ }
+ await page.locator('#helpSearch').fill('voice sphere');
+ await page.locator('#helpGuide summary').filter({hasText:'Voice sphere troubleshooting'}).click();
+ assert.ok(await page.locator('#helpGuide .help-note').filter({hasText:'Voice Sphere 4'}).isVisible());
+ await page.locator('#helpClose').click();
+ assert.equal(await page.locator('#helpGuide').isVisible(),false);
+ await page.setViewportSize({width:1280,height:900});
  assert.deepEqual(errors,[]);
+ console.log('Guide layout, search, narrow viewport and close passed.');
  console.log('Full Athena startup passed: saved theme/layout, model, chat history and new chat.');
 }finally{await browser?.close();server.close();}

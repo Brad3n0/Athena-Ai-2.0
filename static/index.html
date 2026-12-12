@@ -14,7 +14,7 @@
   <meta name="theme-color" content="#10151f" />
   <link rel="stylesheet" href="vendor/katex/katex.min.css" />
   <link rel="stylesheet" href="style.css?v=orb4" />
-  <link rel="stylesheet" href="help_guide_v3.css" />
+  <link rel="stylesheet" href="help_guide_v3.css?v=guide4" />
 </head>
 <body>
 <div class="app" id="app">
@@ -941,13 +941,13 @@
   </div>
 </dialog>
 
-<dialog class="settings help-guide" id="helpGuide" aria-labelledby="helpTitle">
-  <div class="settings-inner">
-    <header><div><h2 id="helpTitle">Athena Help &amp; Guide</h2><p class="help-subtitle">Pick a category or search for a feature.</p></div><button type="button" class="icon-btn" id="helpClose" title="Close" aria-label="Close help">✕</button></header>
+<dialog class="help-guide" id="helpGuide" aria-labelledby="helpTitle">
+  <div class="help-shell">
+    <header><div><h2 id="helpTitle">Help &amp; guide</h2><p class="help-subtitle">Explore what Athena can do.</p></div><button type="button" class="icon-btn" id="helpClose" title="Close" aria-label="Close help">✕</button></header>
     <div class="help-toolbar">
       <label class="help-search-label" for="helpSearch">Find a feature</label>
       <div class="help-search-row"><input type="search" id="helpSearch" placeholder="Search Word, voice, games, privacy…" autocomplete="off"><button type="button" class="ghost" id="helpClear" hidden>Clear</button></div>
-      <div class="help-meta"><span id="helpCount" role="status"></span><a href="guide.html" target="_blank" rel="noopener">Detailed reference ↗</a></div>
+      <div class="help-meta"><span id="helpCount" role="status"></span><a href="guide.html?v=guide4" target="_blank" rel="noopener">Detailed reference ↗</a></div>
     </div>
     <div id="helpResults" class="help-results"></div>
   </div>
@@ -965,7 +965,7 @@
     </div>
   </form>
 </dialog>
-<script type="module" src="app.js?v=orb4"></script>
+<script type="module" src="app.js?v=orb4-guide4"></script>
 <script type="module" src="v2.js"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@ import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools } from './v2_chat.js';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js';
-import { installHelp } from './help_guide.mjs?v=3';
+import { installHelp } from './help_guide.mjs?v=4';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js?v=violet6';
 import { VoiceOrb } from './orb.js';
 import { startStars } from './stars.js';
@@ -5207,7 +5207,7 @@ $('#openBrain').addEventListener('click', async () => {
      closeUnifiedMenus();
      if (f.kind === 'settings') {
        openSettings(f.target);
-       const focusIds = {'Daily briefing & weather':'secConnections','Screen vision':'setScreen2','Computer commands':'setPc','Phone access':'setPhone','Desktop app & shortcuts':'secDesktop','PC health & alerts':'pcStatusBtn','Privacy, PIN & backups':'secPrivacy','Updates & health check':'secUpdates','Knowledge folders':'secDocs','Image generation & editing':'setImagesEnabled','GitHub integration':'ghStatus','Smart home':'setHaUrl','Hey Athena & hotkeys':'setWake','Reasoning modes':'setThinkLevel'};
+       const focusIds = {'Daily briefing & weather':'secConnections','Screen vision':'setScreen2','Computer commands':'setPc','Phone access':'setPhone','Desktop app & shortcuts':'secDesktop','PC health & alerts':'pcStatusBtn','Privacy, PIN & backups':'secPrivacy','Updates & health check':'secUpdates','Knowledge folders':'secDocs','Image generation & editing':'setImagesEnabled','GitHub integration':'ghStatus','Smart home':'setHaUrl','Hey Athena & hotkeys':'setWake','Voice sphere troubleshooting':'wakePopupTest','Reasoning modes':'setThinkLevel'};
        const target = document.getElementById(focusIds[f.title]);
        if(target){target.closest('details')?.setAttribute('open','');requestAnimationFrame(()=>target.scrollIntoView({block:'center'}));}
        return;

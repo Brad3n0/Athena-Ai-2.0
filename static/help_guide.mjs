@@ -27,7 +27,8 @@ export const groups = [
   ]},
   {name:'Voice & desktop',items:[
     feature('Voice conversation','Speak with Athena, use dictation and interrupt speech.','Settings → Voice','settings','voice','/voice','Voice features may require local speech packages or microphone permission.'),
-    feature('Hey Athena & hotkeys','Say Hey Athena to summon the original animated voice orb in a small pop-up; no wake phrase is needed after it opens or in text chat. Configure desktop shortcuts.','Settings → Voice','settings','voice','','Open Athena.exe, enable Hey Athena, and select the working Windows microphone. Closing the window leaves Athena in the tray. Quitting the tray app stops listening. Enable Start with Windows to listen after signing in.'),
+    feature('Hey Athena & hotkeys','Say “Hey Athena” to summon the original animated sphere in a compact, top-center Windows popup. Speak naturally after it opens; typed chat never needs a wake phrase.','Settings → Voice','settings','voice','','Launch start-desktop.bat or Athena.exe. Enable Hey Athena and the gaming/Discord wake option in Voice settings, then select your Windows microphone. Closing the chat leaves Athena in the tray; quitting the tray stops listening. Start with Windows is optional.'),
+    feature('Voice sphere troubleshooting','Test the desktop voice popup independently of speech recognition.','Settings → Voice','settings','voice','','Look for Build: Voice Sphere 4. Use Test desktop voice popup; if it opens but the wake phrase fails, check the selected Windows microphone and listener status. If neither works, quit Athena from the tray, run update.bat and open start-desktop.bat.'),
     feature('Screen vision','Ask Athena to explain what is on screen or interpret a screenshot.','Settings → Abilities','settings','abilities','/screen What does this error mean?','Requires screen permission and a compatible vision model.'),
     feature('Computer commands','Open apps, change volume, manage windows, media keys and clipboard.','Settings → Abilities','settings','abilities','Open Spotify.','Desktop control is mainly Windows-based; sensitive actions may need approval.'),
     feature('Routines & automation','Create a sequence of supported actions triggered by a phrase.','Settings → Routines & alerts','settings','jarvis','Create a study routine that opens my browser and starts a 25-minute timer.'),
@@ -133,7 +134,8 @@ export function installHelp({navigate, draft}) {
       const list=el('div','','help-feature-list');
       for(const f of g.items){
         const details=el('details','','help-feature');
-        const summary=el('summary',f.title);
+        const summary=el('summary');
+        summary.append(el('span',f.title,'help-feature-title'),el('span','›','help-feature-chevron'));
         const body=el('div','','help-feature-body');
         body.append(el('p',f.description),el('p',f.where,'help-location'));
         if(f.note)body.append(el('p',f.note,'help-note'));
@@ -146,7 +148,7 @@ export function installHelp({navigate, draft}) {
       section.append(list);root.append(section);
     }
   }
-  function open(){if(dialog.open)return;selected=null;search.value='';render();dialog.showModal();root.scrollTop=0;}
+  function open(){if(dialog.open)return;selected=null;search.value='';render();dialog.showModal();root.scrollTop=0;document.getElementById('helpClose').focus({preventScroll:true});}
   search.addEventListener('input',()=>{selected=null;render();root.scrollTop=0;});
   clear.onclick=()=>{showCategory(null);search.focus();};
   document.getElementById('helpClose').onclick=()=>dialog.close();

@@ -21,3 +21,9 @@ test('every navigation destination and entry point exists',()=>{
     assert.equal(html.split('id="'+id+'"').length-1,1,id);
   }
 });
+
+test('voice guide covers popup and microphone troubleshooting',()=>{
+  assert.ok(searchGroups('voice sphere').flatMap(g=>g.items).some(f=>f.title==='Voice sphere troubleshooting'));
+  assert.ok(searchGroups('Discord').flatMap(g=>g.items).some(f=>f.title==='Hey Athena & hotkeys'));
+  assert.match(html,/class="help-guide" id="helpGuide"/);
+});
