@@ -26,6 +26,22 @@ try{
  assert.equal(await page.locator('html').getAttribute('data-layout'),'unified');
  assert.match(await page.locator('#statusText').textContent(),/ATH-X Lite/);
  assert.ok(await page.locator('.welcome').isVisible(),'welcome visible');
+ // Native selection changes (including programmatic settings updates) must change glow.
+ const lengthGlow=await page.locator('#replyLengthBtn').evaluate(el=>{
+   const initial=el.value, result={};
+   for(const value of ['short','normal','detailed']){
+     el.value=value;
+     const style=getComputedStyle(el);
+     result[value]={glow:style.getPropertyValue('--length-glow').trim(),height:style.height};
+   }
+   el.value=initial;
+   return result;
+ });
+ assert.deepEqual(lengthGlow,{short:{glow:'101,255,177',height:'28px'},normal:{glow:'93,233,237',height:'28px'},detailed:{glow:'255,140,187',height:'28px'}});
+ assert.equal(await page.locator('#unifiedToolsToggle').getAttribute('aria-label'),'Tools');
+ assert.equal(await page.locator('#unifiedToolsToggle > span').isVisible(),false);
+ console.log('Compact composer and all three response length glow states passed.');
+
  await page.locator('#newChat').click();
  assert.ok(await page.locator('.welcome').isVisible(),'new chat works');
  await page.locator('#topHelp').click();
