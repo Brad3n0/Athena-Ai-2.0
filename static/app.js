@@ -187,6 +187,7 @@ matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', applyT
 
 // --------------------------------------------------------------- status
 async function refreshStatus() {
+  const wasAvailable = !!state.status.ollama;
   try { state.status = await api('/api/status'); state.pcReachable = true; } catch (e) {
     // fetch itself failing (not an error reply) means this device can't reach the PC at all, e.g. a phone that left
     // home Wi-Fi: say that, instead of "no models installed".
@@ -198,7 +199,7 @@ async function refreshStatus() {
   document.documentElement.dataset.adaptive = state.status.gameguard?.profile || 'assistant';
   const el = $('#status');
   const eng = state.status.engine || {};
-  const own = eng.mode === 'builtin';
+  const own = eng.mode === 'builtin' || /:11435\/?$/.test(state.status.ollama_url || '');
   el.classList.toggle('ok', !!state.status.ollama);
   el.classList.toggle('bad', !state.status.ollama);
   $('#statusText').textContent = state.status.ollama
@@ -206,14 +207,24 @@ async function refreshStatus() {
     : own ? engineLine(eng) : 'Ollama not running';
   const banner = $('#banner');
   watchEngine(eng);
-  if (own && (eng.state === 'downloading' || eng.state === 'error' || (!eng.in_use && eng.state !== 'ready'))) {
+  if (own && (!state.status.ollama || eng.state === 'downloading' || eng.state === 'error' || (!eng.in_use && eng.state !== 'ready'))) {
     banner.innerHTML = engineBanner(eng);
     banner.hidden = false;
-    $('#engineRetry')?.addEventListener('click', () => api('/api/engine', json('POST', { engine: 'builtin' })).then(refreshStatus));
+    banner.querySelector('#engineRetry')?.addEventListener('click', async (event) => {
+      const button = event.currentTarget; button.disabled = true;
+      try { await api('/api/engine', json('POST', { engine: 'builtin' })); await refreshStatus(); }
+      catch (err) { toast(err.message, 'error'); }
+      finally { button.disabled = false; }
+    });
   } else if (!state.status.ollama) {
     banner.innerHTML = `<b>Can't reach Ollama.</b> Start the Ollama app (or run <code>ollama serve</code>), then this will connect automatically. Looking at <code>${escapeHtml(state.status.ollama_url || 'http://127.0.0.1:11434')}</code>.`;
     banner.hidden = false;
   } else banner.hidden = true;
+  // Both the fast engine poll and regular status poll must refresh a stale welcome screen.
+  if (state.chat && (wasAvailable !== !!state.status.ollama || (state.status.ollama && !state.models.length))) {
+    await refreshModels();
+    if (state.chat && !state.chat.messages.length) renderMessages();
+  }
 }
 
 // ------------------------------------------------ Athena's own engine (her brain downloads and runs by itself)
@@ -225,7 +236,8 @@ function engineLine(eng) {
   if (eng.state === 'error') return 'Athena’s engine needs attention';
   return 'Starting Athena’s engine…';
 }
-function engineBanner(eng) {
+function engineBanner(eng, showRetry = true) {
+  const retry = showRetry ? '<button type="button" class="ghost" id="engineRetry">Try again</button>' : '';
   if (eng.state === 'downloading') {
     const size = eng.total ? ` (${gb(eng.done)} of ${gb(eng.total)} GB)` : '';
     return `<b>Setting up Athena's own brain, one time only:</b> downloading ${escapeHtml(eng.what)} ${eng.percent ?? 0}%${size}.
@@ -234,9 +246,12 @@ function engineBanner(eng) {
   }
   if (eng.state === 'error') {
     return `<b>Athena's engine couldn't start:</b> ${escapeHtml(eng.error || 'unknown problem')}
-      <button type="button" class="ghost" id="engineRetry">Try again</button>
+      ${retry}
       <span class="muted small">${eng.fallback === 'ollama' ? 'Meanwhile she’s answering with your Ollama models, so you can keep chatting.'
         : 'Or switch to Ollama in Settings → Brain & models → Engine.'}</span>`;
+  }
+  if (!state.status.ollama && !['downloading', 'starting'].includes(eng.state)) {
+    return `<b>Athena's built-in engine is not responding.</b> Her local connection is unavailable. ${retry} <span class="muted small">If retrying fails, restart Athena and check data/engine.log. The separate Ollama app is not required.</span>`;
   }
   return '<b>Loading Athena’s brain…</b> this takes a few seconds.';
 }
@@ -250,10 +265,10 @@ function showBrainReadyOnce(){
 }
 function watchEngine(eng) {
   clearTimeout(engineTimer);
-  if (eng.mode === 'builtin' && (eng.state !== 'ready' || !eng.in_use) && eng.state !== 'error' && !(eng.state==='off' && eng.in_use)) {
+  if (eng.mode === 'builtin' && eng.state !== 'error' && (!state.status.ollama || ((eng.state !== 'ready' || !eng.in_use) && !(eng.state==='off' && eng.in_use)))) {
     engineTimer = setTimeout(refreshStatus, 2000); // keep the progress moving
   }
-  if (eng.in_use && eng.state === 'ready' && engineWas !== 'ready') {
+  if (state.status.ollama && eng.in_use && eng.state === 'ready' && engineWas !== 'ready') {
     showBrainReadyOnce();
     refreshModels();
   }
@@ -797,8 +812,8 @@ function renderWelcome() {
   const hour = new Date().getHours();
   const greet = hour < 5 ? 'Up late' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   let body;
-  if (!state.status.ollama && state.status.engine?.mode === 'builtin') {
-    body = `<div class="setup-card"><h3>Getting Athena ready</h3><p>${engineBanner(state.status.engine)}</p></div>`;
+  if (!state.status.ollama && (state.status.engine?.mode === 'builtin' || /:11435\/?$/.test(state.status.ollama_url || ''))) {
+    body = `<div class="setup-card"><h3>Getting Athena ready</h3><p>${engineBanner(state.status.engine || {}, false)}</p></div>`;
   } else if (!state.status.ollama) {
     body = `<div class="setup-card"><h3>Almost there!</h3>
       <p>Athena needs <b>Ollama</b> running on this PC.</p>
@@ -5150,12 +5165,7 @@ async function init() {
     if(checkingStatus || document.hidden)return;
     checkingStatus=true;
     try{
-      const was=state.status.ollama;
       await refreshStatus();
-      if(state.status.ollama!==was){
-        await refreshModels();
-        if(state.chat&&!state.chat.messages.length)renderMessages();
-      }
     }finally{checkingStatus=false;}
   };
   setInterval(checkStatus,8000);

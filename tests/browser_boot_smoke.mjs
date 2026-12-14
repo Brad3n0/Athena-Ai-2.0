@@ -5,11 +5,12 @@ import {chromium} from 'playwright';
 const settings={setup_done:true,theme:'dark',accent:'gold',custom_v2_layout:'unified',keep_alive:'15m',preload_model:false,reduce_motion:true,update_check:false,tools_enabled:true,pc_enabled:true,files_enabled:true,screen_enabled:true,web_enabled:true,alerts_enabled:true,models:{assistant:'athena'}};
 const model={name:'athena',size:6000000000,details:{family:'qwen3vl'}};
 const saved={id:'test-chat',title:'Saved Florida history',mode:'assistant',model:'athena',messages:[{role:'user',content:'Hello'},{role:'assistant',content:'Hello!'}],updated:Date.now()/1000};
+let engineAvailable=true;
 const server=createServer((req,res)=>{
  const path=new URL(req.url,'http://localhost').pathname;
  if(path.startsWith('/api/')){
    if(path==='/api/events'){res.writeHead(200,{'Content-Type':'text/event-stream'});res.end(': connected\n\n');return;}
-   const data={'/api/lock':{},'/api/settings':settings,'/api/status':{ollama:true,engine:{mode:'builtin',in_use:true,state:'ready',brain_name:'ATH-X Lite'},gameguard:{protected:false}},'/api/models':{models:[model]},'/api/models/loaded':{models:['athena']},'/api/conversations':[saved],'/api/conversations/test-chat':saved,'/api/projects':[],'/api/decks':{due:0,decks:[]},'/api/wake':{available:true},'/api/wake/inputs':{devices:[]},'/api/desktop':{platform:'win32',autostart:false}}[path];
+   const data={'/api/lock':{},'/api/settings':settings,'/api/status':{ollama:engineAvailable,ollama_url:'http://127.0.0.1:11435',engine:{mode:'builtin',in_use:true,state:engineAvailable?'ready':'off',brain_name:'ATH-X Lite'},gameguard:{protected:false}},'/api/models':{models:engineAvailable?[model]:[]},'/api/models/loaded':{models:['athena']},'/api/conversations':[saved],'/api/conversations/test-chat':saved,'/api/projects':[],'/api/decks':{due:0,decks:[]},'/api/wake':{available:true},'/api/wake/inputs':{devices:[]},'/api/desktop':{platform:'win32',autostart:false}}[path];
    if(data===undefined){res.writeHead(404,{'Content-Type':'application/json'});res.end('{}');return;}
    res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(data));return;
  }
@@ -37,7 +38,7 @@ try{
    el.value=initial;
    return result;
  });
- assert.deepEqual(lengthGlow,{short:{glow:'101,255,177',height:'28px'},normal:{glow:'93,233,237',height:'28px'},detailed:{glow:'255,140,187',height:'28px'}});
+ assert.deepEqual(lengthGlow,{short:{glow:'255,255,255',height:'28px'},normal:{glow:'157,93,255',height:'28px'},detailed:{glow:'255,213,85',height:'28px'}});
  assert.equal(await page.locator('#unifiedToolsToggle').getAttribute('aria-label'),'Tools');
  assert.equal(await page.locator('#unifiedToolsToggle > span').isVisible(),false);
  console.log('Compact composer and all three response length glow states passed.');
@@ -59,6 +60,15 @@ try{
  await page.locator('#helpClose').click();
  assert.equal(await page.locator('#helpGuide').isVisible(),false);
  await page.setViewportSize({width:1280,height:900});
+ engineAvailable=false;
+ await page.reload();
+ await page.waitForFunction(()=>document.documentElement.dataset.bootReady==='true');
+ assert.match(await page.locator('#banner').textContent(),/built-in engine is not responding/);
+ assert.equal(await page.locator('#banner #engineRetry').count(),1);
+ assert.equal(await page.locator('.setup-card').count(),1);
+ engineAvailable=true;
+ await page.waitForFunction(()=>document.querySelector('#banner').hidden && !document.querySelector('.setup-card'),{},{timeout:12000});
+ console.log('Built-in engine unavailable message and automatic welcome recovery passed.');
  assert.deepEqual(errors,[]);
  console.log('Guide layout, search, narrow viewport and close passed.');
  console.log('Full Athena startup passed: saved theme/layout, model, chat history and new chat.');

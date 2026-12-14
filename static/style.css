@@ -1672,9 +1672,9 @@ dialog::backdrop {transition:background-color 180ms ease,overlay 200ms allow-dis
 #unknownPinDialog .unknown-pin-actions {display:flex;justify-content:flex-end;gap:8px;}
 
 /* Response length identity: follow the native selected option, including settings changes. */
-#replyLengthBtn.reply-length-select { --length-glow:93,233,237; --length-ink:#c4fbff; --length-light-ink:#075b63; color:var(--length-ink); background:rgba(var(--length-glow),.10); border:1px solid rgba(var(--length-glow),.85); box-shadow:0 0 10px rgba(var(--length-glow),.43),0 0 20px rgba(var(--length-glow),.16); height:30px; max-width:94px; min-width:0; flex-shrink:1; padding:0 7px; cursor:pointer; }
-#replyLengthBtn.reply-length-select:has(option[value="short"]:checked) {--length-glow:101,255,177;--length-ink:#c3ffdf;--length-light-ink:#14643e;}
-#replyLengthBtn.reply-length-select:has(option[value="detailed"]:checked) {--length-glow:255,140,187;--length-ink:#ffd1e4;--length-light-ink:#982454;}
+#replyLengthBtn.reply-length-select { --length-glow:157,93,255; --length-ink:#e1caff; --length-light-ink:#6325a6; color:var(--length-ink); background:rgba(var(--length-glow),.10); border:1px solid rgba(var(--length-glow),.85); box-shadow:0 0 10px rgba(var(--length-glow),.43),0 0 20px rgba(var(--length-glow),.16); height:30px; max-width:94px; min-width:0; flex-shrink:1; padding:0 7px; cursor:pointer; }
+#replyLengthBtn.reply-length-select:has(option[value="short"]:checked) {--length-glow:255,255,255;--length-ink:#ffffff;--length-light-ink:#34343a;}
+#replyLengthBtn.reply-length-select:has(option[value="detailed"]:checked) {--length-glow:255,213,85;--length-ink:#ffe38a;--length-light-ink:#795300;}
 :root[data-theme="light"] #replyLengthBtn.reply-length-select {color:var(--length-light-ink);}
 #replyLengthBtn.reply-length-select option {background:var(--bg-elev);color:var(--text);}
 #replyLengthBtn.reply-length-select:focus-visible {outline:2px solid rgba(var(--length-glow),.95);outline-offset:3px;}
