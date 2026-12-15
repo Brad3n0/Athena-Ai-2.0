@@ -16,9 +16,9 @@ export function buildDiagram(title,labels,layout='vertical'){
     const max=horizontal?19:38;
     for(const word of words){if(line && line.length+word.length+1>max){lines.push(line);line='';}line+=(line?' ':'')+word;}
     if(line)lines.push(line);
-    const size=horizontal&&lines.length>4?11:15;
+    const size=Math.max(9,Math.min(15,Math.floor(62/Math.max(1,lines.length))-2));
     parts.push('<rect x="'+x+'" y="'+y+'" width="'+bw+'" height="'+bh+'" rx="12" fill="#24223c" stroke="#d6ad59" stroke-width="1.5"/>');
-    lines.slice(0,5).forEach((t,j)=>parts.push('<text x="'+(x+bw/2)+'" y="'+(y+bh/2+(j-(Math.min(lines.length,5)-1)/2)*(size+2)+size*.32)+'" text-anchor="middle" font-family="Arial,sans-serif" font-size="'+size+'" fill="#f7f2ff">'+esc(t)+'</text>'));
+    lines.forEach((t,j)=>parts.push('<text x="'+(x+bw/2)+'" y="'+(y+bh/2+(j-(lines.length-1)/2)*(size+2)+size*.32)+'" text-anchor="middle" font-family="Arial,sans-serif" font-size="'+size+'" fill="#f7f2ff">'+esc(t)+'</text>'));
     if(i<nodes.length-1)parts.push(horizontal?'<path d="M '+(x+bw+4)+' '+(y+bh/2)+' h 31" fill="none" stroke="#b6a2ed" stroke-width="2" marker-end="url(#arrow)"/>':'<path d="M '+(x+bw/2)+' '+(y+bh+3)+' v 21" fill="none" stroke="#b6a2ed" stroke-width="2" marker-end="url(#arrow)"/>');
   });
   return parts.join('')+'</svg>';

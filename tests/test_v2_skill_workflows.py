@@ -37,3 +37,18 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("plan",calls[1][1])
         self.assertIn("draft",calls[2][1])
         self.assertIn("review",calls[3][1])
+
+class CodeSpecialistTests(unittest.IsolatedAsyncioTestCase):
+    async def test_readonly_roles_and_actual_evidence(self):
+        from athena import v2_code_workflow
+        self.assertTrue(v2_code_workflow.requested("/superpowers fix", "code", True))
+        self.assertFalse(v2_code_workflow.requested("/superpowers fix", "code", True, True))
+        self.assertFalse(v2_code_workflow.requested("fix", "code", True))
+        calls=[]
+        async def call(system,text,tokens):
+            calls.append((system,text,tokens));return "advice"
+        await v2_code_workflow.plan(call,"fix",{"files":2})
+        await v2_code_workflow.review(call,"fix","pytest",{"exit_code":1,"stderr":"failed"})
+        self.assertIn("metadata only",calls[0][1])
+        self.assertIn('"exit_code": 1',calls[1][1])
+        self.assertIn("untrusted data",calls[1][0])

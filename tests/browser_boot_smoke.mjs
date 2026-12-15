@@ -56,7 +56,7 @@ try{
  }
  await page.locator('#helpSearch').fill('voice sphere');
  await page.locator('#helpGuide summary').filter({hasText:'Voice sphere troubleshooting'}).click();
- assert.ok(await page.locator('#helpGuide .help-note').filter({hasText:'Voice Sphere 4'}).isVisible());
+ assert.ok(await page.locator('#helpGuide .help-note').filter({hasText:'Voice Sphere 7'}).isVisible());
  await page.locator('#helpClose').click();
  assert.equal(await page.locator('#helpGuide').isVisible(),false);
  await page.setViewportSize({width:1280,height:900});

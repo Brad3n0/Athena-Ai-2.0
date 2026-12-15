@@ -241,6 +241,8 @@ class Service:
             raise ValueError("Studio exports are disabled in Settings → Capabilities")
         if req.reviewed and req.kind != "draft":
             raise ValueError("Reviewed workflows require a local AI draft.")
+        if req.reviewed and len(req.text)+len(req.memory)>3200:
+            raise ValueError("Reviewed workflows support up to 3,200 characters of task and memory; divide longer work into steps.")
         if not req.title.strip() or not req.text.strip():
             raise ValueError("Enter a title and content")
         if req.kind == "studio" and req.format not in EXTENSIONS:

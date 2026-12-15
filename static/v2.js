@@ -1,6 +1,6 @@
 // Athena 2.0 workbench. Uses the original theme and same-origin authenticated API.
 import {saveStudioFile} from './v2_download.mjs';
-import {installDiagramStudio} from './diagram_studio.mjs?v=1';
+import {installDiagramStudio} from './diagram_studio.mjs?v=2';
 installDiagramStudio();
 const $ = id => document.getElementById(id);
 const dialog = $('v2Workspace');
@@ -176,7 +176,7 @@ function fields() {
   $('v2FormatLabel').hidden=['reminder','system','research'].includes(kind);
   format.querySelector('[value="text"]').disabled=kind==='studio';
   if(kind==='studio' && format.value==='text') format.value='docx';
-  $('v2Hint').textContent=kind==='draft'?'Drafts use a small installed local model only. They wait for sufficient measured GPU memory; no external actions are executed.':
+  $('v2Hint').textContent=kind==='draft'?($('v2Reviewed').checked?'Four sequential local passes. Task and saved memory must total at most 3,200 characters. GameGuard may defer the work.':'Drafts use a small installed local model only. They wait for sufficient measured GPU memory; no external actions are executed.'):
     kind==='system'?'No AI model. Samples CPU and RAM and records a health report. Enter any label in the request field.':
     kind==='research'?'Enter a public search query (max 500 characters). This exact query is sent to a search engine, not your private memory or files.':
     kind==='reminder'?'A quiet notification appears when the app is connected. The result remains in Echo history.':
@@ -188,7 +188,7 @@ function fields() {
 $('openV2').onclick=()=>{if(dialog.open)return;guardDirty=false;$('v2Model').replaceChildren();dialog.showModal();fields();refresh();timer=setInterval(()=>{if(!document.hidden)refresh();},10000);};
 $('v2Close').onclick=()=>dialog.close();
 dialog.addEventListener('close',()=>{clearInterval(timer);timer=null;});
-$('v2Kind').onchange=fields;$('v2Format').onchange=fields;$('v2Repeat').onchange=fields;$('v2Delay').oninput=fields;
+$('v2Reviewed').onchange=fields;$('v2Kind').onchange=fields;$('v2Format').onchange=fields;$('v2Repeat').onchange=fields;$('v2Delay').oninput=fields;
 $('v2Refresh').onclick=refresh;
 $('echoReviewedNew').onclick=()=>{
   selectTab($('v2TabStudio'));$('v2Kind').value='draft';$('v2Format').value='text';$('v2Reviewed').checked=true;

@@ -59,7 +59,7 @@ export const groups = [
   ]},
   {name:'Code & study',items:[
     feature('Code mode','Create and debug code, preview websites and work with project files.','Code mode','mode','code','Build a simple HTML calculator.'),
-    feature('Superpowers · Engineering','Plan, inspect, implement, test and review with the existing code workspace and approval gates.','Code mode','mode','code','/superpowers Debug this project and verify the fix.'),
+    feature('Superpowers · Engineering','Use /superpowers for a separate planning pass and a review of actual test output in Code; the main workspace agent implements changes through existing approvals.','Code mode','mode','code','/superpowers Debug this project and verify the fix.'),
     feature('Open code project','Choose a real project folder, review changes and use code tools.','Workspace → Open code project','button','folderBtn','','Only open folders you intend to let Athena inspect.'),
     feature('Study mode','Get step-by-step explanations, graphs, quizzes and study guides.','Study mode','mode','study','Quiz me on cellular respiration.'),
     feature('Learning paths','Save a course outline, launch each lesson with Athena, and track completion locally.','Study → Learning paths','drawer','openDecks','/teach Teach me Python from scratch.'),

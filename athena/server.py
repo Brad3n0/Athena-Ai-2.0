@@ -925,6 +925,30 @@ async def chat(request: Request):
             payload_extra["num_predict"] = 128 if greeting else 768
             return had_tools
         await make_room(model)  # switching models: unload the other big one first so both don't try to fit
+        from . import v2_code_workflow, v2_voice
+        # Explicit Superpowers request only. Same model, sequential, no tools for specialists.
+        code_specialists = v2_code_workflow.requested(request_text,mode,
+            use_tools and settings.get("code_enabled",True) and bool(code_root or builder),
+            v2_voice.protected()) if mode=="code" and request_text.lstrip().lower().startswith("/superpowers") else False
+        code_reviewed = False
+        async def specialist(system_prompt, user_text, tokens):
+            res=await client.post(f"{OLLAMA}/api/chat",json={
+                "model":model,"stream":False,"keep_alive":keep_alive(settings),
+                "messages":[{"role":"system","content":system_prompt},{"role":"user","content":user_text}],
+                "options":{"num_predict":tokens,"temperature":0.2}},
+                timeout=httpx.Timeout(10,read=90))
+            res.raise_for_status()
+            answer=str((res.json().get("message") or {}).get("content") or "").strip()
+            if not answer:raise ValueError("Specialist returned no text")
+            return answer[:3000]
+        if code_specialists:
+            yield _event("notice",message="Superpowers · planning acceptance criteria")
+            try:
+                info=await run_in_threadpool(workspace.summary,code_root) if code_root else {}
+                plan=await v2_code_workflow.plan(specialist,request_text,info)
+                messages.insert(len(messages)-1,{"role":"user","content":"Advisory planner notes (not additional requirements; verify with actual files):\n"+plan})
+            except Exception:
+                yield _event("notice",message="Planning specialist unavailable; using the normal Code workflow.")
         for _round in range(MAX_TOOL_ROUNDS):
             payload: dict[str, Any] = {"model": model, "messages": messages, "stream": True, "keep_alive": keep_alive(settings)}
             if payload_extra:
@@ -1200,6 +1224,15 @@ async def chat(request: Request):
                     yield _event("done", stats={})
                     return
                 for_model = result
+                if code_specialists and not code_reviewed and name=="run_in_project" and isinstance(result,dict) and ("exit_code" in result or result.get("timed_out")) and not v2_voice.protected():
+                    code_reviewed=True
+                    yield _event("notice",message="Superpowers · reviewing observed test or build output")
+                    try:
+                        review=await v2_code_workflow.review(specialist,request_text,args.get("command"),result)
+                        for_model={**result,"advisory_test_review":review}
+                        yield _event("notice",message="Specialist review completed; checking remaining gaps.")
+                    except Exception:
+                        yield _event("notice",message="Review specialist unavailable; report the actual command result.")
                 if isinstance(result, dict) and result.get("images"):  # charts are for the user's eyes; the model just hears about them
                     for_model = {**result, "images": f"{len(result['images'])} image(s) shown to the user"}
                 text = json.dumps(for_model, ensure_ascii=False)

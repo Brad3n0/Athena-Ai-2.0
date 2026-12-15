@@ -217,3 +217,5 @@ These are original Athena workflows inspired by [Humanizer](https://github.com/b
 ### Skills expansion
 
 Study stores user-managed learning paths and completion locally. Studio offers editable SVG flowcharts and native PowerPoint fade/push slide transitions. Echo supports optional sequential planner, builder, reviewer and editor passes with the same model and GameGuard. The existing Help guide links to each category. These are native implementations, not installed upstream projects; code execution remains in the existing approved workspace, and no parallel agents are launched.
+
+In Code mode, `/superpowers` optionally runs a read-only planner before the ordinary workspace agent and a read-only reviewer after the first actual test/build command. The same local model runs sequentially; specialists never get tool schemas or approval bypasses. These extra passes are skipped during detected gaming/voice-call protection. Reviewed Echo tasks have a 3,200-character task/memory limit.
