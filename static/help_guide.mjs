@@ -51,7 +51,8 @@ export const groups = [
   {name:'Research, files & integrations',items:[
     feature('Deep research','Plan searches, read sources and produce a cited report.','Assistant → Research','research','researchBtn','/research Compare the benefits of AMD and NVIDIA GPUs.','Requires web access.'),
     feature('Web search & sports','Look up current information, weather, scores, teams and statistics.','Settings → Abilities','settings','abilities','/search Latest PC hardware news','Requires internet access.'),
-    feature('File search & organization','Find, read and organize files in permitted folders.','Settings → Abilities','settings','abilities','/find my resume','Review file changes before approving them.'),
+    feature('File search & organization','Find, read and organize files in permitted folders.','Settings → Abilities','settings','abilities','/find my resume','Use /organize-preview for proposed moves without modifying files. Review file changes before approving them.'),
+    feature('Document backups','Copy selected documents into a dated ZIP in Documents/Athena_Backups; originals remain unchanged.','Chat → /backup-docs','mode','assistant','/backup-docs Documents/School','On demand; no automatic scanning or scheduled document backups.'),
     feature('Knowledge folders','Index local documents and search their contents.','Settings → Abilities','settings','abilities','/docs Summarize my class notes.','Index the relevant folders first.'),
     feature('Image generation & editing','Create or edit pictures using compatible configured image backends.','Settings → Abilities','settings','abilities','/image A gold owl on a navy background','Requires a supported local image backend.'),
     feature('Smart home','Connect to Home Assistant and control configured devices.','Settings → Abilities','settings','abilities','','Requires Home Assistant configuration and authorization.'),

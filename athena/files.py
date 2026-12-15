@@ -321,18 +321,29 @@ def plan_organize(folder: str, by: str = "type") -> tuple[Path, list[tuple[Path,
     base = resolve(folder)
     if not base.is_dir():
         raise FileError(f"{pretty(base)} is not a folder")
+    if by not in ("type","date"):
+        raise FileError("Choose type or date.")
     moves = []
     for child in base.iterdir():
-        if not child.is_file() or child.name.startswith((".", "~$")) or child.name.lower() == "desktop.ini":
+        if child.is_symlink() or not child.is_file() or child.name.startswith((".", "~$")) or child.name.lower() == "desktop.ini":
             continue
         if by == "date":
             sub = datetime.fromtimestamp(child.stat().st_mtime).strftime("%Y-%m")
         else:
             ext = child.suffix.lower()
             sub = next((cat for cat, exts in CATEGORIES.items() if ext in exts), "Other")
-        moves.append((child, base / sub / child.name))
+        target=base / sub
+        if target.is_symlink() or (target.exists() and not target.is_dir()) or not _inside(target.resolve(),[base]):
+            raise FileError(f"Cannot safely organize into {sub}. Review this folder first.")
+        moves.append((child, target / child.name))
     return base, moves
 
+
+def preview_organize(folder: str, by: str = "type") -> dict[str, Any]:
+    base,plan=plan_organize(folder,by)
+    return {"folder":pretty(base),"count":len(plan),"preview_only":True,
+            "moves":[{"from":src.name,"to":dest.relative_to(base).as_posix()} for src,dest in plan[:100]],
+            "truncated":len(plan)>100}
 
 def organize_folder(folder: str, by: str = "type") -> dict[str, Any]:
     base, plan = plan_organize(folder, by)

@@ -385,6 +385,12 @@ TOOLS: list[Tool] = [
          approve=lambda a: f"{'Overwrite' if a.get('overwrite') else 'Create'} {a.get('path')} ({len(str(a.get('content', '')))} characters)"),
     Tool("delete_file", "files", "Delete a file or folder (it goes to the Recycle Bin).", {"path": S("File or folder to delete")}, ["path"],
          run=lambda a: files.delete_file(**a), approve=lambda a: f"Delete {a.get('path')} (to the Recycle Bin)"),
+    Tool("preview_organize", "files", "Preview proposed file moves without changing anything. Use before organizing if the user asks to see the plan.",
+         {"folder":S("Allowed folder, e.g. Downloads"),"by":S("Group by type or date",enum=["type","date"])},["folder"],run=lambda a:files.preview_organize(**a)),
+    Tool("backup_documents", "files", "Create a local dated ZIP of explicitly selected documents in Documents/Athena_Backups. Only on explicit request; no schedule or deletion. Up to 200 documents and 100 MiB.",
+         {"source":S("Explicit selected file or folder")},["source"],
+         run=lambda a: __import__("athena.document_backup",fromlist=["backup"]).backup(a["source"]),
+         approve=lambda a:"Copy documents from "+str(a.get("source"))+" into Documents/Athena_Backups as a new ZIP; originals remain unchanged."),
     Tool("organize_folder", "files", "Tidy a messy folder by moving its loose files into subfolders by type "
          "(Images, Documents, Videos, Music, Archives, Installers, Code...) or by month.",
          {"folder": S("Folder to organize, e.g. 'Downloads'"), "by": S("How to group", enum=["type", "date"])}, ["folder"],

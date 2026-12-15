@@ -3,7 +3,7 @@ import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools } from './v2_chat.js';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js';
-import { installHelp } from './help_guide.mjs?v=9';
+import { installHelp } from './help_guide.mjs?v=10';
 import { installLearningPaths } from './learning_paths.js?v=1';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js?v=violet6';
 import { VoiceOrb } from './orb.js';
@@ -1676,6 +1676,8 @@ const COMMANDS = [
   { cmd: '/pick', desc: 'Check a player prop (PrizePicks, Underdog)', hint: 'LeBron over 24.5 points', to: (r) => `Check this pick with real stats: ${r}` },
   { cmd: '/scores', desc: 'Scores, schedule and lines', hint: 'NBA tonight', to: (r) => `Look up the games: ${r}` },
   { cmd: '/find', desc: 'Find a file on your PC', hint: 'my resume', to: (r) => `Find ${r} on my PC` },
+  { cmd: '/organize-preview', desc: 'Preview folder organization without moving files', hint: 'Downloads by type', to: (r) => 'Preview organization only, without changing files: '+(r||'Downloads by type') },
+  { cmd: '/backup-docs', desc: 'Back up selected documents', hint: 'Documents/School', to: (r) => 'Create a local ZIP backup of documents in this selected path, with approval: '+r },
   { cmd: '/organize', desc: 'Tidy up a folder', hint: 'Downloads', to: (r) => `Organize my ${r || 'Downloads'} folder` },
   { cmd: '/docs', desc: 'Ask your documents', hint: 'what does my lease say about pets?', to: (r) => `Search my documents: ${r}` },
   { cmd: '/screen', desc: 'Look at your screen', hint: 'what does this error mean?', to: (r) => `Look at my screen. ${r || "What's on it?"}` },
