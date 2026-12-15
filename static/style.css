@@ -1754,3 +1754,18 @@ dialog::backdrop {transition:background-color 180ms ease,overlay 200ms allow-dis
 }
 :root[data-native-voice-popup="true"] #voiceCaption,
 :root[data-native-voice-popup="true"] .voice-controls {display:none!important;}
+
+/* Native skill panels use the current Athena theme, not a second UI. */
+.athena-skill-panel{margin:12px 0;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--bg-elev);color:var(--text);}
+.athena-skill-panel h3{font-size:14px;margin:0 0 8px;color:var(--accent);}
+.athena-skill-panel summary{cursor:pointer;font-weight:600;}
+.athena-skill-panel form{display:grid;gap:8px;margin:10px 0;}
+.athena-skill-panel label{display:grid;gap:4px;min-width:0;}
+.athena-skill-panel input:not([type=checkbox]),.athena-skill-panel textarea,.athena-skill-panel select{width:100%;box-sizing:border-box;}
+.athena-path-card{margin:8px 0;padding:8px;border:1px solid var(--border);border-radius:8px;}
+.athena-path-card progress{width:100%;accent-color:var(--accent);margin:8px 0;}
+.athena-lesson-row{display:flex;align-items:center;gap:6px;margin:6px 0;}
+.athena-lesson-row label{display:flex;align-items:flex-start;flex:1;overflow-wrap:anywhere;}
+.athena-lesson-row button{flex-shrink:0;}
+#diagramPreview{display:block;max-width:100%;height:auto;margin:10px auto;border-radius:8px;}
+#diagramPreview[hidden],#diagramDownload[hidden]{display:none!important;}

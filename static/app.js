@@ -3,7 +3,8 @@ import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools } from './v2_chat.js';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js';
-import { installHelp } from './help_guide.mjs?v=4';
+import { installHelp } from './help_guide.mjs?v=5';
+import { installLearningPaths } from './learning_paths.js?v=1';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js?v=violet6';
 import { VoiceOrb } from './orb.js';
 import { startStars } from './stars.js';
@@ -4701,10 +4702,18 @@ async function loadDecks() {
       <div class="db">${k.due ? `<button class="primary" data-deck="review">Review ${k.due}</button>` : ''}<button data-deck="rename">Rename</button><button data-deck="delete">Delete</button></div>
     </div>`).join('') : '<p class="muted small" style="padding:8px">No decks yet. Ask Athena for flashcards in the Study tab, then press 💾 under them.</p>';
 }
+const loadLearningPaths=installLearningPaths({api,json,draft:async text=>{
+  if(state.abort){toast('Finish the current answer first.');return;}
+  if(input.value.trim()&&!confirm('Replace your unsent draft?'))return;
+  $('#decksDrawer').hidden=true;
+  await switchMode('study');
+  input.value=text;autosize();input.focus();
+}});
 function openDecks() {
   $('#savedDrawer').hidden = true;
   $('#decksDrawer').hidden = false;
   loadDecks();
+  loadLearningPaths();
 }
 $('#openDecks').onclick = () => ($('#decksDrawer').hidden ? openDecks() : ($('#decksDrawer').hidden = true));
 $('#closeDecks').onclick = () => ($('#decksDrawer').hidden = true);

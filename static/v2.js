@@ -1,5 +1,7 @@
 // Athena 2.0 workbench. Uses the original theme and same-origin authenticated API.
 import {saveStudioFile} from './v2_download.mjs';
+import {installDiagramStudio} from './diagram_studio.mjs?v=1';
+installDiagramStudio();
 const $ = id => document.getElementById(id);
 const dialog = $('v2Workspace');
 let timer = null, refreshing = false, submitting = false, setting = false, guardDirty=false, echoDirty=false;
@@ -51,6 +53,8 @@ function renderJobs(jobs, root=$('v2Jobs')) {
     const el=document.createElement('article');el.className='v2-job';
     el.append(node('strong',job.payload.title),node('p',({queued:'Waiting',running:'Creating',done:'Completed',review:'Needs attention',cancelled:'Cancelled'})[job.status]||job.status));
     if(job.reason)el.append(node('p',job.reason));
+    if(job.stage)el.append(node('p',job.stage));
+    else if(job.payload.reviewed)el.append(node('p',job.status==='done'?'Reviewed workflow complete · four passes':'Reviewed workflow · four passes'));
     if(job.status==='queued'&&job.can_run_now){
       const run=node('button','Create now');run.type='button';run.className='primary';
       run.onclick=async()=>{run.disabled=true;try{await api('v2/jobs/'+job.id+'/run','POST');}catch(e){message(e.message);}finally{run.disabled=false;await refresh();}};
@@ -166,6 +170,7 @@ async function models() {
 function fields() {
   const kind=$('v2Kind').value, format=$('v2Format');
   $('v2ModelLabel').hidden=kind!=='draft';
+  $('v2ReviewedLabel').hidden=kind!=='draft';
   $('v2MemoryLabel').hidden=$('v2Repeat').value==='0';
   $('v2Submit').textContent=$('v2Repeat').value==='0'?(kind==='studio'&&Number($('v2Delay').value)===0?'Create document':'Queue task'):'Create Echo';
   $('v2FormatLabel').hidden=['reminder','system','research'].includes(kind);
@@ -185,6 +190,10 @@ $('v2Close').onclick=()=>dialog.close();
 dialog.addEventListener('close',()=>{clearInterval(timer);timer=null;});
 $('v2Kind').onchange=fields;$('v2Format').onchange=fields;$('v2Repeat').onchange=fields;$('v2Delay').oninput=fields;
 $('v2Refresh').onclick=refresh;
+$('echoReviewedNew').onclick=()=>{
+  selectTab($('v2TabStudio'));$('v2Kind').value='draft';$('v2Format').value='text';$('v2Reviewed').checked=true;
+  fields();$('v2Title').focus();$('v2Form').scrollIntoView({block:'start'});
+};
 async function setGuard(){
   setting=true;
   try{await api('v2/guard','POST',{protect:$('v2Protect').checked,discord_guard:$('v2Discord').checked,mode:$('v2Mode').value,games:$('v2Games').value.split('\n').map(x=>x.trim()).filter(Boolean),disk_reserve:Number($('v2Reserve').value),model_cap:Number($('v2Cap').value)});guardDirty=false;message('GameGuard preference saved.');}
@@ -200,7 +209,7 @@ $('v2Form').onsubmit=async e=>{
     const result=await api('v2/jobs','POST',{kind,title:$('v2Title').value,text:$('v2Text').value,
       format:['reminder','system','research'].includes(kind)?'text':$('v2Format').value,model:kind==='draft'?$('v2Model').value:'',
       delay_minutes:Number($('v2Delay').value),repeat_minutes:Number($('v2Repeat').value),
-      memory:$('v2Repeat').value==='0'?'':$('v2Memory').value});
+      memory:$('v2Repeat').value==='0'?'':$('v2Memory').value,reviewed:kind==='draft'&&$('v2Reviewed').checked});
     const job=result.job;
     message(result.profile?'Persistent Echo created. GameGuard controls its runs.':job?.download?'Document created. Download it below.':job?.reason||job?.result?.message||'Task saved; check its status.');
     $('v2Text').value='';selectTab($(!result.profile&&['studio','draft'].includes(kind)?'v2TabStudio':'v2TabEcho'));await refresh();

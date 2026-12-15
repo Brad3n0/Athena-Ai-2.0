@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-title" content="Athena" />
   <meta name="theme-color" content="#10151f" />
   <link rel="stylesheet" href="vendor/katex/katex.min.css" />
-  <link rel="stylesheet" href="style.css?v=orb6" />
+  <link rel="stylesheet" href="style.css?v=orb6-skills2" />
   <link rel="stylesheet" href="help_guide_v3.css?v=guide4" />
 </head>
 <body>
@@ -257,9 +257,22 @@
   <!-- ============ Flashcard decks drawer ============ -->
   <aside class="drawer" id="decksDrawer" hidden>
     <header>
-      <h2>Flashcard decks</h2>
+      <h2>Study · learning paths &amp; flashcards</h2>
       <button class="icon-btn" id="closeDecks" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </header>
+    <section class="athena-skill-panel">
+      <h3>Learning paths</h3>
+      <p class="muted small">Save a course outline, study one lesson at a time, and check off completed lessons.</p>
+      <button type="button" class="ghost" id="studyPlanAsk">Ask Athena to plan a course</button>
+      <details><summary>Create a learning path</summary>
+        <form id="studyPathForm"><label>Course title<input id="studyPathTitle" maxlength="120" required></label>
+        <label>Lessons · one per line<textarea id="studyPathLessons" rows="4" maxlength="7200" required></textarea></label>
+        <button class="primary" type="submit">Save learning path</button></form>
+      </details>
+      <p id="studyPathStatus" class="muted small" role="status"></p>
+      <div id="studyPaths"></div>
+    </section>
+    <h3>Flashcards</h3>
     <div class="streak" id="streakBox" hidden></div>
     <p class="muted small">Save flashcards from any chat with 💾, then review what's due each day. Cards you miss come back sooner.</p>
     <button type="button" class="primary" id="reviewAll" hidden>Review all due cards</button>
@@ -911,12 +924,22 @@
       <p class="v2-note">Create a file in chat or paste finished content below. One-time exports run immediately when the worker is free; scheduled Echo work respects protection.</p>
       <p id="v2StudioFolder" class="v2-note"></p>
       <div id="v2StudioFiles"></div>
+      <details class="athena-skill-panel" id="diagramStudio"><summary>Diagram Studio · editable flowcharts</summary>
+        <p class="muted small">Enter steps, preview the layout, and export a vector SVG. For more complex diagrams, use /diagram in chat.</p>
+        <form id="diagramForm"><label>Title<input id="diagramTitle" maxlength="70" required></label>
+        <label>Steps · one per line<textarea id="diagramNodes" rows="4" maxlength="1200" required></textarea></label>
+        <label>Layout<select id="diagramLayout"><option value="vertical">Top to bottom</option><option value="horizontal">Left to right</option></select></label>
+        <button type="submit" class="primary">Preview diagram</button></form>
+        <p id="diagramStatus" class="muted small" role="status"></p><img id="diagramPreview" alt="Generated flowchart" hidden>
+        <a id="diagramDownload" class="side-link" download="athena-diagram.svg" hidden>Download SVG</a>
+      </details>
       <h3>Create a document or schedule a task</h3>
       <form id="v2Form">
         <label>Task type<select id="v2Kind"><option value="studio">Export finished text to a file</option><option value="draft">Generate AI content (background model)</option><option value="reminder">Reminder</option><option value="system">Lightweight PC health report</option><option value="research">Public web search (read-only)</option></select></label>
         <label>Title<input id="v2Title" maxlength="120" required></label>
         <label id="v2FormatLabel">Output<select id="v2Format"><option value="docx">Word (.docx)</option><option value="pptx">PowerPoint (.pptx)</option><option value="xlsx">Excel (.xlsx)</option><option value="pdf">PDF</option><option value="text">Plain text</option></select></label>
         <label id="v2ModelLabel" hidden>Installed model<select id="v2Model"></select></label>
+        <label id="v2ReviewedLabel" class="check" hidden><input type="checkbox" id="v2Reviewed"> Reviewed workflow · plan, build, review, polish</label>
         <label>Content or request<textarea id="v2Text" rows="7" maxlength="24000" required placeholder="Paste content, describe a draft, or enter a reminder."></textarea></label>
         <p class="v2-note" id="v2Hint"></p>
         <label>Delay in minutes<input id="v2Delay" type="number" min="0" max="525600" value="0" required></label>
@@ -931,6 +954,7 @@
       <div class="echo-heading"><div><h3>Echo · your day</h3><p class="v2-note">Your ongoing assistant · school, inbox, reminders and scheduled work.</p></div><button type="button" class="ghost" id="echoRefresh">Refresh</button></div>
       <div class="echo-dashboard"><section><h4>School &amp; calendar</h4><div id="echoAgenda">Loading…</div><form id="echoReminderForm"><input id="echoReminderText" aria-label="Reminder" placeholder="Assignment, exam or event" maxlength="300" required><input id="echoReminderAt" aria-label="Reminder date and time" type="datetime-local" required><button type="submit" class="ghost">Add reminder</button></form></section>
       <section><h4>Inbox</h4><div id="echoMail">Not connected</div><label class="check"><input type="checkbox" id="echoOutlook"> Connect running classic Outlook (read-only)</label><label class="check"><input type="checkbox" id="echoAllAccounts"> Include all signed-in Outlook accounts, including school and personal mail</label><label>Watch for subjects or senders<input id="echoWatch" maxlength="500" placeholder="Advisor, exam, assignment, financial aid"></label><button type="button" class="ghost" id="echoSaveConnections">Save connection &amp; watches</button><p class="v2-note">Add your school or personal account in classic Outlook first, then opt in here. Gmail works if available in that Outlook profile. No direct Gmail, new Outlook or Canvas sign-in. Reads unread subjects, senders and upcoming events only; checks pause while gaming or Echo is paused.</p></section></div>
+      <section class="athena-skill-panel"><h3>Reviewed workflows</h3><p class="muted small">Run four sequential specialist passes with your existing local model. GameGuard can pause the work. No shell commands or parallel agents.</p><button type="button" class="ghost" id="echoReviewedNew">New reviewed workflow</button></section>
       <h3>Your Echoes</h3>
       <p class="v2-note">Persistent agents run one scheduled occurrence at a time, keep their own instructions and optional memory, and wait for GameGuard. Research Echoes search only the exact public query you approve; system Echoes sample CPU and RAM. No general command execution. Pausing or deleting stops future occurrences, not a task already running.</p>
       <div id="v2Profiles"></div>
@@ -965,7 +989,7 @@
     </div>
   </form>
 </dialog>
-<script type="module" src="app.js?v=orb7-skills-guide4-engine-status2"></script>
-<script type="module" src="v2.js"></script>
+<script type="module" src="app.js?v=orb7-skills2-guide5-engine-status2"></script>
+<script type="module" src="v2.js?v=skills2"></script>
 </body>
 </html>

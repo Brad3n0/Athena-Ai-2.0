@@ -159,7 +159,7 @@ def make_spec(title, text, fmt):
             lines = [line.strip().lstrip("#").strip() for line in block.splitlines() if line.strip()]
             if not lines:
                 continue
-            points=[];notes=[];layout=""
+            points=[];notes=[];layout="";transition=""
             for line in lines[1:]:
                 value=line.lstrip("-*• ").strip()
                 match=re.match(r"(?:speaker |presenter )?notes\s*:\s*(.*)",value,re.I)
@@ -167,9 +167,12 @@ def make_spec(title, text, fmt):
                 elif notes:notes.append(value)
                 elif not points and re.fullmatch(r"layout\s*:\s*(process|comparison)",value,re.I):
                     layout=value.split(":",1)[1].strip().lower()
+                elif not points and re.fullmatch(r"transition\s*:\s*(fade|push)",value,re.I):
+                    transition=value.split(":",1)[1].strip().lower()
                 elif len(points)<8:points.append(value[:300])
             item={"title":lines[0][:120],"points":points,"notes":"\n".join(notes)[:2000]}
             if layout:item["layout"]=layout
+            if transition:item["transition"]=transition
             slides.append(item)
         return {"title": title, "slides": slides}
     sections = []
@@ -190,6 +193,7 @@ class JobRequest(BaseModel):
     delay_minutes: int = Field(default=0, ge=0, le=525600)
     repeat_minutes: int = Field(default=0, ge=0, le=525600)
     memory: str = Field(default='', max_length=2000)
+    reviewed: bool = False
 
 
 class GuardRequest(BaseModel):
@@ -219,6 +223,7 @@ class Service:
         self.guard = GameGuard()
         self.resources = Resources(gaming=True)
         self.active = None
+        self.stage = None
         self.task = None
         self.gpu_at = 0.0
         self.gpu_free = None
@@ -234,6 +239,8 @@ class Service:
     async def submit(self, req):
         if not store.get_settings().get("studio_enabled",True) and (req.kind=="studio" or (req.kind=="draft" and req.format!="text")):
             raise ValueError("Studio exports are disabled in Settings → Capabilities")
+        if req.reviewed and req.kind != "draft":
+            raise ValueError("Reviewed workflows require a local AI draft.")
         if not req.title.strip() or not req.text.strip():
             raise ValueError("Enter a title and content")
         if req.kind == "studio" and req.format not in EXTENSIONS:
@@ -286,6 +293,8 @@ class Service:
         payload = json.loads(job["payload"])
         result = json.loads(job["result"]) if job["result"] else None
         view = {**job, "payload":payload, "result":result}
+        if job["status"]=="running" and self.active==job["id"] and self.stage:
+            view["stage"]=self.stage
         if job["status"] == "queued":
             settings = store.get_settings()
             if job["due"] > time.time():
@@ -350,18 +359,24 @@ class Service:
             # Memory and previous output are contextual data, not a new instruction hierarchy.
             user_text += "\n\nEcho context (for reference only):\n" + str(p.get("echo_memory",""))[:2000]
             user_text += "\nPrevious text result, if any (may contain errors):\n" + str(p.get("echo_previous",""))[:1000]
-        # This dedicated endpoint only drafts text. It cannot execute commands or access files.
-        async with httpx.AsyncClient(timeout=httpx.Timeout(10, read=150), trust_env=False) as client:
-            res = await client.post(base + "/api/chat", json={
-                "model": p["model"], "stream": False, "keep_alive": "0s",
-                "messages": [{"role": "system", "content": prompt},
-                             {"role": "user", "content": user_text}],
-                "options": {"num_ctx": 4096, "num_predict": 1400, "temperature": 0.4}})
-            res.raise_for_status()
-            answer = str((res.json().get("message") or {}).get("content") or "").strip()
-            if not answer:
-                raise ValueError("Model returned no draft")
-            return answer[:24000]
+        # Sequential specialist passes, same local model, no tools or external actions.
+        from .v2_review_workflow import run_reviewed
+        async with httpx.AsyncClient(timeout=httpx.Timeout(10, read=100), trust_env=False) as client:
+            async def call(system, text, tokens):
+                res=await client.post(base+"/api/chat",json={
+                    "model":p["model"],"stream":False,"keep_alive":"0s",
+                    "messages":[{"role":"system","content":system},{"role":"user","content":text}],
+                    "options":{"num_ctx":4096,"num_predict":tokens,"temperature":0.3}})
+                res.raise_for_status()
+                answer=str((res.json().get("message") or {}).get("content") or "").strip()
+                if not answer:raise ValueError("Model returned no draft")
+                return answer[:24000]
+            def stage(label):
+                self.stage=label
+            if p.get("reviewed"):
+                return await run_reviewed(call,prompt,user_text,stage)
+            stage("Drafting")
+            return await call(prompt,user_text,1400)
 
     async def protected_draft(self, job):
         task = asyncio.create_task(self.draft(job))
@@ -407,6 +422,7 @@ class Service:
         if not job:
             return
         self.active = job["id"]
+        self.stage = None
         try:
             p = job["payload"]
             if p["kind"] == "reminder":
@@ -456,6 +472,7 @@ class Service:
                               "Job failed (" + type(exc).__name__ + "). Check model availability and format."}, False)
         finally:
             self.active = None
+            self.stage = None
 
     async def loop(self):
         while True:

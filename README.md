@@ -213,3 +213,7 @@ Low-resource tray standby (Brain & speed) defaults on for the built-in engine: w
 Athena selects small local workflows for editing, engineering, diagrams, tutoring, document analysis and Echo planning. In chat, try `/humanizer`, `/superpowers`, `/diagram`, `/teach`, `/documents` or `/echo-plan` followed by a request. Studio also supports editable process and comparison slides, and Knowledge indexes PowerPoint and Excel files (re-index existing folders to include them).
 
 These are original Athena workflows inspired by [Humanizer](https://github.com/blader/humanizer), [Superpowers](https://github.com/obra/superpowers), [PPT Master](https://github.com/hugohe3/ppt-master), [Diagram Design](https://github.com/cathrynlavery/diagram-design), [Matt Pocock Skills](https://github.com/mattpocock/skills) and [Paperclip](https://github.com/paperclipai/paperclip). They do not install those projects or add autonomous subagents. Existing approvals, offline settings and GameGuard remain in force.
+
+### Skills expansion
+
+Study stores user-managed learning paths and completion locally. Studio offers editable SVG flowcharts and native PowerPoint fade/push slide transitions. Echo supports optional sequential planner, builder, reviewer and editor passes with the same model and GameGuard. The existing Help guide links to each category. These are native implementations, not installed upstream projects; code execution remains in the existing approved workspace, and no parallel agents are launched.

@@ -98,5 +98,6 @@ PRESENTATION = (
     "For a process slide with 2 to 4 steps put 'Layout: process' immediately after its title. "
     "For a two-sided comparison put 'Layout: comparison' immediately after its title and exactly two bullets, "
     "each with a short label followed by a colon and its explanation. "
-    "For other slides omit Layout. Never invent numbers, quotes or sources. Keep the text concise."
+    "For other slides omit Layout. If the user asks for animations or transitions, use 'Transition: fade' or 'Transition: push' after the title or Layout line. "
+    "Never invent numbers, quotes or sources. Keep the text concise."
 )

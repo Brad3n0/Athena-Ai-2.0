@@ -16,10 +16,13 @@ export const groups = [
   ]},
   {name:'Studio & productivity',items:[
     feature('Word documents','Create editable .docx files from content or ask Athena to draft one in chat.','Studio → Word','studio','v2TabStudio','Create a Word document explaining computer security with headings.','Chat generation needs enabled tools and a tool-capable model. Files appear in Echo history.','docx'),
-    feature('PowerPoint presentations','Create editable .pptx slides; request dark or navy-and-gold themes through chat.','Studio → PowerPoint','studio','v2TabStudio','Create a 6-slide PowerPoint about GPUs with a navy-and-gold theme.','Studio automatically adds a title slide.','pptx'),
+    feature('PowerPoint presentations','Create editable .pptx slides, process and comparison layouts, and optional fade/push slide transitions; request a theme through chat.','Studio → PowerPoint','studio','v2TabStudio','Create a 6-slide PowerPoint about GPUs with a navy-and-gold theme.','Studio automatically adds a title slide.','pptx'),
     feature('Excel spreadsheets','Export tables as .xlsx using CSV or tab-separated content.','Studio → Excel','studio','v2TabStudio','Create an Excel spreadsheet for my monthly expenses.','Input text is not executed as formulas.','xlsx'),
     feature('PDF documents','Generate downloadable PDF reports or notes.','Studio → PDF','studio','v2TabStudio','Create a PDF study guide about photosynthesis.','','pdf'),
     feature('Writing canvas','Write, revise, proofread, and use the Mortalize and Oracle writing tools.','Workspace → Writing canvas','canvas','canvasBtn','Help me revise my essay.'),
+    feature('Mortalize · Humanizer','Edit natural writing in the existing Canvas without changing the meaning.','Workspace → Writing canvas','canvas','canvasBtn','/humanizer Make this paragraph clearer.'),
+    feature('Diagram Studio','Build, edit and export a local SVG flowchart. For other diagrams use /diagram in chat.','Studio → Diagram Studio','v2','v2TabStudio','/diagram Create a network architecture diagram.'),
+    feature('Reviewed workflows','Run planner, builder, reviewer and final editor passes sequentially.','Echo → Reviewed workflows','v2','v2TabEcho','','Uses one installed local model and GameGuard; does not execute code.'),
     feature('PDF viewer','Read PDFs alongside the chat.','Workspace → PDF viewer','pdf','pdfBtn'),
     feature('Echoes & scheduled tasks','Queue drafts, reminders, recurring public research and lightweight system reports. Review history and downloads.','Echo → Echoes','v2','v2TabEcho','','Jobs wait for resource protection; pausing stops new jobs, not running work.'),
     feature('Reminders & timers','Set alerts, timers, tasks and focus sessions by asking Athena.','Assistant chat','mode','assistant','Remind me tomorrow at 9 AM to check my assignments.'),
@@ -28,7 +31,7 @@ export const groups = [
   {name:'Voice & desktop',items:[
     feature('Voice conversation','Speak with Athena, use dictation and interrupt speech.','Settings → Voice','settings','voice','/voice','Voice features may require local speech packages or microphone permission.'),
     feature('Hey Athena & hotkeys','Say “Hey Athena” to summon the original animated sphere in a compact, top-center Windows popup. Speak naturally after it opens; typed chat never needs a wake phrase.','Settings → Voice','settings','voice','','Launch start-desktop.bat or Athena.exe. Enable Hey Athena and the gaming/Discord wake option in Voice settings, then select your Windows microphone. Closing the chat leaves Athena in the tray; quitting the tray stops listening. Start with Windows is optional.'),
-    feature('Voice sphere troubleshooting','Test the desktop voice popup independently of speech recognition.','Settings → Voice','settings','voice','','Look for Build: Voice Sphere 4. Use Test desktop voice popup; if it opens but the wake phrase fails, check the selected Windows microphone and listener status. If neither works, quit Athena from the tray, run update.bat and open start-desktop.bat.'),
+    feature('Voice sphere troubleshooting','Test the desktop voice popup independently of speech recognition.','Settings → Voice','settings','voice','','Look for Build: Voice Sphere 7. Use Test desktop voice popup; if it opens but the wake phrase fails, check the selected Windows microphone and listener status. If neither works, quit Athena from the tray, run update.bat and open start-desktop.bat.'),
     feature('Screen vision','Ask Athena to explain what is on screen or interpret a screenshot.','Settings → Abilities','settings','abilities','/screen What does this error mean?','Requires screen permission and a compatible vision model.'),
     feature('Computer commands','Open apps, change volume, manage windows, media keys and clipboard.','Settings → Abilities','settings','abilities','Open Spotify.','Desktop control is mainly Windows-based; sensitive actions may need approval.'),
     feature('Routines & automation','Create a sequence of supported actions triggered by a phrase.','Settings → Routines & alerts','settings','jarvis','Create a study routine that opens my browser and starts a 25-minute timer.'),
@@ -56,8 +59,10 @@ export const groups = [
   ]},
   {name:'Code & study',items:[
     feature('Code mode','Create and debug code, preview websites and work with project files.','Code mode','mode','code','Build a simple HTML calculator.'),
+    feature('Superpowers · Engineering','Plan, inspect, implement, test and review with the existing code workspace and approval gates.','Code mode','mode','code','/superpowers Debug this project and verify the fix.'),
     feature('Open code project','Choose a real project folder, review changes and use code tools.','Workspace → Open code project','button','folderBtn','','Only open folders you intend to let Athena inspect.'),
     feature('Study mode','Get step-by-step explanations, graphs, quizzes and study guides.','Study mode','mode','study','Quiz me on cellular respiration.'),
+    feature('Learning paths','Save a course outline, launch each lesson with Athena, and track completion locally.','Study → Learning paths','drawer','openDecks','/teach Teach me Python from scratch.'),
     feature('Flashcard decks','Open saved decks and review due flashcards.','Workspace → Flashcard decks','drawer','openDecks','/review'),
   ]},
   {name:'Appearance',items:[

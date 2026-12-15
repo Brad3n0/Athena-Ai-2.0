@@ -63,6 +63,17 @@ def fitsize(text,w,h,upper=24,lower=10):
         if lines*size*1.25<=h*72:return size
     return lower
 
+def apply_transition(slide, kind):
+    """Native OOXML slide transition, not an embedded animation or image."""
+    if kind not in ("fade","push"):
+        return
+    from pptx.oxml.xmlchemy import OxmlElement
+    transition=OxmlElement("p:transition");transition.set("spd","med")
+    child=OxmlElement("p:"+kind)
+    if kind=="push":child.set("dir","l")
+    transition.append(child)
+    slide._element.insert_element_before(transition,"p:timing","p:extLst")
+
 def create_presentation(path,spec):
     title=clean(spec.get('title','Presentation')) or 'Presentation'
     colors=choose_palette(title,spec.get('theme','default'))
@@ -81,6 +92,7 @@ def create_presentation(path,spec):
         heading=clean(item.get('title','')) or 'Overview'
         points=[clean(v) for v in item.get('points',[]) if clean(v)][:8]
         slide=deck.slides.add_slide(deck.slide_layouts[5]);bg(slide,base)
+        apply_transition(slide,item.get("transition"))
         if item.get("notes"):
             frame=slide.notes_slide.notes_text_frame
             if frame is not None:frame.text=str(item["notes"])[:2000]

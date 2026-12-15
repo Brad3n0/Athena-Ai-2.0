@@ -2813,6 +2813,33 @@ async def delete_project(project_id: str):
 
 # ------------------------------------------------------------ flashcard decks
 
+@app.get("/api/study/paths")
+async def learning_paths():
+    from . import v2_learning_paths
+    return {"paths": await run_in_threadpool(v2_learning_paths.paths)}
+
+@app.post("/api/study/paths")
+async def create_learning_path(request: Request):
+    from . import v2_learning_paths
+    body=await request.json()
+    if not isinstance(body,dict):
+        raise HTTPException(400,"Invalid learning path")
+    try:
+        return await run_in_threadpool(v2_learning_paths.create,body.get("title"),body.get("lessons"))
+    except ValueError as exc:
+        raise HTTPException(400,str(exc)) from exc
+
+@app.patch("/api/study/paths/{ident}")
+async def update_learning_path(ident: str, request: Request):
+    from . import v2_learning_paths
+    body=await request.json()
+    if not isinstance(body,dict):
+        raise HTTPException(400,"Invalid learning path")
+    try:
+        return await run_in_threadpool(v2_learning_paths.update,ident,body.get("index"),body.get("done"),body.get("delete",False))
+    except ValueError as exc:
+        raise HTTPException(400,str(exc)) from exc
+
 @app.get("/api/decks")
 async def list_decks():
     from . import decks
