@@ -111,9 +111,13 @@ def match(text: str) -> str | None:
 
 def start() -> None:
     global _thread
-    if (_thread and _thread.is_alive()) or state["running"] or not available():
-        if not available():
-            state["error"] = "Wake word needs the voice add-on — run install-voice."
+    if not available():
+        state["error"] = "Wake word needs the voice add-on — run install-voice."
+        return
+    if _thread and _thread.is_alive():
+        # Re-enabling during the supervisor's stop/retry period must not leave
+        # the setting on with a stopped listener.
+        _stop.clear()
         return
     _stop.clear()
     _thread = threading.Thread(target=_supervise, daemon=True, name="athena-wake")
@@ -136,6 +140,7 @@ def _fire(command: str) -> None:
     if now - state["last_wake"] < 2:
         return
     state["last_wake"] = now
+    state["wake_count"] = state.get("wake_count", 0) + 1
     state["error"] = ""
     screen=None
     try:
@@ -166,7 +171,7 @@ def _supervise() -> None:
             state["error"] = "Wake listener error: "+str(exc)[:180]
         finally:
             state.update(running=False, stream_open=False, guard_paused=False)
-        if _stop.wait(20):
+        if _stop.wait(2):
             break
 
 def _run() -> None:
@@ -189,7 +194,7 @@ def _run() -> None:
     try:
         from .wake_keyword import KeywordDetector, WakeCapture
         keyword = WakeCapture(KeywordDetector())
-        state.update(detector="Dedicated Hey Athena (CPU)", detector_warning="")
+        state.update(detector="Hey Athena (CPU keyword + local speech backup)", detector_warning="")
     except Exception as exc:
         keyword = None
         state.update(detector="Whisper fallback", detector_warning=str(exc)[:180])
@@ -325,27 +330,30 @@ def _run() -> None:
                     except Exception as exc:
                         keyword = None
                         state.update(detector="Whisper fallback", detector_warning=str(exc)[:180])
+                        audio = None
+                    if audio is not None:
+                        if rate != RATE:
+                            audio = np.interp(np.arange(int(len(audio)*RATE/rate))*rate/RATE,
+                                              np.arange(len(audio)), audio).astype(np.float32)
+                        try:
+                            command = match(transcribe(audio))
+                        except Exception as exc:
+                            state["detector_warning"] = "Wake heard; command transcription failed: " + str(exc)[:140]
+                            command = None
+                        while not audio_q.empty():
+                            try: audio_q.get_nowait()
+                            except queue.Empty: break
+                        speech, in_speech, pre_roll, silence = [], False, [], 0
+                        if not _stop.is_set() and not paused() and v2_voice.wake_allowed():
+                            state["last_heard"] = "Hey Athena"
+                            state["last_wake_source"] = "keyword"
+                            _fire(command if command is not None else "")
                         continue
-                    if audio is None:
-                        continue
-                    if rate != RATE:
-                        audio = np.interp(np.arange(int(len(audio)*RATE/rate))*rate/RATE,
-                                          np.arange(len(audio)), audio).astype(np.float32)
-                    # Only a detected wake phrase reaches full speech recognition.
-                    # Inline commands still require an explicit spoken address.
-                    try:
-                        command = match(transcribe(audio))
-                    except Exception as exc:
-                        state["detector_warning"] = "Wake heard; command transcription failed: " + str(exc)[:140]
-                        command = None
-                    while not audio_q.empty():
-                        try: audio_q.get_nowait()
-                        except queue.Empty: break
-                    if not _stop.is_set() and not paused() and v2_voice.wake_allowed():
-                        state["last_heard"] = "Hey Athena"
-                        _fire(command if command is not None else "")
-                    continue
-                rms = float(np.sqrt(np.mean(chunk * chunk)))
+                    # The keyword model can miss names or accents. Feed the same
+                    # bounded speech segments to the existing local CPU backup.
+                    # No ambient transcript is retained and only an explicit
+                    # spoken greeting can activate it.
+                rms = level
                 threshold = max(0.00035, min(0.018,noise * 2.2))
                 if rms > threshold:
                     if not in_speech:
@@ -362,7 +370,18 @@ def _run() -> None:
                         if rate != RATE:
                             audio = np.interp(np.arange(int(dur*RATE))*rate/RATE,np.arange(len(audio)),audio).astype(np.float32)
                         if 0.35 < dur < 7:
-                            text = transcribe(audio)
+                            # Let a keyword-confirmed utterance finish on its
+                            # own; otherwise use the explicit-address backup.
+                            if keyword is not None and keyword.captured is not None:
+                                continue
+                            try:
+                                text = transcribe(audio)
+                            except Exception as exc:
+                                state["detector_warning"] = "Speech backup failed: " + str(exc)[:140]
+                                text = ""
+                            state["speech_checks"] = state.get("speech_checks", 0) + 1
+                            if keyword is not None:
+                                keyword.reset()
                             # Drop stale frames accumulated during CPU transcription.
                             for _ in range(80):
                                 try:audio_q.get_nowait()
@@ -370,11 +389,12 @@ def _run() -> None:
                             pre_roll=[]
                             # Do not retain ambient conversations. Only show recognized addresses.
                             protected = v2_voice.protected()
-                            if paused() or not v2_voice.wake_allowed(protection=protected):
+                            if _stop.is_set() or paused() or not v2_voice.wake_allowed(protection=protected):
                                 continue
                             command = match(text)
                             if command is not None and (not protected or v2_voice.strict_address(text)):
                                 state["last_heard"] = "Hey Athena"
+                                state["last_wake_source"] = "speech backup"
                                 _fire(command)
                 else:
                     noise = 0.97 * noise + 0.03 * rms

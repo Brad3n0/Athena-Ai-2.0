@@ -280,8 +280,15 @@ class DesktopApp:
             self.show(voice=True, wake_request=True)
             return
         with self._voice_lock:
-            if _voice_windows():
-                from . import events
+            existing = _voice_windows()
+            if existing:
+                # Restore a minimized/stale popup and let it receive the wake.
+                from ctypes import wintypes
+                from . import events, wake
+                user32 = ctypes.windll.user32
+                user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+                user32.ShowWindow(existing[0], 4)  # SW_SHOWNOACTIVATE
+                wake.state["popup_visible"] = True
                 events.publish("wake")
                 return
             if time.monotonic()-self._voice_launch_at<3:
@@ -298,7 +305,7 @@ class DesktopApp:
             PROFILE_DIR.mkdir(parents=True, exist_ok=True)
             try:
                 subprocess.Popen([
-                    self.browser, f"--app={self.url}?voice=1&voice_popup=1&v=orb6", "--new-window",
+                    self.browser, f"--app={self.url}?voice=1&voice_popup=1&v=orb7", "--new-window",
                     f"--user-data-dir={PROFILE_DIR}", f"--window-size={VOICE_WIDTH},{VOICE_HEIGHT}",
                     f"--window-position={x},{y}", "--autoplay-policy=no-user-gesture-required",
                     "--no-first-run", "--no-default-browser-check", "--disable-features=Translate",
@@ -341,8 +348,18 @@ class DesktopApp:
                     wake.state["popup_error"] = ""
                     # Clip the native window itself, not only its HTML: the desktop
                     # outside the circle and status pill remains visible/clickable.
-                    if not _shape_voice_window(hwnd):
-                        wake.state["popup_error"] = "Voice sphere opened; Windows could not apply its cutout."
+                    try:
+                        shaped = _shape_voice_window(hwnd)
+                    except Exception as exc:
+                        shaped = False
+                        wake.state["popup_error"] = "Voice cutout failed: " + str(exc)[:120]
+                    if not shaped:
+                        # A usable rectangular window is preferable to an invisible
+                        # cutout. Clear any partially applied region.
+                        user32.SetWindowRgn.argtypes = [wintypes.HWND, wintypes.HRGN, wintypes.BOOL]
+                        user32.SetWindowRgn(hwnd, None, True)
+                        if not wake.state["popup_error"]:
+                            wake.state["popup_error"] = "Voice sphere opened without the optional cutout."
                 else:
                     wake.state["popup_error"] = "Windows could not position the voice sphere."
                 if previous and user32.GetForegroundWindow() == hwnd:

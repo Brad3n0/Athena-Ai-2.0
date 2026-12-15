@@ -3321,7 +3321,7 @@ settings_hooks.append(_wake_settings_hook)
 async def wake_status():
     from . import wake, desktop
 
-    return {"available": wake.available(), **{k: v for k, v in wake.state.items() if k != "last_wake"}, "paused":wake.paused(), "desktop_running":bool(desktop.running["active"]), "voice_popup":bool(desktop.running.get("voice_popup")), "build":"orb6"}
+    return {"available": wake.available(), **{k: v for k, v in wake.state.items() if k != "last_wake"}, "paused":wake.paused(), "desktop_running":bool(desktop.running["active"]), "voice_popup":bool(desktop.running.get("voice_popup")), "build":"orb7"}
 
 @app.post("/api/wake/test-popup")
 async def wake_test_popup(request: Request):
@@ -3330,8 +3330,9 @@ async def wake_test_popup(request: Request):
         raise HTTPException(403,"Voice popup is local to this PC")
     if not desktop.running.get("active") or not wake.on_wake:
         raise HTTPException(409,"Desktop tray is not running. Quit Athena and open start-desktop.bat.")
-    for callback in list(wake.on_wake):
-        callback("")
+    # Route the test through the same pending-command and event path as voice.
+    # The empty command opens listening without executing a desktop action.
+    wake._fire("")
     return {"ok":True,"native_popup":bool(desktop.running.get("voice_popup"))}
 
 @app.post("/api/wake/claim")
