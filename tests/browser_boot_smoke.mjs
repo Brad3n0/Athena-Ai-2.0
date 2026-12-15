@@ -5,12 +5,13 @@ import {chromium} from 'playwright';
 const settings={setup_done:true,theme:'dark',accent:'gold',custom_v2_layout:'unified',keep_alive:'15m',preload_model:false,reduce_motion:true,update_check:false,tools_enabled:true,pc_enabled:true,files_enabled:true,screen_enabled:true,web_enabled:true,alerts_enabled:true,models:{assistant:'athena'}};
 const model={name:'athena',size:6000000000,details:{family:'qwen3vl'}};
 const saved={id:'test-chat',title:'Saved Florida history',mode:'assistant',model:'athena',messages:[{role:'user',content:'Hello'},{role:'assistant',content:'Hello!'}],updated:Date.now()/1000};
-let engineAvailable=true;
+let engineAvailable=true, performanceMode='auto';
 const server=createServer((req,res)=>{
  const path=new URL(req.url,'http://localhost').pathname;
  if(path.startsWith('/api/')){
+   if(path==='/api/v2/performance'&&req.method==='POST'){let body='';req.on('data',chunk=>body+=chunk);req.on('end',()=>{performanceMode=JSON.parse(body).mode;res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({mode:performanceMode,protected:performanceMode==='gaming',profile:performanceMode==='gaming'?'gaming':'assistant'}));});return;}
    if(path==='/api/events'){res.writeHead(200,{'Content-Type':'text/event-stream'});res.end(': connected\n\n');return;}
-   const data={'/api/lock':{},'/api/settings':settings,'/api/status':{ollama:engineAvailable,ollama_url:'http://127.0.0.1:11435',engine:{mode:'builtin',in_use:true,state:engineAvailable?'ready':'off',brain_name:'ATH-X Lite'},gameguard:{protected:false}},'/api/models':{models:engineAvailable?[model]:[]},'/api/models/loaded':{models:['athena']},'/api/conversations':[saved],'/api/conversations/test-chat':saved,'/api/projects':[],'/api/decks':{due:0,decks:[]},'/api/study/paths':{paths:[{id:'testpath',title:'Python basics',lessons:[{title:'Variables',done:false},{title:'Functions',done:true}]}]},'/api/wake':{available:true},'/api/wake/inputs':{devices:[]},'/api/desktop':{platform:'win32',autostart:false}}[path];
+   const data={'/api/lock':{},'/api/settings':settings,'/api/status':{ollama:engineAvailable,ollama_url:'http://127.0.0.1:11435',engine:{mode:'builtin',in_use:true,state:engineAvailable?'ready':'off',brain_name:'ATH-X Lite'},gameguard:{protected:performanceMode==='gaming',mode:performanceMode,profile:performanceMode==='gaming'?'gaming':'assistant'}},'/api/models':{models:engineAvailable?[model]:[]},'/api/models/loaded':{models:['athena']},'/api/conversations':[saved],'/api/conversations/test-chat':saved,'/api/projects':[],'/api/decks':{due:0,decks:[]},'/api/study/paths':{paths:[{id:'testpath',title:'Python basics',lessons:[{title:'Variables',done:false},{title:'Functions',done:true}]}]},'/api/wake':{available:true},'/api/wake/inputs':{devices:[]},'/api/desktop':{platform:'win32',autostart:false}}[path];
    if(data===undefined){res.writeHead(404,{'Content-Type':'application/json'});res.end('{}');return;}
    res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(data));return;
  }
@@ -61,6 +62,14 @@ try{
  assert.equal(await page.locator('#helpGuide').isVisible(),false);
  await page.setViewportSize({width:1280,height:900});
  if(!await page.locator('#unifiedWorkspaceToggle').isVisible())await page.locator('#openSidebar').click();
+ await page.locator('#sidebarPerfMode').selectOption('gaming');
+ await page.waitForFunction(()=>document.querySelector('#sidebarPerfStatus').textContent==='GameGuard active');
+ await page.locator('#sidebarPerfMode').selectOption('balanced');
+ await page.waitForFunction(()=>document.querySelector('#sidebarPerfStatus').textContent==='Ready for chat');
+ await page.locator('#sidebarPerfMode').selectOption('idle');
+ await page.waitForFunction(()=>document.querySelector('#sidebarPerfStatus').textContent==='Low-power standby');
+ await page.locator('#sidebarPerfMode').selectOption('auto');
+ await page.waitForFunction(()=>document.querySelector('#sidebarPerfStatus').textContent==='Ready for chat');
  await page.locator('#unifiedWorkspaceToggle').click();
  await page.locator('#unifiedWorkspace [data-unified-target="openDecks"]').click();
  await page.locator('#studyPaths summary').filter({hasText:'Python basics'}).waitFor();
@@ -74,7 +83,8 @@ try{
  await page.locator('#diagramTitle').fill('Example process');
  await page.locator('#diagramNodes').fill('Start\nFinish');
  await page.locator('#diagramForm button[type=submit]').click();
- assert.ok(await page.locator('#diagramPreview').isVisible());
+ await page.locator('#diagramPreview').waitFor({state:'visible'});
+ assert.ok(await page.locator('#diagramPreview').evaluate(img=>img.complete&&img.naturalWidth>0));
  assert.match(await page.locator('#diagramDownload').getAttribute('href'),/^blob:/);
  await page.locator('#v2TabEcho').click();
  await page.locator('#echoReviewedNew').click();
