@@ -225,3 +225,6 @@ Auto, Gaming, Productivity and Idle are available from the left sidebar. Gaming 
 
 ## Study Center
 Open Study mode → Study Center (or /study). Enter a topic or paste/attach notes, select Flashcards, Learn, Practice test, Match or Study guide, and generate a saved local study set. Learn uses self-assessment. Saved decks and optional learning paths are preserved. Source material is limited to 18,000 characters; split longer chapters. Generated content may need checking against your notes.
+
+### Quick abilities
+Use /calc for verified arithmetic without model inference, /game or /dashboard for existing HTML previews, and /translate for local model translation. Self-edit checks now include Python regression tests and .mjs syntax checks, and self-workspace edits still ask for approval even in an auto-approved chat. Document organization, research, memory and voice remain under their existing permissions.

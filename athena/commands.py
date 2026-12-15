@@ -41,6 +41,10 @@ def match(text: str) -> list[Call] | None:
     if not low or len(low) > 300 or "\n" in text:
         return None
 
+    from .calculator import explicit_expression
+    if expression := explicit_expression(text):
+        return [("calculate", {"expression": expression})]
+
     # Explicit game/screen questions are captured on demand, never continuously.
     if re.fullmatch(LEAD+r"(?:what am i looking at|what is happening on my screen|what(?:'s| is) happening on my screen|can you see my screen|look at my screen and tell me what you see)"+TAIL,low):
         return [("look_at_screen",{"question":t})]
@@ -218,6 +222,8 @@ def confirm(results: list[tuple[str, dict[str, Any], Any]]) -> str:
             lines.append("Okay, I won't." if name != "send_message" else "Okay, I didn't send it.")
         elif r.get("error"):
             lines.append(f"I couldn't do that: {r['error']}")
+        elif name == "calculate":
+            lines.append(f"{r['expression']} = {r['result']}" if r.get("verified") else "No verified result.")
         elif name == "open_website":
             label = _nice(args.get("site", "it"))
             lines.append(f"Searching {label} for {args['search']}." if args.get("search") else f"Opening {label}.")

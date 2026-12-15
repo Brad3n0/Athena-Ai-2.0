@@ -3,7 +3,7 @@ import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools } from './v2_chat.js';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js';
-import { installHelp } from './help_guide.mjs?v=8';
+import { installHelp } from './help_guide.mjs?v=9';
 import { installLearningPaths } from './learning_paths.js?v=1';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js?v=violet6';
 import { VoiceOrb } from './orb.js';
@@ -1657,6 +1657,10 @@ $('#composer').onsubmit = (e) => {
 
 // ------------------------------------------------------------ slash commands
 const COMMANDS = [
+  { cmd: '/calc', desc: 'Verified local calculation', hint: 'sqrt(16) + 2^3', to: (r) => 'calculate '+r },
+  { cmd: '/translate', desc: 'Translate text using Athena', hint: 'to French: Good morning', to: (r) => 'Translate '+r },
+  { cmd: '/game', desc: 'Build a playable HTML game', hint: 'avoid falling rocks', to: (r) => 'Build a self-contained playable HTML game with controls, score and restart: '+r },
+  { cmd: '/dashboard', desc: 'Build an interactive dashboard', hint: 'monthly expenses', to: (r) => 'Build an interactive HTML dashboard with clearly labeled sample data if real data is unavailable: '+r },
   { cmd: '/humanizer', desc: 'Edit writing for clarity and natural voice', hint: 'paste your text', to: (r) => `/humanizer ${r}` },
   { cmd: '/superpowers', desc: 'Plan, debug and verify code', hint: 'describe a bug or feature', to: (r) => `/superpowers ${r}` },
   { cmd: '/diagram', desc: 'Create a visual diagram', hint: 'flowchart of a login process', to: (r) => `/diagram ${r}` },

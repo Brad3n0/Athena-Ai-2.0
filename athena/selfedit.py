@@ -60,11 +60,22 @@ def check(_root: Path | None = None, _args: dict[str, Any] | None = None) -> dic
         problems.append("Python: " + "\n".join(tail))
     node = shutil.which("node")
     if node:
-        for js in sorted((store.ROOT / "static").glob("*.js")):
+        for js in sorted([*(store.ROOT / "static").glob("*.js"), *(store.ROOT / "static").glob("*.mjs")]):
             j = subprocess.run([node, "--check", str(js)], capture_output=True, text=True, timeout=60, creationflags=FLAGS)
             if j.returncode != 0:
                 problems.append(f"{js.name}: " + "\n".join((j.stderr or "").strip().splitlines()[:6]))
-    result: dict[str, Any] = {"ok": not problems, "changed_files": changed_files()}
+    regression = "Not run"
+    if not problems and (store.ROOT / "tests").is_dir():
+        try:
+            t = subprocess.run([sys.executable,"-m","unittest","discover","-s","tests","-p","test_*.py"],
+                               cwd=store.ROOT,capture_output=True,text=True,timeout=240,creationflags=FLAGS)
+            regression = "Passed" if t.returncode==0 else "Failed"
+            if t.returncode:
+                problems.append("Regression tests: " + "\n".join((t.stderr or t.stdout).strip().splitlines()[-15:]))
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            regression = "Could not complete"
+            problems.append("Regression tests could not complete: " + str(exc))
+    result: dict[str, Any] = {"ok": not problems, "changed_files": changed_files(), "regression": regression}
     if problems:
         result["problems"] = problems
         result["next_step"] = "Fix these before restarting (read the file around the error), or undo_self_changes."

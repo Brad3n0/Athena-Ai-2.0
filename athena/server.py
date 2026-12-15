@@ -205,7 +205,7 @@ def _out_of_memory(text: str) -> bool:
     return any(k in low for k in ("out of memory", "unable to allocate", "failed to allocate", "cudamalloc failed", "insufficient memory"))
 
 
-client: httpx.AsyncClient
+client: httpx.AsyncClient | None = None  # created by lifespan before serving requests
 startup_hooks: list = []  # the desktop app / wake word register themselves here
 settings_hooks: list = []  # called with the new settings after every change
 
@@ -412,7 +412,7 @@ def build_system_prompt(mode: str, settings: dict[str, Any], tools_on: bool, sel
             "page, app, game, animation, dashboard, form, UI component, or 'what would it look like'), deliver the finished, "
             "working, good-looking result as ONE complete, self-contained ```html file with the CSS in <style> and the "
             "JavaScript in <script>: real content (no lorem ipsum), modern styling, responsive layout, and everything wired "
-            "up so it actually works. No external files; only use CDN links if truly needed. Say one short line about what "
+            "up so it actually works. Games need controls, score, game-over and restart; dashboards need real data or explicitly labeled samples. No external files; only use CDN links if truly needed. Say one short line about what "
             "you built, then the code; afterwards offer 1-2 improvements. If the user wants React/Vue, still make the preview "
             "a single HTML file (e.g. React from a CDN with plain JS, no JSX build step). "
             "Python, JavaScript, TypeScript, PowerShell and Bash blocks get a Run button; Python games and apps using "
@@ -427,7 +427,7 @@ def build_system_prompt(mode: str, settings: dict[str, Any], tools_on: bool, sel
             "points, tables, emoji or code blocks. If code is needed, say you've put it in the chat."
         )
     else:
-        parts.append("Format answers with Markdown when it helps readability. Be concise but thorough.")
+        parts.append("Format answers with Markdown when it helps readability. Be concise but thorough. For translation requests preserve meaning, tone and formatting; return the translation in the requested language. Do not claim live external conversation translation.")
     if mode != "voice":
         parts.append("Write math with LaTeX: $...$ for inline math and $$...$$ on its own lines for bigger equations "
                      "(for example $\\frac{3}{4}$, $x^2$, $\\sqrt{16}$). Never put math inside code blocks.")
@@ -436,6 +436,7 @@ def build_system_prompt(mode: str, settings: dict[str, Any], tools_on: bool, sel
                      "```graph\ntitle: Parabola and line\ny = x^2 - 4\ny = 2x + 1\nx: -6..6\npoint: (2, 0) root\n```\n"
                      "The app draws it as an interactive graph. Use it whenever a picture of a function helps.")
     if tools_on:
+        parts.append("Use calculate for numerical arithmetic and verify results rather than guessing. Use read_webpage for source-specific summaries, and distinguish source claims from your interpretation. Never claim you executed code unless a real tool result confirms it.")
         groups = {t.group for t in enabled_tools(settings)}
         abilities = ["You're a full AI assistant first: for conversation, questions, jokes, stories, advice and explanations, "
                      "just answer from your own knowledge like any AI would. Never say you can't do something because of "
@@ -1166,7 +1167,8 @@ async def chat(request: Request):
                 diff = None
                 if code_root and name in workspace.NAMES:
                     try:
-                        ask = None if auto_approve else await run_in_threadpool(workspace.approval, code_root, name, args)
+                        from . import selfedit
+                        ask = None if auto_approve and not selfedit.is_self(code_root) else await run_in_threadpool(workspace.approval, code_root, name, args)
                     except (workspace.WorkspaceError, OSError):
                         ask = None  # the tool will report the problem itself
                     summary, diff = (ask or {}).get("summary"), (ask or {}).get("diff")

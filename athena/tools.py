@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from . import files, knowledge, pc, scheduler, store, v2_jarvis
+from . import calculator, files, knowledge, pc, scheduler, store, v2_jarvis
 
 
 @dataclass
@@ -331,6 +331,9 @@ def _find_installed(a):
 
 TOOLS: list[Tool] = [
     Tool("get_current_datetime", "core", "Get the current local date, time and weekday.", run=_now),
+    Tool("calculate", "core", "Evaluate numeric arithmetic and math functions locally. Trigonometry uses radians. No arbitrary code.",
+         {"expression": S("Numeric expression, e.g. sqrt(16) or (12+3)*4")}, ["expression"],
+         run=lambda a: calculator.calculate(a.get("expression",""))),
     Tool("set_timer", "core", "Start a countdown timer / reminder that alerts the user in the Athena window.",
          {"minutes": {"type": "number", "description": "Length in minutes (can be fractional)"}, "label": S("What the timer is for")},
          ["minutes"], run=_timer),

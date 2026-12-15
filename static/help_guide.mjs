@@ -59,6 +59,9 @@ export const groups = [
   ]},
   {name:'Code & study',items:[
     feature('Code mode','Create and debug code, preview websites and work with project files.','Code mode','mode','code','Build a simple HTML calculator.'),
+    feature('Verified calculator','Evaluate arithmetic and supported math functions without loading an AI model.','Chat → /calc','mode','study','/calc sqrt(16) + 2^3'),
+    feature('Game builder and dashboards','Generate interactive self-contained HTML previews with controls, score and restart for games.','Code → chat','mode','code','/game avoid falling rocks'),
+    feature('Translation','Translate supplied text using your existing local model.','Chat → /translate','mode','assistant','/translate to French: Good morning'),
     feature('Superpowers · Engineering','Use /superpowers for a separate planning pass and a review of actual test output in Code; the main workspace agent implements changes through existing approvals.','Code mode','mode','code','/superpowers Debug this project and verify the fix.'),
     feature('Open code project','Choose a real project folder, review changes and use code tools.','Workspace → Open code project','button','folderBtn','','Only open folders you intend to let Athena inspect.'),
     feature('Study mode','Open Study Center for generated interactive flashcards, Learn, matching, practice tests and saved study guides.','Study mode','mode','study','Quiz me on cellular respiration.'),
