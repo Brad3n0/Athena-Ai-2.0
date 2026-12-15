@@ -741,6 +741,7 @@ document.addEventListener('click',e=>{
       $('#openV2').click();
       document.getElementById(b.dataset.unifiedV2)?.click();
       if(b.dataset.unifiedKind){const k=$('#v2Kind');k.value=b.dataset.unifiedKind;k.dispatchEvent(new Event('change',{bubbles:true}));}
+      if(b.dataset.unifiedFocus){const target=document.getElementById(b.dataset.unifiedFocus);if(target){if(target.tagName==='DETAILS')target.open=true;requestAnimationFrame(()=>target.scrollIntoView({block:'start'}));}}
       return;
     }
     if(b.dataset.unifiedSettings){openSettings(b.dataset.unifiedSettings);return;}
@@ -836,11 +837,12 @@ function renderWelcome() {
   if (!body && state.mode === 'study') {
     line = `<div class="study-chips">${STUDY_STARTERS.map(([label, text]) => `<button type="button" data-starter="${escapeHtml(text)}">${label}</button>`).join('')}</div>
       <div class="study-hint">Tip: attach your notes, a PDF, slides or a photo of a worksheet with 📎 and she'll use it.</div>
+      <div class="study-chips"><button type="button" data-unified-target="openDecks">Learning paths &amp; flashcards</button></div>
       ${streakText() ? `<div class="streak${state.streak.today ? '' : ' cold'}">${escapeHtml(streakText())}</div>` : ''}`;
   }
   const proj = state.projects?.find((p) => p.id === state.chat?.project_id);
   const projTag = proj ? `<div class="proj-tag">${escapeHtml(proj.icon || '📁')} ${escapeHtml(proj.name)}</div>` : '';
-  const shortcuts = !body && state.mode==='assistant' ? '<div class="unified-only unified-home-actions"><button type="button" data-unified-target="canvasBtn">Write</button><button type="button" data-unified-v2="v2TabStudio" data-unified-kind="studio">Create a document</button><button type="button" data-unified-target="researchBtn">Research</button><button type="button" data-unified-mode="code">Code</button></div>' : '';
+  const shortcuts = !body && state.mode==='assistant' ? '<div class="unified-only unified-home-actions"><button type="button" data-unified-target="canvasBtn">Write</button><button type="button" data-unified-v2="v2TabStudio" data-unified-kind="studio">Create a document</button><button type="button" data-unified-target="researchBtn">Research</button><button type="button" data-unified-mode="code">Code</button></div>' : !body && state.mode==='code' ? '<div class="unified-home-actions"><button type="button" data-unified-target="folderBtn">Open code project</button><button type="button" data-unified-prompt="/superpowers ">Superpowers</button></div>' : '';
   messagesEl.innerHTML = `<div class="welcome">${logoSvg()}<h1>${heading}</h1>${projTag}${sub}${line}${body}</div>`;
   const homeActions=$('#unifiedHomeActions');if(homeActions)homeActions.innerHTML=shortcuts;
   if (bday) celebrateOnce();
@@ -5248,6 +5250,7 @@ $('#openBrain').addEventListener('click', async () => {
      if (f.kind === 'v2' || f.kind === 'studio') {
        $('#openV2').click();
        document.getElementById(f.target)?.click();
+       if(f.title==='Diagram Studio'){const panel=$('#diagramStudio');panel.open=true;requestAnimationFrame(()=>panel.scrollIntoView({block:'start'}));}
        if (f.kind === 'studio') {
          $('#v2Kind').value='studio';
          $('#v2Format').value=f.format;
@@ -5255,7 +5258,7 @@ $('#openBrain').addEventListener('click', async () => {
        }
        return;
      }
-     if (f.kind === 'mode') {await switchMode(f.target);if(isNarrow())toggleSidebar(false);$('#input').focus();return;}
+     if (f.kind === 'mode') {await switchMode(f.target);if(isNarrow())toggleSidebar(false);if(f.title==='Superpowers · Engineering'&&!input.value.trim()){input.value='/superpowers ';autosize();}$('#input').focus();return;}
      if (f.kind === 'canvas') {if(!canvasOpen())openCanvas();return;}
      if (f.kind === 'drawer') {if(f.target==='openSaved')openSaved();else openDecks();return;}
      if (f.kind === 'research') {setResearch(true);$('#input').focus();return;}

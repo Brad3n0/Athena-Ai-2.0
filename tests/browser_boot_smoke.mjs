@@ -10,7 +10,7 @@ const server=createServer((req,res)=>{
  const path=new URL(req.url,'http://localhost').pathname;
  if(path.startsWith('/api/')){
    if(path==='/api/events'){res.writeHead(200,{'Content-Type':'text/event-stream'});res.end(': connected\n\n');return;}
-   const data={'/api/lock':{},'/api/settings':settings,'/api/status':{ollama:engineAvailable,ollama_url:'http://127.0.0.1:11435',engine:{mode:'builtin',in_use:true,state:engineAvailable?'ready':'off',brain_name:'ATH-X Lite'},gameguard:{protected:false}},'/api/models':{models:engineAvailable?[model]:[]},'/api/models/loaded':{models:['athena']},'/api/conversations':[saved],'/api/conversations/test-chat':saved,'/api/projects':[],'/api/decks':{due:0,decks:[]},'/api/wake':{available:true},'/api/wake/inputs':{devices:[]},'/api/desktop':{platform:'win32',autostart:false}}[path];
+   const data={'/api/lock':{},'/api/settings':settings,'/api/status':{ollama:engineAvailable,ollama_url:'http://127.0.0.1:11435',engine:{mode:'builtin',in_use:true,state:engineAvailable?'ready':'off',brain_name:'ATH-X Lite'},gameguard:{protected:false}},'/api/models':{models:engineAvailable?[model]:[]},'/api/models/loaded':{models:['athena']},'/api/conversations':[saved],'/api/conversations/test-chat':saved,'/api/projects':[],'/api/decks':{due:0,decks:[]},'/api/study/paths':{paths:[{id:'testpath',title:'Python basics',lessons:[{title:'Variables',done:false},{title:'Functions',done:true}]}]},'/api/wake':{available:true},'/api/wake/inputs':{devices:[]},'/api/desktop':{platform:'win32',autostart:false}}[path];
    if(data===undefined){res.writeHead(404,{'Content-Type':'application/json'});res.end('{}');return;}
    res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(data));return;
  }
@@ -60,6 +60,26 @@ try{
  await page.locator('#helpClose').click();
  assert.equal(await page.locator('#helpGuide').isVisible(),false);
  await page.setViewportSize({width:1280,height:900});
+ await page.locator('#openDecks').click();
+ await page.locator('#studyPaths summary').filter({hasText:'Python basics'}).waitFor();
+ assert.match(await page.locator('#studyPaths summary').textContent(),/1\/2/);
+ await page.locator('#studyPaths summary').click();
+ assert.ok(await page.locator('#studyPaths').getByText('Variables',{exact:true}).isVisible());
+ await page.locator('#closeDecks').click();
+ await page.locator('#openV2').click();
+ await page.locator('#v2TabStudio').click();
+ await page.locator('#diagramStudio summary').click();
+ await page.locator('#diagramTitle').fill('Example process');
+ await page.locator('#diagramNodes').fill('Start\nFinish');
+ await page.locator('#diagramForm button[type=submit]').click();
+ assert.ok(await page.locator('#diagramPreview').isVisible());
+ assert.match(await page.locator('#diagramDownload').getAttribute('href'),/^blob:/);
+ await page.locator('#v2TabEcho').click();
+ await page.locator('#echoReviewedNew').click();
+ assert.equal(await page.locator('#v2Kind').inputValue(),'draft');
+ assert.equal(await page.locator('#v2Reviewed').isChecked(),true);
+ await page.locator('#v2Close').click();
+ console.log('Study paths, diagram preview and reviewed Echo navigation passed.');
  engineAvailable=false;
  await page.reload();
  await page.waitForFunction(()=>document.documentElement.dataset.bootReady==='true');
