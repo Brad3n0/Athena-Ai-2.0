@@ -1618,6 +1618,12 @@ $('#composer').onsubmit = (e) => {
 
 // ------------------------------------------------------------ slash commands
 const COMMANDS = [
+  { cmd: '/humanizer', desc: 'Edit writing for clarity and natural voice', hint: 'paste your text', to: (r) => `/humanizer ${r}` },
+  { cmd: '/superpowers', desc: 'Plan, debug and verify code', hint: 'describe a bug or feature', to: (r) => `/superpowers ${r}` },
+  { cmd: '/diagram', desc: 'Create a visual diagram', hint: 'flowchart of a login process', to: (r) => `/diagram ${r}` },
+  { cmd: '/teach', desc: 'Learn a topic through examples and practice', hint: 'Python from scratch', to: (r) => `/teach ${r}` },
+  { cmd: '/documents', desc: 'Analyze and cite your documents', hint: 'summarize the attached report', to: (r) => `/documents ${r}` },
+  { cmd: '/echo-plan', desc: 'Plan a multi-step task with Echo', hint: 'organize my study project', to: (r) => `/echo-plan ${r}` },
   { cmd: '/remind', desc: 'Set a reminder', hint: 'at 6pm to call mom', to: (r) => `Remind me ${r}` },
   { cmd: '/timer', desc: 'Start a timer', hint: '10 minutes for the pasta', to: (r) => `Set a timer for ${r}` },
   { cmd: '/weather', desc: 'Check the weather', hint: 'Chicago', to: (r) => (r ? `What's the weather in ${r}?` : "What's the weather like today?") },
@@ -1653,15 +1659,15 @@ const COMMANDS = [
 const slash = { open: false, items: [], index: 0 };
 
 function parseSlash(text) {
-  const m = text.match(/^(\/[a-z]+)\s*([\s\S]*)$/i);
+  const m = text.match(/^(\/[a-z-]+)(?:\s+([\s\S]*)|$)/i);
   const c = m && COMMANDS.find((x) => x.cmd === m[1].toLowerCase());
   if (!c) return null;
-  return c.action ? { action: () => c.action(m[2].trim()) } : { prompt: c.to(m[2].trim()) };
+  return c.action ? { action: () => c.action((m[2] || '').trim()) } : { prompt: c.to((m[2] || '').trim()) };
 }
 
 function updateSlashMenu() {
   const v = input.value;
-  if (!/^\/[a-z]*$/i.test(v)) { closeSlashMenu(); return; }
+  if (!/^\/[a-z-]*$/i.test(v)) { closeSlashMenu(); return; }
   slash.items = COMMANDS.filter((c) => c.cmd.startsWith(v.toLowerCase()));
   if (!slash.items.length) { closeSlashMenu(); return; }
   slash.index = Math.min(slash.index, slash.items.length - 1);
