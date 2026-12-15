@@ -41,7 +41,7 @@ export const groups = [
     feature('Keyboard shortcuts','See built-in keyboard shortcuts.','Keyboard shortcuts','dialog','shortcutsDlg'),
   ]},
   {name:'System health & security',items:[
-    feature('GameGuard & Adaptive','Protect gaming and Discord sessions from demanding background jobs; adjust performance policy.','Echo & Studio → GameGuard','v2','v2TabPerformance','Athena, what is your system status?','Discord detection is based on the running app, not call state.'),
+    feature('GameGuard & Adaptive','Protect gaming and Discord sessions from demanding background jobs; adjust performance policy.','Echo & Studio → GameGuard','v2','v2TabPerformance','Athena, what is your system status?','Switch Auto, Gaming, Productivity or Idle from the left sidebar. Discord-only protection is optional and detects the running app, not call state.'),
     feature('StorageGuard','Check disk space, storage reserve and built-in model storage limits.','Echo & Studio → Storage','v2','v2TabStorage'),
     feature('PC health & alerts','Check CPU, RAM, GPU, disk usage and download notifications.','Settings → Routines & alerts','settings','jarvis','How is my PC doing?','Some hardware sensors are unavailable depending on the operating system and GPU.'),
     feature('Permissions & offline mode','Control screen, file, web, PC and code access, confirmations and offline mode.','Settings → Abilities','settings','abilities'),

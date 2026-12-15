@@ -1,7 +1,7 @@
 """Small pure policies used by GameGuard, Mind, and Recall; no model or GPU required."""
 import re
 
-MODES = {"auto", "gaming", "balanced"}
+MODES = {"auto", "gaming", "balanced", "idle"}
 DISCORD = {"discord", "discordcanary", "discordptb", "vesktop"}
 
 def process_name(value):
@@ -23,7 +23,7 @@ def resource_mode(settings):
 
 def idle_seconds(original, protected, mode, tray_standby=False):
     # Keep ordinary chat responsive, but release the built-in model when no window is connected.
-    limit = 5 if protected else 30 if tray_standby else None
+    limit = 5 if protected else 30 if tray_standby or mode == "idle" else None
     if limit is None:
         return original
     return min(original,limit) if original is not None else limit

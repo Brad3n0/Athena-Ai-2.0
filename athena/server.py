@@ -676,6 +676,9 @@ def keep_alive(settings: dict[str, Any]) -> str | int:
     game, discord = v2_service.protection()
     if game or discord:
         return "10s"
+    from . import v2_policy
+    if v2_policy.resource_mode(settings) == "idle":
+        return "30s"
     value = str(settings.get("keep_alive") or "30m")
     return -1 if value in ("-1", "always", "forever") else value
 
@@ -1851,7 +1854,9 @@ async def status():
     from . import engine
 
     game, discord = await run_in_threadpool(v2_service.protection)
-    info["gameguard"] = {"protected": game or discord, "gaming": game, "discord": discord, **v2_service.app_context()}
+    from . import v2_policy
+    info["gameguard"] = {"protected": game or discord, "gaming": game, "discord": discord,
+                         "mode": v2_policy.resource_mode(store.get_settings()), **v2_service.app_context()}
     info["engine"] = {**engine.status(), "in_use": OLLAMA == engine.SHIM_URL}
     try:
         resp = await client.get(f"{OLLAMA}/api/version", timeout=3)

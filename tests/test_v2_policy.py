@@ -20,3 +20,8 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(recall(items,"unmatched query"),[])
     def test_mode(self):
         self.assertEqual(resource_mode({"custom_v2_mode":[]}),"auto")
+        self.assertEqual(resource_mode({"custom_v2_mode":"idle"}),"idle")
+        self.assertEqual(idle_seconds(1800,False,"idle"),30)
+        self.assertEqual(idle_seconds(None,False,"idle"),30)
+        self.assertEqual(idle_seconds(2,False,"idle"),2)
+        self.assertEqual(idle_seconds(None,True,"idle"),5)

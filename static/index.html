@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-title" content="Athena" />
   <meta name="theme-color" content="#10151f" />
   <link rel="stylesheet" href="vendor/katex/katex.min.css" />
-  <link rel="stylesheet" href="style.css?v=orb6-skills2" />
+  <link rel="stylesheet" href="style.css?v=orb6-skills2-perf1" />
   <link rel="stylesheet" href="help_guide_v3.css?v=guide4" />
 </head>
 <body>
@@ -49,6 +49,11 @@
     <nav class="chat-list" id="chatList"></nav>
 
     <div class="sidebar-bottom">
+      <div class="sidebar-performance" id="sidebarPerformance">
+        <label for="sidebarPerfMode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 3 14h8l-1 8 11-13h-9z"/></svg> Performance mode</label>
+        <select id="sidebarPerfMode" aria-describedby="sidebarPerfStatus"><option value="auto">Auto</option><option value="gaming">Gaming</option><option value="balanced">Productivity</option><option value="idle">Idle</option></select>
+        <div id="sidebarPerfStatus" role="status" aria-live="polite">Checking profile…</div>
+      </div>
       <button class="side-link" id="openBrain">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/><path d="M12 4v5.5M12 14.5V20M4 12h5.5M14.5 12H20"/></svg>
         Athena's Brain
@@ -902,14 +907,14 @@
     <p id="v2Message" role="status" class="v2-message"></p>
     <section class="v2-panel" id="v2Performance" role="tabpanel" aria-labelledby="v2TabPerformance">
       <h3>GameGuard</h3>
-      <label>Performance policy<select id="v2Mode"><option value="auto">Auto · low-resource default</option><option value="gaming">Gaming priority · defer demanding background work</option><option value="balanced">Balanced · respect model keep-alive</option></select></label>
+      <label>Performance policy<select id="v2Mode"><option value="auto">Auto · adapt to active apps</option><option value="gaming">Gaming · defer demanding background work</option><option value="balanced">Productivity · respect model keep-alive</option><option value="idle">Idle · release unused models quickly</option></select></label>
       <label>Protect these running game executables (one per line)<textarea id="v2Games" rows="3" placeholder="Game.exe"></textarea></label>
       <button class="ghost" type="button" id="v2ApplyGuard">Save performance policy</button>
       <h3>Athena Adaptive</h3>
-      <p class="v2-note">Automatically protects known games and Discord, prioritizes Office/developer work, and resumes background work when resources allow. Only local process names and idle time are used.</p>
+      <p class="v2-note">Automatically protects known games, prioritizes Office/developer work, and resumes background work when resources allow. Discord-only protection is optional. Only local process names and idle time are used.</p>
       <label class="check"><input type="checkbox" id="v2Protect"> Protect gaming or calls now</label>
-      <label class="check"><input type="checkbox" id="v2Discord" checked> Defer demanding jobs whenever Discord is open</label>
-      <p class="v2-note">Auto adapts to games and apps. Gaming priority keeps demanding background jobs paused until you change modes. Balanced keeps the model warm, but still protects detected games. Discord protection detects the app, not a call: turn it off if Discord is always open. Explicit Studio exports are CPU-only and can run while protection is active; scheduled jobs still wait. Foreground chat can still use the GPU.</p>
+      <label class="check"><input type="checkbox" id="v2Discord"> Defer demanding jobs whenever Discord is open</label>
+      <p class="v2-note">Auto adapts to games and apps. Gaming priority keeps demanding background jobs paused until you change modes. Productivity respects your model keep-alive, but still protects detected games. Idle releases unused models quickly and allows approved background work when resources permit. Discord protection detects the app, not a call: turn it off if Discord is always open. Explicit Studio exports are CPU-only and can run while protection is active; scheduled jobs still wait. Foreground chat can still use the GPU.</p>
     </section>
     <section class="v2-panel" id="v2StoragePanel" role="tabpanel" aria-labelledby="v2TabStorage" hidden>
       <h3>StorageGuard</h3>
@@ -990,7 +995,7 @@
     </div>
   </form>
 </dialog>
-<script type="module" src="app.js?v=orb7-skills4-guide6-engine-status2"></script>
+<script type="module" src="app.js?v=orb7-skills4-perf1-guide7-engine-status2"></script>
 <script type="module" src="v2.js?v=skills3"></script>
 </body>
 </html>

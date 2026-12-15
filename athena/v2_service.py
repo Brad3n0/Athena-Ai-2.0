@@ -65,7 +65,7 @@ def protection():
     settings = store.get_settings()
     manual = bool(settings.get("custom_v2_protect", False))
     mode = v2_policy.resource_mode(settings)
-    discord_guard = bool(settings.get("custom_v2_discord_guard", True))
+    discord_guard = bool(settings.get("custom_v2_discord_guard", False))
     configured = sorted(v2_policy.game_names(settings.get("custom_v2_games", [])) | v2_adaptive.GAMES)
     key = (manual, mode, discord_guard, tuple(configured))
     with _protection_lock:
@@ -199,7 +199,7 @@ class JobRequest(BaseModel):
 class GuardRequest(BaseModel):
     protect: bool
     discord_guard: bool
-    mode: Literal['auto','gaming','balanced'] = 'auto'
+    mode: Literal['auto','gaming','balanced','idle'] = 'auto'
     games: list[str] = Field(default_factory=list)
     disk_reserve: int = Field(default=20, ge=5, le=100)
     model_cap: int = Field(default=35, ge=10, le=200)
@@ -579,9 +579,20 @@ async def status():
             "background_paused": bool(settings.get("custom_v2_pause_background", False)),
             "adaptive": app_context(), "storage": v2_storage.snapshot(store.ROOT,store.DATA_DIR,settings),
             "protect": bool(settings.get("custom_v2_protect", False)),
-            "discord_guard": bool(settings.get("custom_v2_discord_guard", True)),
+            "discord_guard": bool(settings.get("custom_v2_discord_guard", False)),
             "foreground": bool(_foreground), "note": "Discord protection detects the running desktop app, not call state."}
 
+
+class PerformanceRequest(BaseModel):
+    mode: Literal["auto", "gaming", "balanced", "idle"]
+
+@router.post("/performance")
+async def performance(req: PerformanceRequest):
+    # Quick selection never changes custom game names, disk limits or manual protection.
+    # Discord alone is not a gaming workload; the advanced option can be re-enabled.
+    store.update_settings({"custom_v2_mode": req.mode, "custom_v2_discord_guard": False})
+    game, discord = await asyncio.to_thread(protection)
+    return {"mode": req.mode, "protected": game or discord, **app_context()}
 
 @router.post("/guard")
 async def guard(req: GuardRequest):

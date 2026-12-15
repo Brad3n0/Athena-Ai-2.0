@@ -3,7 +3,7 @@ import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools } from './v2_chat.js';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js';
-import { installHelp } from './help_guide.mjs?v=6';
+import { installHelp } from './help_guide.mjs?v=7';
 import { installLearningPaths } from './learning_paths.js?v=1';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js?v=violet6';
 import { VoiceOrb } from './orb.js';
@@ -187,6 +187,31 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme
 matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', applyTheme);
 
 // --------------------------------------------------------------- status
+let sidebarPerfSaving=false;
+function renderSidebarPerformance(g){
+  const select=$('#sidebarPerfMode'), status=$('#sidebarPerfStatus');
+  if(!select||!status||sidebarPerfSaving)return;
+  if(!g){status.textContent='Status unavailable';return;}
+  const mode=g.mode||state.settings.custom_v2_mode||'auto';
+  if(['auto','gaming','balanced','idle'].includes(mode))select.value=mode;
+  const active=g.protected?'GameGuard active':mode==='idle'?'Low-power standby':({autonomous:'Idle · Echo ready',productivity:'Productivity active',developer:'Code workspace active',assistant:'Ready for chat',quiet:'Call protection active'})[g.profile]||'Ready';
+  status.textContent=active;
+  $('#sidebarPerformance').dataset.protected=String(!!g.protected);
+}
+$('#sidebarPerfMode').addEventListener('change',async e=>{
+  if(sidebarPerfSaving)return;
+  const select=e.currentTarget,mode=select.value,status=$('#sidebarPerfStatus');
+  sidebarPerfSaving=true;select.disabled=true;status.textContent='Applying…';
+  try{
+    const result=await api('/api/v2/performance',json('POST',{mode}));
+    state.settings.custom_v2_mode=result.mode;state.settings.custom_v2_discord_guard=false;
+    state.status.gameguard={...state.status.gameguard,...result};
+    document.documentElement.dataset.gameguard=result.protected?'on':'off';
+    document.documentElement.dataset.adaptive=result.profile||'assistant';
+    toast('Performance mode saved.');
+  }catch(err){toast(err.message,'error');}
+  finally{sidebarPerfSaving=false;select.disabled=false;renderSidebarPerformance(state.status.gameguard);}
+});
 async function refreshStatus() {
   const wasAvailable = !!state.status.ollama;
   try { state.status = await api('/api/status'); state.pcReachable = true; } catch (e) {
@@ -198,6 +223,7 @@ async function refreshStatus() {
   if (!state.pcReachable) { showUnreachable(); return; }
   document.documentElement.dataset.gameguard = state.status.gameguard?.protected ? 'on' : 'off';
   document.documentElement.dataset.adaptive = state.status.gameguard?.profile || 'assistant';
+  renderSidebarPerformance(state.status.gameguard);
   const el = $('#status');
   const eng = state.status.engine || {};
   const own = eng.mode === 'builtin' || /:11435\/?$/.test(state.status.ollama_url || '');
@@ -414,8 +440,8 @@ async function warmModel(model, { quiet = false } = {}) {
 $('#readyDot').addEventListener('click', (e) => { e.stopPropagation(); warmModel(currentModel()); });
 // Get the model ready while you're still reading or typing: when Athena opens and when you switch tabs.
 function preloadCurrentModel() {
-  if (state.settings.preload_model !== true || state.abort || state.status.gameguard?.protected || state.voice.active || new URLSearchParams(location.search).get('voice')==='1') return;
-  setTimeout(() => {if(!state.abort&&!state.status.gameguard?.protected&&!document.hidden)warmModel(currentModel(), {quiet:true});},300);
+  if (state.settings.preload_model !== true || state.status.gameguard?.mode==='idle' || state.abort || state.status.gameguard?.protected || state.voice.active || new URLSearchParams(location.search).get('voice')==='1') return;
+  setTimeout(() => {if(!state.abort&&!state.status.gameguard?.protected&&state.status.gameguard?.mode!=='idle'&&!document.hidden)warmModel(currentModel(), {quiet:true});},300);
 }
 $('#input').addEventListener('focus', preloadCurrentModel); // you're about to type: get her ready
 
@@ -2801,7 +2827,7 @@ async function startVoice(firstCommand = '', { popup = false } = {}) {
   const model = pickDefaultModel('voice');
   if (!model) { toast('Download a model first (Settings → Brain & models).', 'error'); if(nativeVoicePopup){overlay.hidden=false;setVoiceState('muted','No voice model installed');} return; }
   // A spoken command may be a direct desktop action; don't load the AI speculatively.
-  if(!firstCommand&&!popup&&state.settings.preload_model===true&&!state.status.gameguard?.protected)warmModel(model,{quiet:true});
+  if(!firstCommand&&!popup&&state.settings.preload_model===true&&!state.status.gameguard?.protected&&state.status.gameguard?.mode!=='idle')warmModel(model,{quiet:true});
   state.voice.active = true;
   const session = state.voice.session = (globalThis.crypto?.randomUUID?.() || ('voice-' + Date.now() + '-' + Math.random().toString(36).slice(2)));
   const heartbeat = () => {api('/api/v2/voice-session', json('POST', { session, active: true })).catch(() => {});if(!state.voice.sleeping&&(!document.hidden||nativeVoicePopup))pauseWake(true);};
