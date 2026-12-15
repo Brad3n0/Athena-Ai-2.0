@@ -32,7 +32,8 @@ try{
  await new Promise(r=>setTimeout(r,400));
  assert.ok(calls.some(([path,body])=>path==='/api/voice/native-capture'&&body?.device==='3'&&body?.popup===true),'uses selected Windows microphone');
  assert.ok(calls.some(([path,body])=>path==='/api/wake/pause'&&body?.paused===true),'pauses wake capture');
- await page.locator('#voiceEnd').click();
+ assert.equal(await page.locator('.voice-controls').isVisible(),false);
+ await page.locator('#voiceState').click();
  await new Promise(r=>setTimeout(r,400));
  assert.ok(calls.some(([path])=>path==='/api/wake/close-popup'),'dismisses popup');
  assert.deepEqual(errors,[]);

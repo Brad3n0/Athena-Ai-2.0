@@ -16,7 +16,7 @@ import { initCanvas, openCanvas, closeCanvas, syncCanvas, canvasOpen, canvasForC
 import { initPdfView, openPdf, togglePdfView, pdfViewHit, pdfFiles, isPdf } from './pdfview.js';
 
 const nativeVoicePopup = new URLSearchParams(location.search).get('voice_popup') === '1';
-const WAKE_BUILD = 'orb5';
+const WAKE_BUILD = 'orb6';
 if (nativeVoicePopup) {
   document.title = 'Athena Voice';
   document.documentElement.dataset.nativeVoicePopup = 'true';
@@ -2771,7 +2771,15 @@ function hideAvatar() {
   state.voice.avatar?.destroy();
   state.voice.avatar = null;
 }
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.voice.active) endVoice(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (state.voice.active || nativeVoicePopup)) endVoice(); });
+if(nativeVoicePopup){
+  // The compact status pill doubles as a dismiss control without adding a separate button.
+  $('#voiceState').setAttribute('role','button');
+  $('#voiceState').tabIndex=0;
+  $('#voiceState').title='End voice session';
+  $('#voiceState').addEventListener('click',endVoice);
+  $('#voiceState').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();endVoice();}});
+}
 
 async function startVoice(firstCommand = '', { popup = false } = {}) {
   if (typeof firstCommand !== 'string') firstCommand = '';
@@ -4294,13 +4302,13 @@ async function refreshWake() {
     if(saved && !(native.devices||[]).some(d=>String(d.index)===saved))sel.add(new Option('Previously selected input unavailable',saved));
     sel.value=saved;
   }
-  const buildNote = w.build===WAKE_BUILD ? ' · Build Voice Sphere 5' : ' · Backend is older than the interface; quit Athena in the tray and restart';
+  const buildNote = w.build===WAKE_BUILD ? ' · Build Voice Sphere 6' : ' · Backend is older than the interface; quit Athena in the tray and restart';
   $('#wakeStatus').innerHTML = (!w.available ? 'Needs the voice add-on — run install-voice.bat, then restart Athena.'
     : w.error ? `<span class="status-bad">${escapeHtml(w.error)}</span>`
      : w.guard_paused ? 'GameGuard paused the wake listener. Enable the hands-free option below to use it while gaming or Discord is running.'
     : w.paused ? 'Wake listener temporarily paused for voice chat.'
     : w.running && w.stream_open ? `<span class="status-ok">● Listening for “Hey Athena”</span>${w.desktop_running ? ' · Ready in the tray' : ' · Open Athena.exe for wake while the window is closed'}${w.last_heard ? ` · last heard: “${escapeHtml(w.last_heard)}”` : ''}`
-    : state.settings.wake_enabled ? 'Starting…' : 'Off') + buildNote + (w.input_device?' · '+escapeHtml(w.input_device):'') + (w.detector?' · '+escapeHtml(w.detector):'') + (w.detector_warning?' · '+escapeHtml(w.detector_warning):'') + (w.popup_error?' · '+escapeHtml(w.popup_error):'');
+    : state.settings.wake_enabled ? 'Starting…' : 'Off') + buildNote + (w.input_device?' · '+escapeHtml(w.input_device):'') + (w.detector?' · '+escapeHtml(w.detector):'') + (w.detector_warning?' · '+escapeHtml(w.detector_warning):'') + (w.microphone_health?' · '+escapeHtml(w.microphone_health):'') + (w.reconnects?' · reconnects: '+Number(w.reconnects):'') + (w.popup_error?' · '+escapeHtml(w.popup_error):'');
 }
 $('#wakePopupTest')?.addEventListener('click',async()=>{
   try {await api('/api/wake/test-popup',json('POST',{}));toast('Voice popup requested.');}

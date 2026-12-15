@@ -174,8 +174,14 @@ def _voice_windows() -> list[int]:
             proc = psutil.Process(pid.value)
             if proc.name().lower() not in ("msedge.exe","chrome.exe","chromium.exe"):
                 continue
-            if any(a.startswith("--user-data-dir=") and os.path.normcase(str(Path(a.split("=",1)[1].strip('"')).resolve())) == profile for a in proc.cmdline()):
-                result.append(hwnd)
+            # Some Chromium versions assign the window to a child process whose
+            # command line omits the profile. Verify its browser ancestry too.
+            for candidate in [proc, *proc.parents()]:
+                if candidate.name().lower() not in ("msedge.exe","chrome.exe","chromium.exe"):
+                    continue
+                if any(a.startswith("--user-data-dir=") and os.path.normcase(str(Path(a.split("=",1)[1].strip('"')).resolve())) == profile for a in candidate.cmdline()):
+                    result.append(hwnd)
+                    break
         except (psutil.Error, OSError):
             continue
     return result
@@ -188,6 +194,41 @@ def close_voice_popup() -> None:
         user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
         for hwnd in _voice_windows():
             user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+
+
+def _shape_voice_window(hwnd) -> bool:
+    from ctypes import wintypes
+    user32, gdi = ctypes.windll.user32, ctypes.windll.gdi32
+    rect = wintypes.RECT()
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        return False
+    width, height = rect.right - rect.left, rect.bottom - rect.top
+    if width < 80 or height < 80:
+        return False
+    # Match the popup-only CSS percentages: 44%-wide orb, then a rounded pill.
+    # Regions are in actual window pixels, including DPI-scaled displays.
+    w, h = lambda p: round(width * p), lambda p: round(height * p)
+    gdi.CreateEllipticRgn.argtypes = [ctypes.c_int] * 4
+    gdi.CreateEllipticRgn.restype = wintypes.HRGN
+    gdi.CreateRoundRectRgn.argtypes = [ctypes.c_int] * 6
+    gdi.CreateRoundRectRgn.restype = wintypes.HRGN
+    gdi.CombineRgn.argtypes = [wintypes.HRGN] * 3 + [ctypes.c_int]
+    gdi.DeleteObject.argtypes = [wintypes.HANDLE]
+    user32.SetWindowRgn.argtypes = [wintypes.HWND, wintypes.HRGN, wintypes.BOOL]
+    orb = gdi.CreateEllipticRgn(w(.27), h(.025), w(.73), h(.55))
+    pill = gdi.CreateRoundRectRgn(w(.07), h(.59), w(.93), h(.79), w(.12), h(.14))
+    applied = False
+    try:
+        if orb and pill and gdi.CombineRgn(orb, orb, pill, 2):
+            applied = bool(user32.SetWindowRgn(hwnd, orb, True))
+        return applied
+    finally:
+        if pill:
+            gdi.DeleteObject(pill)
+        # Windows owns the combined region after successful SetWindowRgn.
+        if orb and not applied:
+            gdi.DeleteObject(orb)
 
 
 class DesktopApp:
@@ -257,7 +298,7 @@ class DesktopApp:
             PROFILE_DIR.mkdir(parents=True, exist_ok=True)
             try:
                 subprocess.Popen([
-                    self.browser, f"--app={self.url}?voice=1&voice_popup=1&v=orb5", "--new-window",
+                    self.browser, f"--app={self.url}?voice=1&voice_popup=1&v=orb6", "--new-window",
                     f"--user-data-dir={PROFILE_DIR}", f"--window-size={VOICE_WIDTH},{VOICE_HEIGHT}",
                     f"--window-position={x},{y}", "--autoplay-policy=no-user-gesture-required",
                     "--no-first-run", "--no-default-browser-check", "--disable-features=Translate",
@@ -292,12 +333,16 @@ class DesktopApp:
                 set_long.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
                 set_long.restype = ctypes.c_ssize_t
                 style = get_long(hwnd, -16)
-                set_long(hwnd, -16, style & ~(0x00C00000 | 0x00040000 | 0x00080000 | 0x00020000 | 0x00010000))
+                set_long(hwnd, -16, (style & ~(0x00C00000 | 0x00040000 | 0x00080000 | 0x00020000 | 0x00010000)) | 0x80000000)
                 exstyle = get_long(hwnd, -20)
                 set_long(hwnd, -20, (exstyle | 0x00000080) & ~0x00040000)
                 if user32.SetWindowPos(hwnd, wintypes.HWND(-1), x, y, VOICE_WIDTH, VOICE_HEIGHT, 0x0010 | 0x0040 | 0x0020):
                     wake.state["popup_visible"] = True
                     wake.state["popup_error"] = ""
+                    # Clip the native window itself, not only its HTML: the desktop
+                    # outside the circle and status pill remains visible/clickable.
+                    if not _shape_voice_window(hwnd):
+                        wake.state["popup_error"] = "Voice sphere opened; Windows could not apply its cutout."
                 else:
                     wake.state["popup_error"] = "Windows could not position the voice sphere."
                 if previous and user32.GetForegroundWindow() == hwnd:

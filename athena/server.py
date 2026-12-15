@@ -3321,7 +3321,7 @@ settings_hooks.append(_wake_settings_hook)
 async def wake_status():
     from . import wake, desktop
 
-    return {"available": wake.available(), **{k: v for k, v in wake.state.items() if k != "last_wake"}, "paused":wake.paused(), "desktop_running":bool(desktop.running["active"]), "voice_popup":bool(desktop.running.get("voice_popup")), "build":"orb5"}
+    return {"available": wake.available(), **{k: v for k, v in wake.state.items() if k != "last_wake"}, "paused":wake.paused(), "desktop_running":bool(desktop.running["active"]), "voice_popup":bool(desktop.running.get("voice_popup")), "build":"orb6"}
 
 @app.post("/api/wake/test-popup")
 async def wake_test_popup(request: Request):

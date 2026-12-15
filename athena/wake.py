@@ -193,15 +193,27 @@ def _run() -> None:
     except Exception as exc:
         keyword = None
         state.update(detector="Whisper fallback", detector_warning=str(exc)[:180])
+    from .wake_health import StreamHealth
     audio_q: queue.Queue = queue.Queue(maxsize=80)
-
+    # Match the working Windows microphone test's native 50ms stream.
+    # Feed the detector its original 30ms chunks so wake timing stays unchanged.
+    tail = np.empty(0, dtype=np.float32)
     def callback(indata, frames, t, status):
+        nonlocal tail
         if paused() or state['guard_paused']:
+            tail = np.empty(0, dtype=np.float32)
             return
-        try:
-            audio_q.put_nowait(strongest_channel(indata))
-        except queue.Full:
-            pass
+        data = strongest_channel(indata)
+        if tail.size:
+            data = np.concatenate((tail, data))
+        offset = 0
+        while offset + block <= len(data):
+            try:
+                audio_q.put_nowait(data[offset:offset + block].copy())
+            except queue.Full:
+                pass
+            offset += block
+        tail = data[offset:].copy()
 
     noise, speech, pre_roll = 0.01, [], []
     in_speech, silence = False, 0
@@ -213,8 +225,27 @@ def _run() -> None:
         selected_setting = None
         requested = store.get_settings().get("custom_v2_wake_device") or ""
         with ExitStack() as streams:
+            last_retry = -1e9
+            health = StreamHealth(time.monotonic())
             def open_stream():
-                return streams.enter_context(sd.InputStream(device=device,samplerate=rate, channels=channels, dtype="float32", blocksize=block, callback=callback))
+                nonlocal tail
+                tail = np.empty(0, dtype=np.float32)
+                return streams.enter_context(sd.InputStream(device=device,samplerate=rate, channels=channels, dtype="float32", blocksize=int(rate*.05), callback=callback))
+            def reconnect(reason):
+                nonlocal suspended, last_retry, speech, in_speech, pre_roll
+                streams.close()
+                state["stream_open"] = False
+                suspended = True
+                last_retry = time.monotonic()
+                state["reconnects"] = state.get("reconnects", 0) + 1
+                state["microphone_health"] = reason + "; reconnecting"
+                speech, in_speech, pre_roll = [], False, []
+                if keyword is not None:
+                    keyword.reset()
+                while not audio_q.empty():
+                    try: audio_q.get_nowait()
+                    except queue.Empty: break
+                _stop.wait(.35)
             state.update(running=True, error="", input_rate=rate, stream_open=False)
             suspended=True
             while not _stop.is_set():
@@ -259,15 +290,34 @@ def _run() -> None:
                         _stop.wait(2)
                         continue
                     selected_setting=requested
+                    speech, in_speech, pre_roll = [], False, []
+                    silence = 0
                     noise=0.00035
-                    state.update(stream_open=True,error="",input_rate=rate,input_device=str(sd.query_devices(device,"input").get("name","Default microphone")))
+                    health = StreamHealth(time.monotonic(), last_retry)
+                    state.update(stream_open=True,error="",input_rate=rate,input_device=str(sd.query_devices(device,"input").get("name","Default microphone")),
+                                 microphone_health="Waiting for microphone audio", input_peak=0.0)
                     suspended=False
                 try:
                     chunk = audio_q.get(timeout=0.5)
                 except queue.Empty:
+                    if not paused() and not state["guard_paused"]:
+                        reason = health.reason(time.monotonic())
+                        if reason:
+                            reconnect(reason)
                     continue
                 if paused() or state["guard_paused"]:
                     speech, in_speech, pre_roll = [], False, []
+                    continue
+                now = time.monotonic()
+                peak = float(np.max(np.abs(chunk))) if chunk.size else 0.0
+                level = float(np.sqrt(np.mean(chunk * chunk))) if chunk.size else 0.0
+                health.frame(now, peak, level)
+                state["input_peak"] = round(peak * 100, 4)
+                state["microphone_health"] = ("Audio received" if now - health.last_signal < 3
+                                              else "No recent microphone signal")
+                reason = health.reason(now)
+                if reason:
+                    reconnect(reason)
                     continue
                 if keyword is not None:
                     try:
