@@ -179,7 +179,8 @@ def instruction(strength: str, samples: str = "", text: str = "") -> str:
     strength = strength if strength in STRENGTHS else "medium"
     if strength == "voice" and not samples.strip():
         strength = "medium"
-    parts = [STRENGTHS[strength]]
+    from .v2_skills import SKILLS
+    parts = [STRENGTHS[strength], SKILLS["humanizer"]]
     found = [t["phrase"] for t in analyze(text).get("tells", [])][:12] if text else []
     if found:
         parts.append("This text uses these stock phrases; replace every one: " + ", ".join(found) + ".")

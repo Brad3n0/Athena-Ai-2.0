@@ -797,6 +797,9 @@ async def chat(request: Request):
     if builder:
         use_tools = True
     extra_prompt = project_context(project) + canvas_context(body.get("canvas")) + summary_prompt(chat_summary)
+    from . import v2_skills
+    if not standalone_reflex(request_text):
+        extra_prompt += v2_skills.prompt(request_text, mode)
     selected_level = level
     if mode == "voice" and level != "deep":
         level = "voice"  # preserve the separate voice thinking channel

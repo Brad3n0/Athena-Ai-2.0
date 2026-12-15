@@ -18,7 +18,7 @@ from . import files, store, web
 INDEX_DIR = store.DATA_DIR / "knowledge"
 CHUNKS_FILE = INDEX_DIR / "chunks.json"
 VECTORS_FILE = INDEX_DIR / "vectors.npy"
-DOC_EXT = {".txt", ".md", ".markdown", ".pdf", ".docx", ".html", ".htm", ".csv", ".rtf", ".json", ".log", ".py", ".js", ".ts"}
+DOC_EXT = {".txt", ".md", ".markdown", ".pdf", ".docx", ".pptx", ".xlsx", ".html", ".htm", ".csv", ".rtf", ".json", ".log", ".py", ".js", ".ts"}
 CHUNK = 900
 OVERLAP = 150
 MAX_FILE_MB = 25
@@ -42,6 +42,9 @@ def extract(path: Path) -> str:
         from pypdf import PdfReader
 
         return "\n".join((page.extract_text() or "") for page in PdfReader(str(path)).pages)
+    if ext in (".pptx", ".xlsx"):
+        from .v2_file_content import extract as office_extract
+        return office_extract(path)
     if ext == ".docx":
         import docx
 

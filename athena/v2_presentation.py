@@ -92,7 +92,27 @@ def create_presentation(path,spec):
         box(slide,str(index+1),12.05,7.04,0.55,0.28,10,muted)
         n=len(points)
         if not n:continue
-        if n==1:
+        if item.get("layout")=="process" and 2<=n<=4:
+            gap=.42; w=(11.8-gap*(n-1))/n
+            for i,point in enumerate(points):
+                x=.75+i*(w+gap)
+                rect(slide,x,2.18,w,3.85,panel,True)
+                rect(slide,x+.18,2.42,.58,.58,accent,True)
+                box(slide,str(i+1),x+.29,2.44,.35,.53,19,cover_ink if accent==cover else base,True)
+                box(slide,point,x+.2,3.20,w-.4,2.5,fitsize(point,w-.4,2.5,23,12),ink)
+                if i<n-1:
+                    arrow=slide.shapes.add_shape(MSO_SHAPE.CHEVRON,Inches(x+w+.08),Inches(3.76),Inches(.26),Inches(.42))
+                    arrow.fill.solid();arrow.fill.fore_color.rgb=rgb(accent);arrow.line.fill.background()
+        elif item.get("layout")=="comparison" and n==2:
+            for i,point in enumerate(points):
+                x=.75+i*6.02
+                label,sep,body=point.partition(":")
+                if not sep:label,body=("Option "+str(i+1),point)
+                rect(slide,x,2.02,5.78,4.42,panel,True)
+                rect(slide,x+.22,2.31,5.34,.07,accent)
+                box(slide,label,x+.24,2.58,5.3,.82,fitsize(label,5.3,.82,27,15),accent,True)
+                box(slide,body.strip(),x+.24,3.54,5.3,2.58,fitsize(body,5.3,2.58,24,13),ink)
+        elif n==1:
             rect(slide,0.75,2.0,11.8,4.25,panel,True)
             rect(slide,1.0,2.4,0.09,3.45,accent)
             box(slide,points[0],1.35,2.35,10.65,3.6,fitsize(points[0],10.65,3.6,32,16),ink)

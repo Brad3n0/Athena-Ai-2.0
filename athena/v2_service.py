@@ -159,14 +159,18 @@ def make_spec(title, text, fmt):
             lines = [line.strip().lstrip("#").strip() for line in block.splitlines() if line.strip()]
             if not lines:
                 continue
-            points=[];notes=[]
+            points=[];notes=[];layout=""
             for line in lines[1:]:
                 value=line.lstrip("-*• ").strip()
                 match=re.match(r"(?:speaker |presenter )?notes\s*:\s*(.*)",value,re.I)
                 if match:notes.append(match.group(1))
                 elif notes:notes.append(value)
+                elif not points and re.fullmatch(r"layout\s*:\s*(process|comparison)",value,re.I):
+                    layout=value.split(":",1)[1].strip().lower()
                 elif len(points)<8:points.append(value[:300])
-            slides.append({"title":lines[0][:120],"points":points,"notes":"\n".join(notes)[:2000]})
+            item={"title":lines[0][:120],"points":points,"notes":"\n".join(notes)[:2000]}
+            if layout:item["layout"]=layout
+            slides.append(item)
         return {"title": title, "slides": slides}
     sections = []
     for block in blocks[:100]:
@@ -337,6 +341,11 @@ class Service:
         prompt = ("You are Athena. Draft the requested content only, with no tool calls, no claims of external work, "
                   "and no invented sources or facts. " + layout.get(fmt, "Return a clear plain-text draft."))
         user_text = p["text"]
+        from . import v2_skills
+        if fmt == "pptx":
+            prompt += " " + v2_skills.PRESENTATION
+        else:
+            prompt += v2_skills.prompt(user_text)
         if p.get("echo_id"):
             # Memory and previous output are contextual data, not a new instruction hierarchy.
             user_text += "\n\nEcho context (for reference only):\n" + str(p.get("echo_memory",""))[:2000]

@@ -29,7 +29,8 @@ def title_for(text,fmt):
 
 def prompt_for(fmt):
     layout={"pptx":"Write actual slide content. Each block is one slide: first line a short title, then 2–4 concise bullet lines. Use specific facts and readable phrases, not long paragraphs. For a timeline, start each bullet with its year; do not invent dates or statistics. Separate slides with exactly one blank line. Do not add a title slide (renderer adds it).","docx":"Write the complete document with # headings and paragraphs separated by blank lines.","pdf":"Write the complete document with # headings and paragraphs separated by blank lines.","xlsx":"Return only valid CSV with a header row and data rows. Quote comma-containing cells."}
-    return "You are a document content writer. Output the finished content only, no markdown code fence, no file paths, no promises, no status messages. "+layout[fmt]
+    from .v2_skills import PRESENTATION
+    return "You are a document content writer. Output the finished content only, no markdown code fence, no file paths, no promises, no status messages. "+layout[fmt]+(" "+PRESENTATION if fmt=="pptx" else "")
 
 def clean_content(text):
     text=text.strip()
