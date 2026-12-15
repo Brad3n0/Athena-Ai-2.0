@@ -49,10 +49,11 @@ export function installStudyCenter({api,json,model,busy,attachments,onDeckSaved}
   form.onsubmit=async e=>{
     e.preventDefault();if(generating||reading)return;
     if(busy()){status.textContent='Finish Athena’s current answer first.';return;}
+    if(attachments().map(a=>a.data).join('').length>18000&&!notes.value.trim()){status.textContent='Your attached material is too long. Paste a shorter excerpt before generating.';return;}
     if(!topic.value.trim()&&!notes.value.trim()){status.textContent='Enter a topic or add notes.';return;}
     const selected=model();if(!selected){status.textContent='Install or select a Study model in Settings → Brain & models.';return;}
     generating=true;const submit=$('studyCenterGenerate');submit.disabled=true;status.textContent='Athena is building your '+methods[method()].toLowerCase()+'…';
-    try{show(await api('/api/study/generate',json('POST',{topic:topic.value,notes:notes.value,method:method(),count:Number($('studyCenterCount').value),model:selected})));}
+    try{show(await api('/api/study/generate',json('POST',{topic:topic.value,notes:notes.value,method:method(),count:Number($('studyCenterCount').value),model:selected})));form.reset();$('studyCenterSource').textContent='';changeMethod();}
     catch(err){status.textContent=err.message;}finally{generating=false;submit.disabled=false;}
   };
   function show(s){
@@ -109,7 +110,7 @@ export function installStudyCenter({api,json,model,busy,attachments,onDeckSaved}
   }
   return ({topic:initial,method:choice}={})=>{
     if(dlg.open)return;
-    if(initial)topic.value=initial;
+    if(initial){topic.value=initial;notes.value='';$('studyCenterSource').textContent='';}
     if(choice&&methods[choice])form.querySelector('[name=studyMethod][value="'+choice+'"]').checked=true;
     const added=attachments().map(a=>'Source: '+a.name+'\n'+a.data).join('\n\n');
     if(added&&added.length<=18000){notes.value=added;$('studyCenterSource').textContent='Using text attachments from chat';}

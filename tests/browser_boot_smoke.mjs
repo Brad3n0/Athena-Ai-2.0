@@ -5,10 +5,12 @@ import {chromium} from 'playwright';
 const settings={setup_done:true,theme:'dark',accent:'gold',custom_v2_layout:'unified',keep_alive:'15m',preload_model:false,reduce_motion:true,update_check:false,tools_enabled:true,pc_enabled:true,files_enabled:true,screen_enabled:true,web_enabled:true,alerts_enabled:true,models:{assistant:'athena'}};
 const model={name:'athena',size:6000000000,details:{family:'qwen3vl'}};
 const saved={id:'test-chat',title:'Saved Florida history',mode:'assistant',model:'athena',messages:[{role:'user',content:'Hello'},{role:'assistant',content:'Hello!'}],updated:Date.now()/1000};
-let engineAvailable=true, performanceMode='auto';
+let engineAvailable=true, performanceMode='auto', studySets=[];
 const server=createServer((req,res)=>{
  const path=new URL(req.url,'http://localhost').pathname;
  if(path.startsWith('/api/')){
+   if(path==='/api/study/sets'){res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({sets:studySets}));return;}
+   if(path==='/api/study/generate'&&req.method==='POST'){let body='';req.on('data',x=>body+=x);req.on('end',()=>{const q=JSON.parse(body);const set={id:'study1',title:'Cell energy',method:q.method,source:'Provided material',items:[{front:'Energy carrier?',back:'ATP'}]};studySets=[set];res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(set));});return;}
    if(path==='/api/v2/performance'&&req.method==='POST'){let body='';req.on('data',chunk=>body+=chunk);req.on('end',()=>{performanceMode=JSON.parse(body).mode;res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({mode:performanceMode,protected:performanceMode==='gaming',profile:performanceMode==='gaming'?'gaming':'assistant'}));});return;}
    if(path==='/api/events'){res.writeHead(200,{'Content-Type':'text/event-stream'});res.end(': connected\n\n');return;}
    const data={'/api/lock':{},'/api/settings':settings,'/api/status':{ollama:engineAvailable,ollama_url:'http://127.0.0.1:11435',engine:{mode:'builtin',in_use:true,state:engineAvailable?'ready':'off',brain_name:'ATH-X Lite'},gameguard:{protected:performanceMode==='gaming',mode:performanceMode,profile:performanceMode==='gaming'?'gaming':'assistant'}},'/api/models':{models:engineAvailable?[model]:[]},'/api/models/loaded':{models:['athena']},'/api/conversations':[saved],'/api/conversations/test-chat':saved,'/api/projects':[],'/api/decks':{due:0,decks:[]},'/api/study/paths':{paths:[{id:'testpath',title:'Python basics',lessons:[{title:'Variables',done:false},{title:'Functions',done:true}]}]},'/api/wake':{available:true},'/api/wake/inputs':{devices:[]},'/api/desktop':{platform:'win32',autostart:false}}[path];
@@ -72,11 +74,24 @@ try{
  await page.waitForFunction(()=>document.querySelector('#sidebarPerfStatus').textContent==='Ready for chat');
  await page.locator('#unifiedWorkspaceToggle').click();
  await page.locator('#unifiedWorkspace [data-unified-target="openDecks"]').click();
+ await page.locator('#studyPathsPanel > summary').click();
  await page.locator('#studyPaths summary').filter({hasText:'Python basics'}).waitFor();
  assert.match(await page.locator('#studyPaths summary').textContent(),/1\/2/);
  await page.locator('#studyPaths summary').click();
  assert.ok(await page.locator('#studyPaths').getByText('Variables',{exact:true}).isVisible());
- await page.locator('#closeDecks').click();
+ await page.locator('#studyCenterFromDecks').click();
+ await page.locator('#studyCenterTopic').fill('Cell energy');
+ await page.locator('#studyCenterNotes').fill('ATP is an energy carrier.');
+ await page.locator('#studyCenterGenerate').click();
+ await page.locator('.study-flip').waitFor({state:'visible'});
+ assert.equal(await page.locator('.study-flip').textContent(),'Energy carrier?');
+ await page.locator('.study-flip').click();
+ assert.equal(await page.locator('.study-flip').textContent(),'ATP');
+ await page.locator('#studyCenterResult').getByRole('button',{name:'Got it',exact:true}).click();
+ assert.ok(await page.locator('#studyCenterResult').getByText('Session complete').isVisible());
+ await page.locator('#studyCenterResult').getByRole('button',{name:'← Study library'}).click();
+ await page.locator('#studyCenterSaved').getByRole('button',{name:'Cell energy · Flashcards'}).waitFor();
+ await page.locator('#studyCenterClose').click();
  await page.locator('#unifiedWorkspaceToggle').click();
  await page.locator('#unifiedWorkspace [data-unified-focus="diagramStudio"]').click();
  assert.ok(await page.locator('#diagramStudio').evaluate(el=>el.open));

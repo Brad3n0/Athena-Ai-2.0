@@ -12,7 +12,7 @@ import { marbleTexture, marbleVeins } from './marble.js';
 import qrcode from './vendor/qrcode/qrcode.mjs';
 import { ACCENTS, applyAccent, logoSvg } from './palette.js';
 import { hydrateStudy, flashcardAction, quizAnswer, quizRetry, cardsOf, mistakePrompt } from './study.js';
-import { installStudyCenter } from './study_center.mjs?v=1';
+import { installStudyCenter } from './study_center.mjs?v=2';
 import { hydrateGraphs } from './graph.js';
 import { initCanvas, openCanvas, closeCanvas, syncCanvas, canvasOpen, canvasForChat, applyCanvasReply } from './canvas.js';
 import { initPdfView, openPdf, togglePdfView, pdfViewHit, pdfFiles, isPdf } from './pdfview.js';
@@ -4751,7 +4751,7 @@ const loadLearningPaths=installLearningPaths({api,json,draft:async text=>{
 const openStudyCenter=installStudyCenter({api,json,model:()=>pickDefaultModel('study')||currentModel(),busy:()=>!!state.abort,
   attachments:()=>state.attachments.filter(a=>a.kind==='text'),onDeckSaved:()=>refreshDeckBadge()});
 $('#studyCenterFromDecks').onclick=()=>{$('#decksDrawer').hidden=true;openStudyCenter();};
-document.addEventListener('click',e=>{if(e.target.closest('[data-study-center]'))openStudyCenter();});
+document.addEventListener('click',e=>{if(e.target.closest('[data-study-center]')){closeUnifiedMenus();openStudyCenter();}});
 function openDecks() {
   $('#savedDrawer').hidden = true;
   $('#decksDrawer').hidden = false;
