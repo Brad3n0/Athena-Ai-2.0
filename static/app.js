@@ -16,7 +16,7 @@ import { initCanvas, openCanvas, closeCanvas, syncCanvas, canvasOpen, canvasForC
 import { initPdfView, openPdf, togglePdfView, pdfViewHit, pdfFiles, isPdf } from './pdfview.js';
 
 const nativeVoicePopup = new URLSearchParams(location.search).get('voice_popup') === '1';
-const WAKE_BUILD = 'orb4';
+const WAKE_BUILD = 'orb5';
 if (nativeVoicePopup) {
   document.title = 'Athena Voice';
   document.documentElement.dataset.nativeVoicePopup = 'true';
@@ -4294,13 +4294,13 @@ async function refreshWake() {
     if(saved && !(native.devices||[]).some(d=>String(d.index)===saved))sel.add(new Option('Previously selected input unavailable',saved));
     sel.value=saved;
   }
-  const buildNote = w.build===WAKE_BUILD ? ' · Build Voice Sphere 4' : ' · Backend is older than the interface; quit Athena in the tray and restart';
+  const buildNote = w.build===WAKE_BUILD ? ' · Build Voice Sphere 5' : ' · Backend is older than the interface; quit Athena in the tray and restart';
   $('#wakeStatus').innerHTML = (!w.available ? 'Needs the voice add-on — run install-voice.bat, then restart Athena.'
     : w.error ? `<span class="status-bad">${escapeHtml(w.error)}</span>`
      : w.guard_paused ? 'GameGuard paused the wake listener. Enable the hands-free option below to use it while gaming or Discord is running.'
     : w.paused ? 'Wake listener temporarily paused for voice chat.'
     : w.running && w.stream_open ? `<span class="status-ok">● Listening for “Hey Athena”</span>${w.desktop_running ? ' · Ready in the tray' : ' · Open Athena.exe for wake while the window is closed'}${w.last_heard ? ` · last heard: “${escapeHtml(w.last_heard)}”` : ''}`
-    : state.settings.wake_enabled ? 'Starting…' : 'Off') + buildNote + (w.input_device?' · '+escapeHtml(w.input_device):'') + (w.popup_error?' · '+escapeHtml(w.popup_error):'');
+    : state.settings.wake_enabled ? 'Starting…' : 'Off') + buildNote + (w.input_device?' · '+escapeHtml(w.input_device):'') + (w.detector?' · '+escapeHtml(w.detector):'') + (w.detector_warning?' · '+escapeHtml(w.detector_warning):'') + (w.popup_error?' · '+escapeHtml(w.popup_error):'');
 }
 $('#wakePopupTest')?.addEventListener('click',async()=>{
   try {await api('/api/wake/test-popup',json('POST',{}));toast('Voice popup requested.');}

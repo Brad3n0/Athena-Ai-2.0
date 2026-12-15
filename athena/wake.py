@@ -1,9 +1,4 @@
-""""Hey Athena" wake word — listens in the background, fully offline.
-
-A lightweight loudness detector waits for speech; each short phrase is transcribed by the tiny
-Whisper model and checked for the explicit spoken phrase "Hey Athena". Anything said right after the phrase
-("Hey Athena, what's the weather?") is passed along as the first request.
-"""
+"""Offline wake listener: streaming keyword spotting first, Whisper after activation or as fallback."""
 from __future__ import annotations
 
 import queue
@@ -179,11 +174,25 @@ def _run() -> None:
     import sounddevice as sd
     from faster_whisper import WhisperModel
 
+    model = None
+    def transcribe(audio):
+        nonlocal model
+        if model is None:
+            model = WhisperModel("tiny.en", device="cpu", compute_type="int8", cpu_threads=2, num_workers=1)
+        peak = float(np.max(np.abs(audio))) if audio.size else 0.0
+        if 0.0001 < peak < 0.03:
+            audio = audio * min(12.0, 0.15 / peak)
+        segments, _ = model.transcribe(audio, language="en", beam_size=1, vad_filter=False,
+                                       condition_on_previous_text=False, no_speech_threshold=0.6)
+        return " ".join(s.text for s in segments if getattr(s, "no_speech_prob", 0.0) < 0.85).strip()
+
     try:
-        model = WhisperModel("tiny.en", device="cpu", compute_type="int8", cpu_threads=2, num_workers=1)
+        from .wake_keyword import KeywordDetector, WakeCapture
+        keyword = WakeCapture(KeywordDetector())
+        state.update(detector="Dedicated Hey Athena (CPU)", detector_warning="")
     except Exception as exc:
-        state["error"] = f"Couldn't load the wake word model: {exc}"
-        return
+        keyword = None
+        state.update(detector="Whisper fallback", detector_warning=str(exc)[:180])
     audio_q: queue.Queue = queue.Queue(maxsize=80)
 
     def callback(indata, frames, t, status):
@@ -221,6 +230,8 @@ def _run() -> None:
                         streams.close()
                         state["stream_open"]=False
                         suspended=True
+                        if keyword is not None:
+                            keyword.reset()
                     speech,in_speech,pre_roll=[],False,[]
                     while not audio_q.empty():
                         try: audio_q.get_nowait()
@@ -231,6 +242,8 @@ def _run() -> None:
                     streams.close()
                     state["stream_open"]=False
                     suspended=True
+                    if keyword is not None:
+                        keyword.reset()
                     speech,in_speech,pre_roll=[],False,[]
                     while not audio_q.empty():
                         try: audio_q.get_nowait()
@@ -256,6 +269,32 @@ def _run() -> None:
                 if paused() or state["guard_paused"]:
                     speech, in_speech, pre_roll = [], False, []
                     continue
+                if keyword is not None:
+                    try:
+                        audio = keyword.feed(chunk, rate)
+                    except Exception as exc:
+                        keyword = None
+                        state.update(detector="Whisper fallback", detector_warning=str(exc)[:180])
+                        continue
+                    if audio is None:
+                        continue
+                    if rate != RATE:
+                        audio = np.interp(np.arange(int(len(audio)*RATE/rate))*rate/RATE,
+                                          np.arange(len(audio)), audio).astype(np.float32)
+                    # Only a detected wake phrase reaches full speech recognition.
+                    # Inline commands still require an explicit spoken address.
+                    try:
+                        command = match(transcribe(audio))
+                    except Exception as exc:
+                        state["detector_warning"] = "Wake heard; command transcription failed: " + str(exc)[:140]
+                        command = None
+                    while not audio_q.empty():
+                        try: audio_q.get_nowait()
+                        except queue.Empty: break
+                    if not _stop.is_set() and not paused() and v2_voice.wake_allowed():
+                        state["last_heard"] = "Hey Athena"
+                        _fire(command if command is not None else "")
+                    continue
                 rms = float(np.sqrt(np.mean(chunk * chunk)))
                 threshold = max(0.00035, min(0.018,noise * 2.2))
                 if rms > threshold:
@@ -273,12 +312,7 @@ def _run() -> None:
                         if rate != RATE:
                             audio = np.interp(np.arange(int(dur*RATE))*rate/RATE,np.arange(len(audio)),audio).astype(np.float32)
                         if 0.35 < dur < 7:
-                            peak=float(np.max(np.abs(audio))) if audio.size else 0.0
-                            if 0.0001 < peak < 0.03:
-                                audio=audio*min(12.0,0.15/peak)
-                            segments, _ = model.transcribe(audio, language="en", beam_size=1, vad_filter=False,
-                                                           condition_on_previous_text=False, no_speech_threshold=0.6)
-                            text = " ".join(s.text for s in segments if getattr(s,"no_speech_prob",0.0)<0.85).strip()
+                            text = transcribe(audio)
                             # Drop stale frames accumulated during CPU transcription.
                             for _ in range(80):
                                 try:audio_q.get_nowait()

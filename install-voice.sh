@@ -6,6 +6,7 @@ cd "$(dirname "$0")"
 .venv/bin/python -m athena --preload-whisper base.en
 .venv/bin/python -m athena --preload-whisper tiny.en
 .venv/bin/python -m athena --preload-whisper base || true  # other languages
+.venv/bin/python -c "from athena.wake_keyword import install; install()" || echo "Dedicated wake model unavailable; using Whisper fallback."
 .venv/bin/python -m athena --download-voice
 echo "Done! Restart Athena and click the voice button."
 

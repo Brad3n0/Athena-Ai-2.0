@@ -239,7 +239,11 @@ class DesktopApp:
             self.show(voice=True, wake_request=True)
             return
         with self._voice_lock:
-            if _voice_windows() or time.monotonic()-self._voice_launch_at<3:
+            if _voice_windows():
+                from . import events
+                events.publish("wake")
+                return
+            if time.monotonic()-self._voice_launch_at<3:
                 return
             self._voice_launch_at=time.monotonic()
             from . import wake
@@ -251,12 +255,19 @@ class DesktopApp:
             previous = user32.GetForegroundWindow()
             x, y = voice_popup_position(user32.GetSystemMetrics(0))
             PROFILE_DIR.mkdir(parents=True, exist_ok=True)
-            subprocess.Popen([
-                self.browser, f"--app={self.url}?voice=1&voice_popup=1&v=orb4",
-                f"--user-data-dir={PROFILE_DIR}", f"--window-size={VOICE_WIDTH},{VOICE_HEIGHT}",
-                f"--window-position={x},{y}", "--autoplay-policy=no-user-gesture-required",
-                "--no-first-run", "--no-default-browser-check", "--disable-features=Translate",
-            ])
+            try:
+                subprocess.Popen([
+                    self.browser, f"--app={self.url}?voice=1&voice_popup=1&v=orb5", "--new-window",
+                    f"--user-data-dir={PROFILE_DIR}", f"--window-size={VOICE_WIDTH},{VOICE_HEIGHT}",
+                    f"--window-position={x},{y}", "--autoplay-policy=no-user-gesture-required",
+                    "--no-first-run", "--no-default-browser-check", "--disable-features=Translate",
+                ])
+                running["voice_popup"] = True
+            except OSError as exc:
+                self._voice_launch_at = -100.0
+                wake.state["popup_error"] = "Voice window launch failed: " + str(exc)[:160]
+                self.notify(wake.state["popup_error"])
+                return
             threading.Thread(target=self._position_voice_popup,args=(previous,),daemon=True,
                              name="athena-voice-popup").start()
 
@@ -294,6 +305,7 @@ class DesktopApp:
                 return
             time.sleep(.1)
         wake.state["popup_error"] = "The wake phrase was heard, but the browser did not create the voice window."
+        self._voice_launch_at = -100.0
         self.notify(wake.state["popup_error"])
 
     def notify(self, text: str, title: str = TITLE) -> None:

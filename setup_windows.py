@@ -49,6 +49,11 @@ def install(voice_only=False):
         # Download separately so only one speech model is resident at a time.
         for model in ("base.en", "tiny.en"):
             run("-c", "from athena.speech import preload; import sys; preload(sys.argv[1])", model)
+        print("Preparing dedicated Hey Athena keyword model...", flush=True)
+        try:
+            run("-c", "from athena.wake_keyword import install; install()")
+        except subprocess.CalledProcessError:
+            print("Dedicated wake model unavailable; using offline fallback. Run install-voice.bat to retry.", flush=True)
         print("Preparing Athena's natural voice...", flush=True)
         run("-c", "from athena.tts import download; download()")
         # Check both voice imports and assets before marking installation complete.
