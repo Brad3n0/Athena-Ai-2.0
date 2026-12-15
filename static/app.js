@@ -2237,10 +2237,10 @@ async function nativeMicCapture(send=false){
   if(send){
     state.voice.typedBusy=true;
     state.voice.listenAbort?.abort();mic.close();
-    setVoiceState('listening','Windows mic: speak now for 5 seconds…');
+    setVoiceState('listening','Speak now…');
   }else note.textContent='Speak now for 5 seconds…';
   try{
-    const result=await api('/api/voice/native-capture',json('POST',{device:String(state.settings.custom_v2_wake_device??'')}));
+    const result=await api('/api/voice/native-capture',json('POST',{device:String(state.settings.custom_v2_wake_device??''),auto_finish:send}));
     const detail=`Input: ${result.device}; peak: ${(result.peak*100).toFixed(3)}%; ${result.channels||1} channel(s); ${result.samples||0} samples.`;
     const text=result.text||'';
     const status=result.error ? result.error+' '+detail : (!text?'No words recognized. '+detail:'Heard: “'+text+'” · '+detail);
@@ -2258,7 +2258,7 @@ async function nativeMicCapture(send=false){
     nativeMicBusy=false;btn.disabled=false;
     if(send&&state.voice.active&&state.voice.session===session){
       state.voice.typedBusy=false;mic.muted=true;$('#voiceMute').classList.add('off');
-      if(overlay.dataset.state!=='muted')setVoiceState('muted','Windows mic ready · click Speak (5s) again or unmute browser mic.');
+      if(overlay.dataset.state!=='muted')setVoiceState('muted','Windows mic ready · click Speak again or unmute browser mic.');
     }
   }
 }

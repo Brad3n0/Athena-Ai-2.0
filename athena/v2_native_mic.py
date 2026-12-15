@@ -30,9 +30,8 @@ def capture(device=None, seconds=5, *, until_silence=False, cancel_event=None):
             try:frames.put_nowait(indata.copy())
             except queue.Full:pass
         chunks=[]
-        spoke=False
-        quiet_frames=0
-        noise=0.0005
+        from .voice_endpoint import SpeechEndpoint
+        endpoint=SpeechEndpoint(rate)
         deadline=time.monotonic()+seconds
         with sd.InputStream(device=selected,samplerate=rate,channels=channels,dtype="float32",blocksize=int(rate*.05),callback=cb):
             deadline=time.monotonic()+seconds
@@ -47,20 +46,13 @@ def capture(device=None, seconds=5, *, until_silence=False, cancel_event=None):
                 if until_silence:
                     signal=wake.strongest_channel(chunk)
                     rms=float(np.sqrt(np.mean(signal*signal))) if signal.size else 0.0
-                    if rms > max(.00035,min(.018,noise*2.2)):
-                        spoke=True
-                        quiet_frames=0
-                    elif spoke:
-                        quiet_frames+=len(signal)
-                        if quiet_frames>=rate*.7:
-                            break
-                    else:
-                        noise=.97*noise+.03*rms
-                        if len(chunks)>10:
-                            chunks=chunks[-10:]
+                    if endpoint.frame(rms,len(signal)):
+                        break
+                    if not endpoint.spoke and len(chunks)>10:
+                        chunks=chunks[-10:]
         if cancel_event is not None and cancel_event.is_set():
             return {"text":"","cancelled":True}
-        if until_silence and not spoke:
+        if until_silence and not endpoint.spoke:
             return {"text":"","silent":True,"device":str(info["name"])}
         raw=wake.strongest_channel(np.concatenate(chunks,axis=0)) if chunks else np.zeros(0,dtype=np.float32)
         raw=np.nan_to_num(raw,nan=0.0,posinf=0.0,neginf=0.0)

@@ -2023,10 +2023,10 @@ async def native_capture(request: Request):
         raise HTTPException(400,"Select a valid Windows microphone")
     from . import v2_native_mic
     try:
-        if body.get("popup") is True:
+        if body.get("popup") is True or body.get("auto_finish") is True:
             import threading
             cancel=threading.Event()
-            task=asyncio.create_task(run_in_threadpool(v2_native_mic.capture,device,12,until_silence=True,cancel_event=cancel))
+            task=asyncio.create_task(run_in_threadpool(v2_native_mic.capture,device,30 if body.get("auto_finish") is True else 12,until_silence=True,cancel_event=cancel))
             try:
                 while not task.done():
                     if await request.is_disconnected():
