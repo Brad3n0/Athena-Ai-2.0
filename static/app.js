@@ -3,7 +3,7 @@ import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools } from './v2_chat.js';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js';
-import { installHelp } from './help_guide.mjs?v=7';
+import { installHelp } from './help_guide.mjs?v=8';
 import { installLearningPaths } from './learning_paths.js?v=1';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js?v=violet6';
 import { VoiceOrb } from './orb.js';
@@ -12,6 +12,7 @@ import { marbleTexture, marbleVeins } from './marble.js';
 import qrcode from './vendor/qrcode/qrcode.mjs';
 import { ACCENTS, applyAccent, logoSvg } from './palette.js';
 import { hydrateStudy, flashcardAction, quizAnswer, quizRetry, cardsOf, mistakePrompt } from './study.js';
+import { installStudyCenter } from './study_center.mjs?v=1';
 import { hydrateGraphs } from './graph.js';
 import { initCanvas, openCanvas, closeCanvas, syncCanvas, canvasOpen, canvasForChat, applyCanvasReply } from './canvas.js';
 import { initPdfView, openPdf, togglePdfView, pdfViewHit, pdfFiles, isPdf } from './pdfview.js';
@@ -863,7 +864,7 @@ function renderWelcome() {
   if (!body && state.mode === 'study') {
     line = `<div class="study-chips">${STUDY_STARTERS.map(([label, text]) => `<button type="button" data-starter="${escapeHtml(text)}">${label}</button>`).join('')}</div>
       <div class="study-hint">Tip: attach your notes, a PDF, slides or a photo of a worksheet with 📎 and she'll use it.</div>
-      <div class="study-chips"><button type="button" data-unified-target="openDecks">Learning paths &amp; flashcards</button></div>
+      <div class="study-chips"><button type="button" data-study-center>Open Study Center · choose how to study</button><button type="button" data-unified-target="openDecks">Saved decks</button></div>
       ${streakText() ? `<div class="streak${state.streak.today ? '' : ' cold'}">${escapeHtml(streakText())}</div>` : ''}`;
   }
   const proj = state.projects?.find((p) => p.id === state.chat?.project_id);
@@ -1031,7 +1032,12 @@ messagesEl.addEventListener('keydown', (e) => {
 
 messagesEl.addEventListener('click', async (e) => {
   const starter = e.target.closest('[data-starter]');
-  if (starter) { input.value = starter.dataset.starter; autosize(); input.focus(); input.setSelectionRange(input.value.length, input.value.length); return; }
+  if (starter) {
+    const p=starter.dataset.starter;
+    const method=p.startsWith('Make me a study guide')?'guide':p.startsWith('Make 15 flashcards')?'cards':p.startsWith('Quiz me with')?'quiz':null;
+    if(method){openStudyCenter({method});return;}
+    input.value=p;autosize();input.focus();input.setSelectionRange(input.value.length,input.value.length);return;
+  }
   const fc = e.target.closest('[data-fc]');
   if (fc?.dataset.fc === 'save') { saveDeck(fc.closest('.study-widget')); return; }
   if (fc) { flashcardAction(fc.closest('.study-widget'), fc.dataset.fc); return; }
@@ -1639,6 +1645,10 @@ $('#composer').onsubmit = (e) => {
   autosize();
   closeSlashMenu();
   input.placeholder = modePlaceholder(state.mode);
+  if(state.mode==='study'&&text.length<=200&&!state.attachments.some(a=>a.kind==='image')&&/^(?:help me study|i (?:want|need) to study|(?:make|create|build)(?: me)? (?:a )?study guide|quiz me|(?:make|create)(?: me)?(?: \d+)? flashcards)\b/i.test(text)){
+    const method=/flashcards/i.test(text)?'cards':/quiz me/i.test(text)?'quiz':/study guide/i.test(text)?'guide':undefined;
+    openStudyCenter({topic:text,method});return;
+  }
   const command = parseSlash(text);
   if (command?.action) { command.action(); return; }
   if (command) sendMessage(command.prompt, { display: text });
@@ -1672,6 +1682,7 @@ const COMMANDS = [
   { cmd: '/saved', desc: 'Your saved replies', action: () => openSaved() },
   { cmd: '/review', desc: 'Review due flashcards', action: () => startReview(null) },
   { cmd: '/decks', desc: 'Your flashcard decks', action: () => openDecks() },
+  { cmd: '/study', desc: 'Open interactive Study Center', action: () => openStudyCenter() },
   { cmd: '/brief', desc: 'Morning briefing', action: () => startBriefing() },
   { cmd: '/voice', desc: 'Start talking', action: () => startVoice() },
   { cmd: '/new', desc: 'New chat', action: () => newChat() },
@@ -4737,6 +4748,10 @@ const loadLearningPaths=installLearningPaths({api,json,draft:async text=>{
   await switchMode('study');
   input.value=text;autosize();input.focus();
 }});
+const openStudyCenter=installStudyCenter({api,json,model:()=>pickDefaultModel('study')||currentModel(),busy:()=>!!state.abort,
+  attachments:()=>state.attachments.filter(a=>a.kind==='text'),onDeckSaved:()=>refreshDeckBadge()});
+$('#studyCenterFromDecks').onclick=()=>{$('#decksDrawer').hidden=true;openStudyCenter();};
+document.addEventListener('click',e=>{if(e.target.closest('[data-study-center]'))openStudyCenter();});
 function openDecks() {
   $('#savedDrawer').hidden = true;
   $('#decksDrawer').hidden = false;

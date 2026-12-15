@@ -2851,6 +2851,56 @@ async def delete_project(project_id: str):
 
 # ------------------------------------------------------------ flashcard decks
 
+@app.get("/api/study/sets")
+async def study_sets():
+    from . import v2_study_center
+    return {"sets":await run_in_threadpool(v2_study_center.list_sets)}
+
+@app.delete("/api/study/sets/{ident}")
+async def delete_study_set(ident: str):
+    from . import v2_study_center
+    if not await run_in_threadpool(v2_study_center.delete,ident):
+        raise HTTPException(404,"Study set not found")
+    return {"ok":True}
+
+_study_generation_lock=asyncio.Lock()
+
+@app.post("/api/study/generate")
+async def generate_study_set(request: Request):
+    from . import v2_study_center
+    body=await request.json()
+    try:
+        topic,notes,method,count=v2_study_center.request(body)
+    except ValueError as exc:
+        raise HTTPException(400,str(exc)) from exc
+    model=body.get("model")
+    if not isinstance(model,str) or not model or len(model)>200:
+        raise HTTPException(400,"Choose an installed Study model.")
+    if _study_generation_lock.locked():
+        raise HTTPException(409,"A study set is already being generated.")
+    async with _study_generation_lock:
+        try:
+            tags=await client.get(f"{OLLAMA}/api/tags",timeout=8)
+            tags.raise_for_status()
+            if not any(model in (m.get("name"),m.get("model")) for m in tags.json().get("models",[])):
+                raise HTTPException(400,"Selected Study model is not installed.")
+            await make_room(model)
+            system,user=v2_study_center.prompt(topic,notes,method,count)
+            res=await client.post(f"{OLLAMA}/api/chat",json={
+                "model":model,"stream":False,"format":"json","keep_alive":keep_alive(store.get_settings()),
+                "messages":[{"role":"system","content":system},{"role":"user","content":user}],
+                "options":{"num_predict":4096,"temperature":0.2}},timeout=httpx.Timeout(10,read=240))
+            res.raise_for_status()
+            data=v2_study_center.validate((res.json().get("message") or {}).get("content",""),method,count)
+            if await request.is_disconnected():raise HTTPException(499,"Study generation cancelled")
+            saved=await run_in_threadpool(v2_study_center.save,data,method,"Provided material" if notes else "General knowledge")
+            await run_in_threadpool(decks.record_study_day)
+            return saved
+        except ValueError as exc:
+            raise HTTPException(422,str(exc)) from exc
+        except httpx.HTTPError as exc:
+            raise HTTPException(502,"Local Study model could not complete the set. Try fewer items or check Brain & models.") from exc
+
 @app.get("/api/study/paths")
 async def learning_paths():
     from . import v2_learning_paths

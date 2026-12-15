@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-title" content="Athena" />
   <meta name="theme-color" content="#10151f" />
   <link rel="stylesheet" href="vendor/katex/katex.min.css" />
-  <link rel="stylesheet" href="style.css?v=orb6-skills2-perf1" />
+  <link rel="stylesheet" href="style.css?v=study-center1" />
   <link rel="stylesheet" href="help_guide_v3.css?v=guide4" />
 </head>
 <body>
@@ -263,11 +263,12 @@
   <!-- ============ Flashcard decks drawer ============ -->
   <aside class="drawer" id="decksDrawer" hidden>
     <header>
-      <h2>Study · learning paths &amp; flashcards</h2>
+      <h2>Study library</h2>
       <button class="icon-btn" id="closeDecks" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </header>
-    <section class="athena-skill-panel">
-      <h3>Learning paths</h3>
+    <button type="button" class="primary" id="studyCenterFromDecks">Create or open a study set</button>
+    <details class="athena-skill-panel">
+      <summary>Learning paths (optional)</summary>
       <p class="muted small">Save a course outline, study one lesson at a time, and check off completed lessons.</p>
       <button type="button" class="ghost" id="studyPlanAsk">Ask Athena to plan a course</button>
       <details><summary>Create a learning path</summary>
@@ -277,7 +278,7 @@
       </details>
       <p id="studyPathStatus" class="muted small" role="status"></p>
       <div id="studyPaths"></div>
-    </section>
+    </details>
     <h3>Flashcards</h3>
     <div class="streak" id="streakBox" hidden></div>
     <p class="muted small">Save flashcards from any chat with 💾, then review what's due each day. Cards you miss come back sooner.</p>
@@ -890,6 +891,34 @@
 <div class="toasts" id="toasts"></div>
 
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js" } }</script>
+<dialog class="settings" id="studyCenter">
+  <div class="settings-inner">
+    <header><h2>Study Center</h2><button type="button" class="icon-btn" id="studyCenterClose" aria-label="Close Study Center">✕</button></header>
+    <div class="study-center-scroll">
+      <div id="studyCenterSetup">
+        <h3>What are we studying?</h3>
+        <form id="studyCenterForm">
+          <label>Topic <input id="studyCenterTopic" maxlength="200" placeholder="Biology chapter 5, algebra, history…"></label>
+          <label>Notes or study material <textarea id="studyCenterNotes" rows="4" maxlength="18000" placeholder="Paste notes, a study guide, or textbook excerpts."></textarea></label>
+          <label>Attach PDF, Word, PowerPoint or text<input type="file" id="studyCenterFile" accept=".pdf,.docx,.pptx,.txt,.md,.csv"></label>
+          <p id="studyCenterSource" class="muted small"></p>
+          <fieldset class="study-methods"><legend>How do you want to study?</legend>
+            <label><input type="radio" name="studyMethod" value="cards" checked><span><b>Flashcards</b><small>Flip, know it, study again</small></span></label>
+            <label><input type="radio" name="studyMethod" value="learn"><span><b>Learn</b><small>Type an answer, reveal, self-check</small></span></label>
+            <label><input type="radio" name="studyMethod" value="quiz"><span><b>Practice test</b><small>Multiple choice with feedback</small></span></label>
+            <label><input type="radio" name="studyMethod" value="match"><span><b>Match</b><small>Pair terms with definitions</small></span></label>
+            <label><input type="radio" name="studyMethod" value="guide"><span><b>Study guide</b><small>Organized notes and checklist</small></span></label>
+          </fieldset>
+          <label id="studyCenterCountLabel">Number of items<select id="studyCenterCount"><option>5</option><option selected>10</option><option>15</option><option>20</option></select></label>
+          <button class="primary" type="submit" id="studyCenterGenerate">Generate study set</button>
+        </form>
+        <h3>Your study sets</h3><div id="studyCenterSaved"></div>
+      </div>
+      <p id="studyCenterStatus" role="status" class="muted small"></p>
+      <section id="studyCenterResult" hidden></section>
+    </div>
+  </div>
+</dialog>
 <dialog class="settings" id="v2Workspace">
   <div class="settings-inner">
     <header><h2>Athena Echo &amp; Studio</h2><button class="icon-btn" id="v2Close" aria-label="Close">✕</button></header>
@@ -995,7 +1024,7 @@
     </div>
   </form>
 </dialog>
-<script type="module" src="app.js?v=orb7-skills4-perf1-guide7-engine-status2"></script>
+<script type="module" src="app.js?v=orb7-skills4-perf1-study1"></script>
 <script type="module" src="v2.js?v=skills3"></script>
 </body>
 </html>

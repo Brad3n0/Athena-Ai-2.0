@@ -222,3 +222,6 @@ In Code mode, `/superpowers` optionally runs a read-only planner before the ordi
 
 ### Sidebar performance modes
 Auto, Gaming, Productivity and Idle are available from the left sidebar. Gaming protects background resources; Productivity uses your normal keep-alive; Idle shortens unused model residency to 30 seconds. Actual detected games and manual protection remain active in every mode. Selecting a sidebar mode disables Discord-open-only protection, which you can re-enable in GameGuard. Foreground chat can still use the GPU.
+
+## Study Center
+Open Study mode → Study Center (or /study). Enter a topic or paste/attach notes, select Flashcards, Learn, Practice test, Match or Study guide, and generate a saved local study set. Learn uses self-assessment. Saved decks and optional learning paths are preserved. Source material is limited to 18,000 characters; split longer chapters. Generated content may need checking against your notes.
