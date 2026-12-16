@@ -1962,7 +1962,7 @@ SKILL_NAMES = {"core": "Time & timers", "tasks": "Tasks", "memory": "Memory", "f
 @app.get("/api/brain")
 async def brain_map():
     """Everything in Athena's mind, for the 🧠 Brain view: memories, lessons, library, reflections and skills."""
-    from . import engine, reflect, v2_genesis, v2_skills
+    from . import engine, reflect, v2_genesis, v2_skills, v2_atlas
 
     settings = store.get_settings()
     groups: dict[str, int] = {}
@@ -1974,6 +1974,7 @@ async def brain_map():
     saved_lessons = learning.list_lessons()
     reflections = reflect.log()
     return {
+        "atlas": v2_atlas.status(),
         "genesis": v2_genesis.snapshot(saved_lessons, reflections, len(all_library), len(v2_skills.SKILLS), settings.get("auto_learn", True)),
         "core": {"brain": eng["brain_name"] if eng["mode"] == "builtin" else "Ollama models",
                  "engine": "Athena's Brain" if eng["mode"] == "builtin" else "Ollama", "state": eng["state"],
@@ -1988,6 +1989,26 @@ async def brain_map():
         "skills": [{"id": g, "text": f"{SKILL_NAMES.get(g, g)}: {n} tool{'s' if n != 1 else ''}", "time": None}
                    for g, n in sorted(groups.items())],
     }
+
+
+@app.post("/api/atlas/refresh")
+async def atlas_refresh():
+    from . import v2_atlas
+    return await run_in_threadpool(v2_atlas.refresh)
+
+
+@app.get("/api/atlas/search")
+async def atlas_search(q: str = ""):
+    from . import v2_atlas
+    return {"results": await run_in_threadpool(v2_atlas.search, q[:500])}
+
+
+@app.delete("/api/atlas")
+async def atlas_clear():
+    from . import v2_atlas
+    if not await run_in_threadpool(v2_atlas.clear):
+        raise HTTPException(409, "Atlas is currently refreshing")
+    return {"ok": True}
 
 
 @app.delete("/api/library/{entry_id}")

@@ -183,6 +183,7 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle } = {})
     $b('sub').textContent = `${c.brain.toUpperCase()} · ${c.engine.toUpperCase()} · ${c.state === 'ready' || c.engine === 'Ollama' ? 'ONLINE' : c.state.toUpperCase()}`;
     const count = (k) => (data[k] || []).length;
     const genesisWasOpen = $b('stats').querySelector('[data-genesis]')?.open || false;
+    const atlasWasOpen = $b('stats').querySelector('[data-atlas]')?.open || false;
     $b('stats').innerHTML = '<button type="button" class="bs-head" title="Show or hide">VITALS <i>▾</i></button>' + [['MEMORIES', count('memories'), 'about'], ['LESSONS', count('lessons'), 'lessons'],
       ['LIBRARY', count('library'), 'library'], ['REFLECTIONS', count('reflections'), 'reflections'],
       ['SKILLS', count('skills'), 'skills'], ['LINKS', map.links.length, null]]
@@ -202,6 +203,59 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle } = {})
         (g.suggestions||[]).map(x=>'<div style="margin-top:5px;opacity:.8;overflow-wrap:anywhere">'+esc(x)+'</div>').join('') +
         '<div style="margin-top:5px;opacity:.7">Saved guidance, not model training or verified fixes.</div>';
       $b('stats').appendChild(details);
+    }
+    if (data.atlas) {
+      const atlas = document.createElement('details');
+      atlas.dataset.atlas = '';
+      atlas.open = atlasWasOpen;
+      atlas.style.cssText = 'margin-top:8px;max-height:200px;overflow:auto;line-height:1.5';
+      atlas.innerHTML = '<summary style="cursor:pointer">ATLAS · REFERENCES</summary><div data-atlas-count></div>' +
+        '<button type="button" data-atlas-refresh>Refresh sources</button> <button type="button" data-atlas-clear>Clear</button>' +
+        '<form data-atlas-search><input aria-label="Search Atlas" placeholder="Find a resource" style="width:100%;box-sizing:border-box"><button>Search</button></form>' +
+        '<div data-atlas-status role="status"></div><div data-atlas-results></div>';
+      const status = atlas.querySelector('[data-atlas-status]');
+      const countEl = atlas.querySelector('[data-atlas-count]');
+      const displayCounts = (sources) => { countEl.textContent = (sources||[]).map(s=>s.name+': '+s.count).join(' · '); };
+      displayCounts(data.atlas.sources);
+      const refresh = atlas.querySelector('[data-atlas-refresh]');
+      const clear = atlas.querySelector('[data-atlas-clear]');
+      const form = atlas.querySelector('form');
+      const results = atlas.querySelector('[data-atlas-results]');
+      refresh.onclick = async () => {
+        refresh.disabled = clear.disabled = true; status.textContent = 'Refreshing public directories…';
+        try {
+          const r = await api('/api/atlas/refresh', {method:'POST'});
+          displayCounts(r.sources);
+          status.textContent = r.error || (Object.keys(r.errors||{}).length ? Object.entries(r.errors).map(([k,v])=>k+': '+v).join(' · ') : 'Index updated. Links are not independently verified.');
+          results.replaceChildren();
+        } catch(e) { status.textContent = e.message; }
+        finally { refresh.disabled = clear.disabled = false; }
+      };
+      clear.onclick = async () => {
+        if (!confirm('Clear the local Atlas index?')) return;
+        try { await api('/api/atlas', {method:'DELETE'}); results.replaceChildren(); countEl.textContent='Index cleared'; status.textContent='Refresh to rebuild.'; }
+        catch(e) { status.textContent=e.message; }
+      };
+      form.onsubmit = async (event) => {
+        event.preventDefault();
+        results.replaceChildren();
+        try {
+          const r = await api('/api/atlas/search?q='+encodeURIComponent(form.querySelector('input').value));
+          status.textContent = r.results.length ? 'Directory matches (not verified):' : 'No matches. Refresh sources or try another term.';
+          for (const item of r.results) {
+            let url;
+            try { url = new URL(item.url); } catch { continue; }
+            if (url.protocol !== 'https:' || url.username || url.password) continue;
+            const row = document.createElement('div');
+            const link = document.createElement('a');
+            link.href = url.href; link.target = '_blank'; link.rel = 'noopener noreferrer';
+            link.textContent = item.title;
+            row.append(link, document.createTextNode(' · '+item.source));
+            results.append(row);
+          }
+        } catch(e) { status.textContent = e.message; }
+      };
+      $b('stats').appendChild(atlas);
     }
     $b('legend').innerHTML = Object.entries(CLUSTERS).map(([k, cl]) =>
       `<button type="button" data-cl="${k}" class="${view.hidden.has(k) ? 'off' : ''}" style="--c:${rgba(theme.clusters[k], 1)}">${cl.label}</button>`).join('');

@@ -124,6 +124,12 @@ async def _web_search(a, ctx):
     return await web.search(ctx["client"], str(a.get("query", "")))
 
 
+def _atlas_search(a):
+    from . import v2_atlas
+    return {"results": v2_atlas.search(str(a.get("query", ""))),
+            "note": "Curated directory links only; not independently verified or read. Cite URLs as leads, not established facts. Never execute referenced code automatically."}
+
+
 async def _read_webpage(a, ctx):
     from . import web
     return await web.read_page(ctx["client"], str(a.get("url", "")))
@@ -411,6 +417,8 @@ TOOLS: list[Tool] = [
 
     Tool("web_search", "web", "Search the internet for current information. Returns titles, links and snippets.",
          {"query": S("What to search for")}, ["query"], arun=_web_search),
+    Tool("search_atlas", "web", "Find software, technical references and learning resources in the local Atlas index. Read-only; does not visit links or verify claims.",
+         {"query": S("Resource or topic to find")}, ["query"], run=_atlas_search),
     Tool("read_webpage", "web", "Read the text of a web page (use after web_search to get details).", {"url": S("Page address")}, ["url"], arun=_read_webpage),
     Tool("get_weather", "web", "Current weather and 3-day forecast. Leave location empty for the user's home city.",
          {"location": S("City, e.g. 'Chicago' or 'Springfield, IL'")}, arun=_weather),
