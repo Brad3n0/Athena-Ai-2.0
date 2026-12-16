@@ -4,24 +4,27 @@ export function assistantPresentation(mode, persona, message) {
   if(message?.presentation)return message.presentation==='assistant';
   return mode==='assistant' && (persona||'assistant')==='assistant';
 }
-export function sourcesFromTools(tools) {
+export function sourcesFromTools(tools, research) {
   const found=new Map();
-  const add=(item,read)=>{
+  const add=(item,read,kind='search')=>{
     let parsed;
     try {parsed=new URL(item?.url);} catch{return;}
     if(!['http:','https:'].includes(parsed.protocol)||parsed.username||parsed.password)return;
     parsed.hash='';
     const url=parsed.href;
     if(found.get(url)?.read&&!read)return;
-    found.set(url,{url,host:parsed.hostname.replace(/^www\./,''),title:String(item.title||parsed.hostname).slice(0,160),read:!!read});
+    found.set(url,{url,host:parsed.hostname.replace(/^www\./,''),title:String(item.title||parsed.hostname).slice(0,160),read:!!read,kind:read?'read':kind});
   };
   for(const t of tools||[]){
     const r=t?.result;
     if(!r||r.error||r.denied)continue;
     if(t.name==='web_search'&&Array.isArray(r.results))for(const item of r.results.slice(0,8))add(item,false);
     if(t.name==='read_webpage'&&r.url)add(r,true);
+    if(t.name==='search_atlas'&&Array.isArray(r.results))for(const item of r.results.slice(0,8))add(item,false,'atlas');
   }
-  return [...found.values()].sort((a,b)=>Number(b.read)-Number(a.read)).slice(0,6);
+  for(const item of research?.steps||[])if(item.kind==='read'&&item.status==='done'&&item.n)add(item,true);
+  for(const item of research?.sources||[])add(item,true);
+  return [...found.values()].sort((a,b)=>Number(b.read)-Number(a.read)).slice(0,12);
 }
 export function suggestions(question,answer,sources=[]) {
   const q=String(question||'').trim(), a=String(answer||'').trim();
@@ -35,3 +38,16 @@ export function suggestions(question,answer,sources=[]) {
   if(a.length>900)return ['Summarize the key points','Give me a practical example'];
   return [];
 }
+
+const sourceBrands={"github.com":"github","wikipedia.org":"wikipedia","stackoverflow.com":"stackoverflow","youtube.com":"youtube","reddit.com":"reddit","amd.com":"amd","nvidia.com":"nvidia","python.org":"python"};
+export function sourceIcon(host) {
+  const h=String(host||'').toLowerCase();
+  for(const [domain,brand] of Object.entries(sourceBrands))if(h===domain||h.endsWith('.'+domain))return 'source-icons/'+brand+'.svg';
+  return h==='youtu.be'&&sourceBrands['youtube.com']?'source-icons/youtube.svg':'';
+}
+export function uniqueSourceHosts(sources,limit=3){
+  const seen=new Set(),result=[];
+  for(const s of sources||[]){if(!s.host||seen.has(s.host))continue;seen.add(s.host);result.push(s);if(result.length>=limit)break;}
+  return result;
+}
+export function sourceKind(s){return s.read?'Page retrieved':s.kind==='atlas'?'Atlas reference':'Search result';}

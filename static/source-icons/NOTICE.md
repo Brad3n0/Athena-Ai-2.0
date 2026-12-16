@@ -1,0 +1,1 @@
+Brand SVG paths from [Simple Icons](https://github.com/simple-icons/simple-icons), distributed under CC0-1.0. Marks belong to their respective owners; used to identify sources. Colors adapted for legibility. No third-party favicon requests.

@@ -1,6 +1,6 @@
 // Athena AI — front-end app
 import { renderMarkdown, toSpeech } from './markdown.js';
-import { assistantPresentation, sourcesFromTools } from './v2_chat.js';
+import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=sources1';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js';
 import { installHelp } from './help_guide.mjs?v=10';
@@ -1259,7 +1259,7 @@ function messageEl(m, idx) {
       <div class="bubble">${escapeHtml(m.display ?? m.content)}</div>
       <div class="msg-actions">${m.time ? `<span class="time">${fmtTime(m.time)}</span>` : ''}<button data-msg-act="edit" title="Edit">${ICONS.edit}</button><button data-msg-act="copy" title="Copy">${ICONS.copy}</button></div></div>`;
   } else {
-    el.innerHTML = `${logoSvg('avatar')}<div class="body"><div class="content"></div><div class="msg-actions"></div></div>`;
+    el.innerHTML = `${logoSvg('avatar')}<div class="body"><div class="answer-source-header" hidden></div><div class="content"></div><div class="msg-actions"></div></div>`;
     updateAssistantEl(el, m);
   }
   return el;
@@ -1375,6 +1375,23 @@ function thinkingNow(thinking) {
 
 document.getElementById('messages').addEventListener('input',e=>updateCalculator(e.target));
 
+function sourceIconHtml(s){
+  const icon=sourceIcon(s.host);
+  return '<span class="source-favicon" aria-hidden="true">'+(icon?'<img src="'+escapeHtml(icon)+'" alt="" width="13" height="13" draggable="false">':escapeHtml((s.host||'?').charAt(0).toUpperCase()))+'</span>';
+}
+function paintSourceHeader(el,m,sources){
+  const header=el.querySelector('.answer-source-header');
+  if(!header)return;
+  if(state.settings.custom_v2_source_icons===false||!sources.length){header.hidden=true;header.replaceChildren();header._key='';return;}
+  const hosts=uniqueSourceHosts(sources,3);
+  const rotating=!!m.streaming&&hosts.length>1&&!motionOff()&&!state.status.gameguard?.protected;
+  const key=JSON.stringify([rotating,!!m.streaming,sources.length,hosts.map(s=>s.host)]);
+  if(header._key===key)return;
+  header._key=key;header.hidden=false;
+  header.innerHTML='<button type="button" class="source-pill" title="Show source links" aria-label="Show '+sources.length+' sources"><span class="source-icon-stack'+(rotating?' cycling':'')+'" style="--source-count:'+hosts.length+'">'+hosts.map((s,i)=>'<span class="source-icon-slot" style="--source-index:'+i+'">'+sourceIconHtml(s)+'</span>').join('')+'</span><span>'+(m.streaming?'Sources found':'Sources')+' · '+sources.length+'</span></button>';
+  header.querySelector('button').onclick=()=>{const details=el.querySelector('.answer-sources');if(details){details.open=!details.open;if(details.open)details.scrollIntoView({block:'nearest'});}};
+}
+
 function updateAssistantEl(el, m, displayParts = null) {
   const polished=assistantPresentation(state.mode,state.settings.persona,m);
   el.classList.toggle('assistant-polished',polished);
@@ -1394,9 +1411,10 @@ function updateAssistantEl(el, m, displayParts = null) {
     if (now) html += `<div class="think-live" aria-live="polite">${escapeHtml(now)}</div>`;
   }
   if (content) html += '<div class="md">'+(polished?renderAnswer(content,renderMarkdown,!!m.streaming):renderMarkdown(content))+'</div>';
-  const sources=polished&&!m.streaming?sourcesFromTools(m.tools):[];
+  const sources=polished?sourcesFromTools(m.tools,m.research):[];
+  paintSourceHeader(el,m,sources);
   if(sources.length){
-    html+='<details class="answer-sources"><summary>Sources · '+sources.length+'</summary><div class="answer-source-list">'+sources.map(s=>'<a href="'+escapeHtml(s.url)+'" target="_blank" rel="noopener noreferrer"><span class="source-host">'+escapeHtml(s.host)+' · '+(s.read?'Page retrieved':'Search result')+'</span><strong>'+escapeHtml(s.title)+'</strong></a>').join('')+'</div></details>';
+    html+='<details class="answer-sources"><summary>Sources · '+sources.length+'</summary><div class="answer-source-list">'+sources.map(s=>'<a href="'+escapeHtml(s.url)+'" target="_blank" rel="noopener noreferrer"><span class="source-host">'+sourceIconHtml(s)+escapeHtml(s.host)+' · '+escapeHtml(sourceKind(s))+'</span><strong>'+escapeHtml(s.title)+'</strong></a>').join('')+'</div></details>';
   }
   if (m.error) html += `<p class="error-text">⚠ ${escapeHtml(m.error)}</p>`;
   if (m.streaming && !content && !m.error && !stillThinking && !(m.tools || []).length && m.warming) {
@@ -2166,6 +2184,7 @@ function researchEvent(r, ev) {
     if (row) Object.assign(row, ev.title ? { title: ev.title } : {}, { status: ev.status, note: ev.note, n: ev.n, reason: ev.reason });
     else r.steps.push({ kind: 'read', id: ev.id, url: ev.url, title: ev.title, status: ev.status });
   } else if (ev.step === 'write') r.writing = true;
+  else if (ev.step === 'sources' && Array.isArray(ev.sources)) r.sources=ev.sources;
 }
 
 function researchHtml(m, el) {
@@ -3371,6 +3390,7 @@ async function saveSettings(patch) {
     state.settings = await api('/api/settings', json('PUT', patch));
     applyTheme();
     syncCapabilityMirrors();
+    if(Object.hasOwn(patch,'custom_v2_source_icons')&&!state.abort&&state.chat?.messages?.length)renderMessages();
   } catch (e) { toast(e.message, 'error'); syncCapabilityMirrors(); }
 }
 function syncCapabilityMirrors(){
