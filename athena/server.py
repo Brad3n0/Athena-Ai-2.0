@@ -526,7 +526,7 @@ def build_system_prompt(mode: str, settings: dict[str, Any], tools_on: bool, sel
             selected = v2_policy.recall(memories, recall_query, limit=20)
             if selected:
                 parts.append("Relevant saved facts (may be outdated; accept user corrections):\n" + "\n".join(f"- {m['text']}" for m in selected))
-    if settings.get("auto_learn", True) and (lessons := learning.prompt_section(settings.get("persona") or "assistant")):
+    if settings.get("auto_learn", True) and (lessons := learning.prompt_section(settings.get("persona") or "assistant", recall_query)):
         parts.append(lessons)
     parts.append("Maintain a consistent Athena identity across models. Be warm and natural without inventing personal experiences, emotions, memories, or completed work. State uncertainty and distinguish saved facts from guesses.")
     # Always: talk like a person, not a script
@@ -1962,25 +1962,29 @@ SKILL_NAMES = {"core": "Time & timers", "tasks": "Tasks", "memory": "Memory", "f
 @app.get("/api/brain")
 async def brain_map():
     """Everything in Athena's mind, for the 🧠 Brain view: memories, lessons, library, reflections and skills."""
-    from . import engine, reflect
+    from . import engine, reflect, v2_genesis, v2_skills
 
     settings = store.get_settings()
     groups: dict[str, int] = {}
     for t in enabled_tools(settings):
         groups[t.group] = groups.get(t.group, 0) + 1
     eng = engine.status()
-    lib = library._load()[-400:]
+    all_library = library._load()
+    lib = all_library[-400:]
+    saved_lessons = learning.list_lessons()
+    reflections = reflect.log()
     return {
+        "genesis": v2_genesis.snapshot(saved_lessons, reflections, len(all_library), len(v2_skills.SKILLS), settings.get("auto_learn", True)),
         "core": {"brain": eng["brain_name"] if eng["mode"] == "builtin" else "Ollama models",
                  "engine": "Athena's Brain" if eng["mode"] == "builtin" else "Ollama", "state": eng["state"],
                  "persona": settings.get("persona") or "assistant", "name": settings.get("user_name") or ""},
         "memories": [{"id": m["id"], "text": m["text"], "time": m.get("created")} for m in store.list_memories()],
         "lessons": [{"id": x["id"], "text": x["text"], "time": x.get("created"), "for": learning.lesson_persona(x) or "everyone",
-                     "source": x.get("source", "")} for x in learning.list_lessons()],
+                     "source": x.get("source", "")} for x in saved_lessons],
         "library": [{"id": x["id"], "text": f"{x.get('topic', '')}: {x.get('text', '')[:300]}", "topic": x.get("topic", ""),
                      "kind": x.get("kind", ""), "time": x.get("time")} for x in lib],
         "reflections": [{"id": r.get("date"), "text": r.get("summary") or "", "time": r.get("time"), "lessons": r.get("lessons", [])}
-                        for r in reflect.log()],
+                        for r in reflections],
         "skills": [{"id": g, "text": f"{SKILL_NAMES.get(g, g)}: {n} tool{'s' if n != 1 else ''}", "time": None}
                    for g, n in sorted(groups.items())],
     }

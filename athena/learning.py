@@ -80,8 +80,10 @@ def forget_everything() -> None:
     store._write(store.MEMORY_FILE, [])
 
 
-def prompt_section(persona: str = "") -> str:
-    lessons = [x for x in list_lessons() if lesson_persona(x) in ("", persona)][-25:]
+def prompt_section(persona: str = "", query: str = "") -> str:
+    from .v2_genesis import select_lessons
+
+    lessons = select_lessons([x for x in list_lessons() if lesson_persona(x) in ("", persona)], query)
     if not lessons:
         return ""
     return ("Lessons from this user's feedback about how they like answers (follow them):\n"

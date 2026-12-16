@@ -496,11 +496,27 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle, onFail
     const c = {brain:'Athena',engine:'Local',state:'unknown',persona:'assistant',...(data.core||{})};
     $b('sub').textContent = `${c.brain.toUpperCase()} · ${c.engine.toUpperCase()} · ${c.state === 'ready' || c.engine === 'Ollama' ? 'ONLINE' : c.state.toUpperCase()}`;
     const count = (k) => (data[k] || []).length;
+    const genesisWasOpen = $b('stats').querySelector('[data-genesis]')?.open || false;
     $b('stats').innerHTML = '<button type="button" class="bs-head" title="Show or hide">VITALS <i>▾</i></button>' + [['MEMORIES', count('memories'), 'about'], ['LESSONS', count('lessons'), 'lessons'],
       ['LIBRARY', count('library'), 'library'], ['REFLECTIONS', count('reflections'), 'reflections'],
       ['SKILLS', count('skills'), 'skills'], ['LINKS', map.links.length, null]]
       .map(([k, n, cl]) => `<div class="bs-row"${cl ? ` style="--c:${rgba(theme.clusters[cl], 1)}"` : ''}><span>${k}</span><b>${n}</b></div>`).join('') +
       `<div class="bs-row"><span>PERSONALITY</span><b>${esc(c.persona.toUpperCase())}</b></div>`;
+    const g = data.genesis;
+    if (g) {
+      const details = document.createElement('details');
+      details.dataset.genesis = '';
+      details.open = genesisWasOpen;
+      details.style.cssText = 'margin-top:8px;max-height:175px;overflow:auto;line-height:1.5';
+      details.innerHTML = '<summary style="cursor:pointer">GENESIS · ' + (g.enabled ? 'LEARNING' : 'PAUSED') + '</summary>' +
+        [['CORRECTION LESSONS',g.correction_lessons],['FEEDBACK LESSONS',g.positive_feedback+g.negative_feedback],
+         ['REFLECTION LESSONS',g.reflection_lessons],['KNOWLEDGE ENTRIES',g.knowledge_entries],['BUILT-IN WORKFLOWS',g.built_in_workflows]]
+          .map(([k,n]) => '<div class="bs-row"><span>'+esc(k)+'</span><b>'+esc(n)+'</b></div>').join('') +
+        (g.recent||[]).map(x=>'<div style="margin-top:5px;overflow-wrap:anywhere">'+esc(x.text)+'</div>').join('') +
+        (g.suggestions||[]).map(x=>'<div style="margin-top:5px;opacity:.8;overflow-wrap:anywhere">'+esc(x)+'</div>').join('') +
+        '<div style="margin-top:5px;opacity:.7">Saved guidance, not model training or verified fixes.</div>';
+      $b('stats').appendChild(details);
+    }
     $b('legend').innerHTML = Object.entries(CLUSTERS).map(([k, cl]) =>
       `<button type="button" data-cl="${k}" class="${view.hidden.has(k) ? 'off' : ''}" style="--c:${rgba(theme.clusters[k], 1)}">${cl.label}</button>`).join('');
     updateTime();

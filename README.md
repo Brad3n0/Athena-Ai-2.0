@@ -230,3 +230,7 @@ Open Study mode → Study Center (or /study). Enter a topic or paste/attach note
 Use /calc for verified arithmetic without model inference, /game or /dashboard for existing HTML previews, and /translate for local model translation. Self-edit checks now include Python regression tests and .mjs syntax checks, and self-workspace edits still ask for approval even in an auto-approved chat. Document organization, research, memory and voice remain under their existing permissions.
 
 File management: /organize-preview shows planned moves without changing files; /backup-docs creates a dated local ZIP of selected documents, limited to 200 files and 100 MiB. No automatic personal-document backups are enabled; existing daily Athena data backups are unchanged.
+
+
+### Athena Genesis — evolution foundation
+Genesis reuses relevant older persona-scoped lessons alongside recent feedback (at most 25 total), without another model or inference call. Open Athena's Brain → Vitals → Genesis for actual saved correction/feedback/reflection counts, knowledge entries, built-in workflows, and recent guidance. Existing memory and lesson deletion controls still apply; no duplicated memory store, training, autonomous code edits or new background worker. The existing `/superpowers` Code workflow is retained. This is a first evolution foundation, not automatic neural-network improvement; Windows UI and live-model behavior require testing.
