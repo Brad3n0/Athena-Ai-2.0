@@ -7,7 +7,7 @@ import re
 import time
 import threading
 from datetime import datetime,timedelta
-from . import store,events,v2_gmail
+from . import store,events,v2_gmail,v2_oauth
 _lock=threading.Lock()
 _stop=threading.Event()
 _refresh=threading.Event()
@@ -20,9 +20,10 @@ def snapshot():
     settings=store.get_settings()
     outlook_enabled=bool(settings.get("custom_v2_outlook_read",False))
     gmail_accounts=v2_gmail.accounts()
-    enabled=outlook_enabled or bool(gmail_accounts)
+    oauth = v2_oauth.snapshot()
+    enabled=outlook_enabled or bool(gmail_accounts) or bool(oauth["accounts"])
     with _lock:
-        return {"enabled":enabled, "outlook_enabled":outlook_enabled, "gmail_accounts":gmail_accounts,"all_accounts":bool(settings.get("custom_v2_outlook_all_accounts",False)),
+        return {"enabled":enabled, "outlook_enabled":outlook_enabled, "gmail_accounts":gmail_accounts, "oauth":oauth,"all_accounts":bool(settings.get("custom_v2_outlook_all_accounts",False)),
                 "watch":str(settings.get("custom_v2_outlook_watch",""))[:500],
                 **(_state if enabled else {"status":"Not connected","mail":[],"agenda":[],"checked":None,"accounts":[]})}
 
@@ -120,8 +121,9 @@ def poll():
     global _state,_seen
     settings=store.get_settings()
     gmail_accounts=v2_gmail.accounts()
+    oauth_accounts=v2_oauth.snapshot()["accounts"]
     outlook_enabled=bool(settings.get("custom_v2_outlook_read",False))
-    if not outlook_enabled and not gmail_accounts:
+    if not outlook_enabled and not gmail_accounts and not oauth_accounts:
         with _lock:
             _state={"status":"Not connected","mail":[],"agenda":[],"checked":None,"accounts":[]}
             _seen=None
@@ -146,15 +148,30 @@ def poll():
             connected.append(address)
         except Exception:
             issues.append(address+": could not check Gmail. Check your app password or connection.")
+    for account in oauth_accounts:
+        address = account["address"]
+        if settings.get("offline_mode"):
+            issues.append(address+": offline")
+            continue
+        try:
+            fresh = v2_oauth.read_unread(account["id"])
+            # Prefer the direct OAuth mailbox if it is also in classic Outlook or direct IMAP.
+            mail = [m for m in mail if m.get("account","").casefold() != address.casefold()]
+            mail.extend(fresh)
+            connected.append(address)
+        except Exception:
+            issues.append(address+": OAuth inbox check failed. Reconnect if consent expired.")
     # Do not publish results from accounts disconnected while the check was running.
     active_gmail=set(v2_gmail.accounts())
+    active_oauth={a["address"] for a in v2_oauth.snapshot()["accounts"]}
+    original_oauth={a["address"] for a in oauth_accounts}
     outlook_still_enabled=bool(store.get_settings().get("custom_v2_outlook_read",False))
-    allowed=set(connected) - (set(gmail_accounts)-active_gmail)
+    allowed=set(connected) - ((set(gmail_accounts)-active_gmail) | (original_oauth-active_oauth))
     if not outlook_still_enabled:
-        allowed &= active_gmail
+        allowed &= active_gmail | active_oauth
     mail=[m for m in mail if m.get("account") in allowed]
     agenda=[a for a in agenda if a.get("account") in allowed]
-    connected=[a for a in connected if a in allowed]
+    connected=list(dict.fromkeys(a for a in connected if a in allowed))
     status=("Connected · "+str(len(connected))+" mailbox(es)" if connected else "No mailbox checked")
     if issues:
         status += " · " + " ".join(issues)

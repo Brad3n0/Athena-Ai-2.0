@@ -5,6 +5,7 @@ installDiagramStudio();
 const $ = id => document.getElementById(id);
 const dialog = $('v2Workspace');
 let timer = null, refreshing = false, submitting = false, setting = false, guardDirty=false, echoDirty=false;
+let oauthInfo={configured:{},accounts:[],available:false}, oauthFlow=null;
 async function api(path, method = 'GET', data) {
   const response = await fetch('/api/' + path, {
     method, credentials: 'same-origin',
@@ -266,6 +267,21 @@ function renderDay(day){
 
     for(const r of o.mail){const item=node('div','');item.className='echo-item';item.append(node('strong',(r.important?'Watched · ':'')+r.subject),node('p',(r.account?r.account+' · ':'')+r.sender+' · '+r.received));m.append(item);}
   }
+  oauthInfo=o.oauth||{configured:{},accounts:[],available:false};
+  const ready=$('echoOAuthReady');
+  if(ready)ready.textContent=!oauthInfo.available?'OAuth requires Windows.':(oauthInfo.configured.google?'Google ready':'Google needs one-time registration')+' · '+(oauthInfo.configured.microsoft?'Microsoft ready':'Microsoft needs one-time registration');
+  const oauthAccounts=$('echoOAuthAccounts');
+  if(oauthAccounts&&changed(oauthAccounts,oauthInfo.accounts||[])){
+    oauthAccounts.replaceChildren();
+    for(const account of oauthInfo.accounts||[]){
+      const row=node('div','');row.className='echo-item';row.append(node('strong',(account.provider==='google'?'Google · ':'Microsoft · ')+account.address));
+      const button=node('button','Disconnect');button.type='button';button.className='ghost';
+      button.onclick=async()=>{if(!confirm('Disconnect '+account.address+' from Echo on this PC? You can also revoke access at the provider.'))return;try{
+        await api('v2/echo/oauth/account?account_id='+encodeURIComponent(account.id),'DELETE');message('OAuth account disconnected.');await refresh();
+      }catch(e){message(e.message);}};
+      row.append(button);oauthAccounts.append(row);
+    }
+  }
   const gmail=$('echoGmailAccounts');
   if(gmail&&changed(gmail,o.gmail_accounts||[])){
     gmail.replaceChildren();
@@ -314,4 +330,62 @@ $('echoConnectOutlook').onclick=async()=>{
 $('echoConnectGmail').onclick=()=>{
   $('echoGmailDetails').open=true;
   $('echoGmailAddress').focus();
+};
+
+function oauthNote(text, url){
+  const panel=$('echoOAuthStatus');panel.replaceChildren(node('p',text));
+  if(oauthFlow){const cancel=node('button','Cancel sign-in');cancel.type='button';cancel.className='ghost';cancel.onclick=async()=>{try{await api('v2/echo/oauth/cancel?flow_id='+encodeURIComponent(oauthFlow.flow_id),'POST',{});oauthNote('Cancelling sign-in…');}catch(e){oauthNote(e.message);}};panel.append(cancel);}
+  if(url){
+    try{
+      const parsed=new URL(url);
+      if(['https://accounts.google.com','https://login.microsoftonline.com'].includes(parsed.origin)){
+        const link=node('a','Open official sign-in page');link.href=parsed.href;link.target='_blank';link.rel='noopener noreferrer';panel.append(link);
+      }
+    }catch{}
+  }
+}
+async function oauthConnect(provider){
+  if(oauthFlow){oauthNote('Finish the existing provider sign-in first.');return;}
+  if(!oauthInfo.configured[provider]){
+    $('echoOAuthDeveloper').open=true;
+    oauthNote('Register Athena with '+(provider==='google'?'Google':'Microsoft')+' once below, then use Connect.');
+    $('echoOAuthDeveloper').scrollIntoView({block:'nearest'});
+    return;
+  }
+  const button=$(provider==='google'?'echoOAuthGoogle':'echoOAuthMicrosoft');button.disabled=true;
+  try{
+    oauthFlow=await api('v2/echo/oauth/start','POST',{provider});
+    oauthNote('Finish signing in and approving read-only access in your browser.',oauthFlow.authorization_url);
+    const flow=oauthFlow;
+    const poll=async()=>{
+      try{
+        const state=await api('v2/echo/oauth/status?flow_id='+encodeURIComponent(flow.flow_id));
+        if(state.status==='pending'){oauthNote(state.message,flow.authorization_url);setTimeout(poll,2000);return;}
+        oauthFlow=null;button.disabled=false;oauthNote(state.message+(state.address?' '+state.address:''));
+        if(state.status==='connected'){message('Mailbox authorized. Checking unread emails.');await refresh();}
+      }catch(e){oauthFlow=null;button.disabled=false;oauthNote(e.message);}
+    };
+    setTimeout(poll,1500);
+  }catch(e){oauthFlow=null;button.disabled=false;oauthNote(e.message);}
+}
+$('echoOAuthGoogle').onclick=()=>oauthConnect('google');
+$('echoOAuthMicrosoft').onclick=()=>oauthConnect('microsoft');
+$('echoOAuthGoogleConfig').onsubmit=async e=>{
+  e.preventDefault();
+  const input=$('echoOAuthGoogleFile');
+  try{
+    if(!input.files[0]||input.files[0].size>16000)throw Error('Select your downloaded Desktop OAuth client JSON (under 16 KB).');
+    await api('v2/echo/oauth/configure','POST',{provider:'google',registration:await input.files[0].text()});
+    oauthInfo.configured.google=true;oauthNote('Google registration saved. Click Connect Google.');await refresh();
+  }catch(error){oauthNote(error.message);}
+  finally{input.value='';}
+};
+$('echoOAuthMicrosoftConfig').onsubmit=async e=>{
+  e.preventDefault();
+  const input=$('echoOAuthMicrosoftId');
+  try{
+    await api('v2/echo/oauth/configure','POST',{provider:'microsoft',registration:input.value.trim()});
+    oauthInfo.configured.microsoft=true;oauthNote('Microsoft registration saved. Click Connect Microsoft.');await refresh();
+  }catch(error){oauthNote(error.message);}
+  finally{input.value='';}
 };
