@@ -31,21 +31,19 @@ echo.
 echo Checking GitHub for updates...
 echo Downloading the newest version...
 git fetch origin %BRANCH% || goto :fail
-rem Keep any changes Athena made to her own code ("fix yourself"): set them aside, update, then put them back.
+rem Preserve local code changes in a stash, but do not restore them over the new release.
+rem Ignored data and .venv are not touched.
 set "SELFCHANGES="
 git rev-parse -q --verify HEAD >nul 2>nul && (git diff --quiet HEAD || set "SELFCHANGES=1")
-if defined SELFCHANGES git stash push --include-untracked -q -m "Athena's own changes (before update.bat)"
-git reset -q --hard FETCH_HEAD || goto :fail
 if defined SELFCHANGES (
-  git stash apply -q >nul 2>nul && git stash drop -q >nul 2>nul && echo Athena's changes to her own code were kept.
-  if errorlevel 1 (
-    git reset -q --hard FETCH_HEAD
-    echo The update changed the same code Athena had changed herself, so her changes were set aside.
-  )
+  git stash push --include-untracked -q -m "Athena local changes before update" || goto :fail
+  echo Local code changes saved in Git stash; not reapplied over the update.
 )
+git reset -q --hard FETCH_HEAD || goto :fail
+git diff --quiet FETCH_HEAD -- athena static || goto :fail
 echo.
 echo Updated! Newest change:
-git log -1 --format="   %%s  (%%cr)"
+git log -1 --format="   %%h %%s  (%%cr)"
 echo.
 echo IMPORTANT: Quit Athena from its Windows system tray icon near the clock.
 echo Closing the window is not enough; the background server may still be running.
