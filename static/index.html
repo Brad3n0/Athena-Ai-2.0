@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-title" content="Athena" />
   <meta name="theme-color" content="#10151f" />
   <link rel="stylesheet" href="vendor/katex/katex.min.css" />
-  <link rel="stylesheet" href="style.css?v=source-icons2" />
+  <link rel="stylesheet" href="style.css?v=source-icons3" />
   <link rel="stylesheet" href="help_guide_v3.css?v=guide4" />
 </head>
 <body>
@@ -45,9 +45,6 @@
       <button type="button" class="side-link" data-unified-v2="v2TabEcho"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="6" transform="rotate(-30 12 12)"/></svg><span>Echo</span></button>
       <button type="button" class="side-link" data-unified-v2="v2TabStudio"><svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v5h5M8 12h8M8 16h8"/></svg><span>Studio &amp; files</span></button>
     </nav>
-    <div class="projects" id="projectList"></div>
-    <nav class="chat-list" id="chatList"></nav>
-
     <div class="sidebar-bottom">
       <div class="sidebar-performance" id="sidebarPerformance">
         <label for="sidebarPerfMode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 3 14h8l-1 8 11-13h-9z"/></svg> Performance mode</label>
@@ -76,8 +73,10 @@
         <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
         Lock Athena
       </button>
-      <div class="status" id="status"><span class="dot"></span><span id="statusText">Connecting…</span></div>
     </div>
+    <div class="projects" id="projectList"></div>
+    <nav class="chat-list" id="chatList" aria-label="Chat history"></nav>
+    <div class="status" id="status"><span class="dot"></span><span id="statusText">Connecting…</span></div>
   </aside>
   <div class="scrim" id="scrim"></div>
 
@@ -559,7 +558,7 @@
           <label class="check capability-row"><span><b>Web access</b><small>Search and read online information.</small></span><input type="checkbox" id="setWeb" role="switch" /></label>
           <label class="cap-select"><span><b>Research mode</b><small>Online automatically falls back to local knowledge. Offline mode or disabled Web access always takes priority.</small></span><select data-setting="research_mode" aria-label="Research mode"><option value="online">Online</option><option value="offline">Offline</option></select></label>
           <label class="check capability-row"><span><b>Automatic web lookup</b><small>Check factual questions against live sources in ordinary chat.</small></span><input type="checkbox" data-setting="quick_web_lookup" data-default-on role="switch" /></label>
-          <label class="check capability-row"><span><b>Watch Deep Research</b><small>Open and scroll through sources in a separate Edge or Chrome window. Local PC only; paused by GameGuard.</small></span><input type="checkbox" data-setting="research_visible" role="switch" /></label>
+          <label class="check capability-row"><span><b>Watch Deep Research</b><small>Open and scroll through sources in a separate Edge or Chrome window. Local PC only; paused by GameGuard.</small></span><input type="checkbox" data-setting="research_visible" data-default-on role="switch" /></label>
           <label class="check capability-row"><span><b>Memory</b><small>Use saved facts in conversations.</small></span><input type="checkbox" id="setMemory" role="switch" /></label>
           <label class="check capability-row"><span><b>Image generation</b><small>Requires a compatible local image engine.</small></span><input type="checkbox" id="setImagesEnabled" role="switch" /></label>
           <label class="check capability-row"><span><b>Studio exports</b><small>Create Word, PowerPoint, Excel and PDF files.</small></span><input type="checkbox" data-setting="studio_enabled" data-default-on role="switch" /></label>
@@ -992,7 +991,21 @@
     <section class="v2-panel" id="v2EchoPanel" role="tabpanel" aria-labelledby="v2TabEcho" hidden>
       <div class="echo-heading"><div><h3>Echo · your day</h3><p class="v2-note">Your ongoing assistant · school, inbox, reminders and scheduled work.</p></div><button type="button" class="ghost" id="echoRefresh">Refresh</button></div>
       <div class="echo-dashboard"><section><h4>School &amp; calendar</h4><div id="echoAgenda">Loading…</div><form id="echoReminderForm"><input id="echoReminderText" aria-label="Reminder" placeholder="Assignment, exam or event" maxlength="300" required><input id="echoReminderAt" aria-label="Reminder date and time" type="datetime-local" required><button type="submit" class="ghost">Add reminder</button></form></section>
-      <section><h4>Inbox</h4><div id="echoMail">Not connected</div><label class="check"><input type="checkbox" id="echoOutlook"> Connect running classic Outlook (read-only)</label><label class="check"><input type="checkbox" id="echoAllAccounts"> Include all signed-in Outlook accounts, including school and personal mail</label><label>Watch for subjects or senders<input id="echoWatch" maxlength="500" placeholder="Advisor, exam, assignment, financial aid"></label><button type="button" class="ghost" id="echoSaveConnections">Save connection &amp; watches</button><p class="v2-note">Add your school or personal account in classic Outlook first, then opt in here. Gmail works if available in that Outlook profile. No direct Gmail, new Outlook or Canvas sign-in. Reads unread subjects, senders and upcoming events only; checks pause while gaming or Echo is paused.</p></section></div>
+      <section><h4>Inbox &amp; connected accounts</h4><div id="echoMail" aria-live="polite">Not connected</div>
+        <details open><summary>Microsoft 365 / Outlook (school or personal)</summary>
+          <p class="v2-note">Sign into your accounts in classic Outlook first. Echo uses that signed-in profile; no password is shared with Athena.</p>
+          <label class="check"><input type="checkbox" id="echoOutlook"> Connect classic Outlook</label>
+          <label class="check"><input type="checkbox" id="echoAllAccounts"> Include all signed-in Outlook accounts</label>
+        </details>
+        <details><summary>Personal Gmail</summary>
+          <p class="v2-note">Prefer connecting Gmail through classic Outlook. Direct Gmail is optional and requires <a href="https://support.google.com/accounts/answer/185833" target="_blank" rel="noopener noreferrer">a Google app password</a> (not your usual password). Stored only in Windows Credential Manager; app passwords are not OAuth-scoped.</p>
+          <div id="echoGmailAccounts"></div>
+          <form id="echoGmailForm"><label>Gmail address<input type="email" id="echoGmailAddress" placeholder="you@gmail.com" required maxlength="160" autocomplete="off"></label><label>Google app password<input type="password" id="echoGmailPassword" required maxlength="40" autocomplete="new-password"></label><button type="submit" class="ghost" id="echoGmailConnect">Connect Gmail</button></form>
+        </details>
+        <label>Watch for subjects or senders<input id="echoWatch" maxlength="500" placeholder="Advisor, exam, assignment, financial aid"></label>
+        <button type="button" class="ghost" id="echoSaveConnections">Save connections &amp; watches</button>
+        <p class="v2-note">Read-only inbox headers, watched-email notifications, and Outlook calendar. Refreshes every five minutes, pausing while gaming. Ask “Give me my Echo briefing” in chat.</p>
+      </section></div>
       <section class="athena-skill-panel"><h3>Reviewed workflows</h3><p class="muted small">Run four sequential specialist passes with your existing local model. GameGuard can pause the work. No shell commands or parallel agents.</p><button type="button" class="ghost" id="echoReviewedNew">New reviewed workflow</button></section>
       <h3>Your Echoes</h3>
       <p class="v2-note">Persistent agents run one scheduled occurrence at a time, keep their own instructions and optional memory, and wait for GameGuard. Research Echoes search only the exact public query you approve; system Echoes sample CPU and RAM. No general command execution. Pausing or deleting stops future occurrences, not a task already running.</p>
@@ -1028,7 +1041,7 @@
     </div>
   </form>
 </dialog>
-<script type="module" src="app.js?v=orb7-skills4-perf1-study2-abilities2-research3"></script>
-<script type="module" src="v2.js?v=skills3"></script>
+<script type="module" src="app.js?v=orb7-skills4-perf1-study2-abilities2-research4"></script>
+<script type="module" src="v2.js?v=echo4"></script>
 </body>
 </html>

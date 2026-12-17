@@ -841,7 +841,7 @@ async def chat(request: Request):
     from . import routines as routines_mod
 
     if body.get("research") and mode != "voice" and not no_tools and history and history[-1]["role"] == "user":
-        visible = (settings.get("research_visible", False) and settings.get("pc_enabled", True)
+        visible = (settings.get("research_visible", True) and settings.get("pc_enabled", True)
                    and _from_this_pc(request))
         return StreamingResponse(_research_stream(model, mode, settings, history, extra_prompt, think, visible=visible),
                                  media_type="application/x-ndjson")
@@ -1611,17 +1611,94 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
     notes = ""
     research_mode = "offline"
     view = None
-    try:
-        if visible and not quick and not settings.get("offline_mode") and settings.get("web_enabled", True) and settings.get("research_mode") != "offline":
-            from .research_view import ResearchView
-            if not any(await run_in_threadpool(v2_service.protection)):
-                view = ResearchView()
+    browser_status = ""
+    last_browser_status = ""
+    fallback_reason = ""
+    first_browser_results = None
+    online_allowed = not settings.get("offline_mode") and settings.get("web_enabled", True) and settings.get("research_mode") != "offline"
+
+    async def close_view(message):
+        nonlocal view, browser_status
+        browser_status = message
+        if view is not None:
+            try:
+                await view.close()
+            except Exception:
+                pass
+            view = None
+
+    async def search_with_view(query, limit):
+        from . import web
+        result_task = asyncio.create_task(web.search(client, query, limit=limit))
+        rows = []
+        try:
+            if view:
+                if any(await run_in_threadpool(v2_service.protection)):
+                    await close_view("Visible browser paused by GameGuard.")
+                else:
+                    try:
+                        if first_browser_results is not None and query == question[:200]:
+                            rows = first_browser_results
+                        else:
+                            rows = await view.search(query)
+                    except Exception as exc:
+                        await close_view(f"Visible browser stopped ({type(exc).__name__}); continuing with web providers.")
+            result = await result_task
+        finally:
+            if not result_task.done():
+                result_task.cancel()
+                await asyncio.gather(result_task, return_exceptions=True)
+        if rows:
+            rows = [r for r in rows if research._usable(r.get("url", ""), set())]
+            if rows and not result.get("results"):
+                return {"results": rows[:limit], "provider": "Visible browser (Google)", "attempts": result.get("attempts", []) + ["Visible browser: live results"]}
+        return result
+
+    async def read_with_view(url):
+        if view:
+            if any(await run_in_threadpool(v2_service.protection)):
+                await close_view("Visible browser paused by GameGuard.")
             else:
-                yield _event("research", step="browser", message="Visible browser paused by GameGuard.")
+                try:
+                    return await view.visit(url)
+                except Exception as exc:
+                    await close_view(f"Visible browser stopped ({type(exc).__name__}); continuing with web providers.")
+        return None
+
+    try:
+        if not quick:
+            if not online_allowed:
+                browser_status = "Visible browser not opened: offline or web access disabled."
+            elif not visible:
+                browser_status = "Visible browser is off (Watch Deep Research, Computer control, or local-PC requirement)."
+            elif any(await run_in_threadpool(v2_service.protection)):
+                browser_status = "Visible browser paused by GameGuard."
+            else:
+                from .research_view import ResearchView
+                view = ResearchView()
+                browser_status = "Opening the research browser…"
+            yield _event("research", step="browser", message=browser_status)
+            last_browser_status = browser_status
+            if view:
+                try:
+                    await view.start()
+                    browser_status = "Research browser open. Watch searches and page visits."
+                    yield _event("research", step="browser", message=browser_status)
+                    first_browser_results = await view.search(question[:200])
+                except Exception as exc:
+                    await close_view(f"Visible browser could not open ({type(exc).__name__}); continuing with web providers.")
+                yield _event("research", step="browser", message=browser_status)
+                last_browser_status = browser_status
         events = (research.quick_lookup(client, question, settings) if quick else
                   research.run_hybrid(client, OLLAMA, model, ka, question, context,
-                                      datetime.now().strftime("%A, %B %d, %Y"), settings))
+                                      datetime.now().strftime("%A, %B %d, %Y"), settings,
+                                      search_fn=search_with_view, view_page=read_with_view, initial_query=first_browser_results is not None))
         async for ev in events:
+            if browser_status != last_browser_status:
+                yield _event("research", step="browser", message=browser_status)
+                last_browser_status = browser_status
+            if ev["step"] == "mode" and ev["mode"] == "offline":
+                fallback_reason = ev.get("reason", "")
             if ev["step"] == "sources":
                 sources, notes = ev["sources"], ev["notes"]
                 research_mode = ev["mode"]
@@ -1631,16 +1708,6 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
                 yield _event("research", step="write", count=len(sources))
                 continue
             yield _event("research", **ev)
-            if view and ev["step"] == "read" and ev["status"] == "reading":
-                try:
-                    if any(await run_in_threadpool(v2_service.protection)):
-                        raise RuntimeError("GameGuard activated")
-                    if await view.visit(ev["url"]):
-                        yield _event("research", step="browser", message="Watching research in the separate browser window.")
-                except Exception:
-                    await view.close()
-                    view = None
-                    yield _event("research", step="browser", message="Visible browser unavailable or paused; continuing research here.")
     except httpx.ConnectError:
         yield _event("error", message=f"Can't reach Ollama at {OLLAMA}. Is the Ollama app running?")
         return
@@ -1649,7 +1716,7 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
         return
     finally:
         if view is not None:
-            await view.close()
+            await close_view("Research browser closed.")
     system = build_system_prompt(mode, settings, False) + extra_prompt + "\n\n" + time_note()["content"]
     messages = [{"role": "system", "content": system},
                 *[{"role": m["role"], "content": m["content"][:2000]} for m in history[-5:-1]],
@@ -1662,7 +1729,7 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
     if research_mode == "offline":
         notice = ("Using saved research or indexed documents and local model knowledge. Information may be outdated."
                   if sources else "No matching saved sources; using local model knowledge only. Current facts cannot be verified.")
-        yield _event("token", content=f"**Offline research** — {notice}\n\n")
+        yield _event("token", content=f"**{'Web lookup fallback' if online_allowed else 'Offline research'}** — {fallback_reason} {notice}\n\n")
     for _attempt in range(2):
         async with client.stream("POST", f"{OLLAMA}/api/chat", json=payload) as resp:
             if resp.status_code != 200:

@@ -185,9 +185,13 @@ class HybridResearchTests(unittest.IsolatedAsyncioTestCase):
                     return [json.loads(x) async for x in server._research_stream(
                         "mock", "assistant", self.settings, [{"role": "user", "content": QUESTION}], "", None, visible=True)]
         with patch("athena.research_view.ResearchView") as view, patch("athena.v2_service.protection", return_value=(False, False)):
-            view.return_value.visit = AsyncMock(return_value=True)
+            view.return_value.start = AsyncMock()
+            view.return_value.search = AsyncMock(return_value=[])
+            view.return_value.visit = AsyncMock(return_value={"url": URL, "title": "Pokemon", "content": NOTE * 5})
             view.return_value.close = AsyncMock()
             self.check_answer(await run(), "online")
+            view.return_value.start.assert_awaited_once()
+            view.return_value.search.assert_awaited()
             view.return_value.visit.assert_awaited_with(URL)
             view.return_value.close.assert_awaited_once()
         with patch("athena.research_view.ResearchView") as view, patch("athena.v2_service.protection", return_value=(True, False)):
@@ -198,6 +202,40 @@ class HybridResearchTests(unittest.IsolatedAsyncioTestCase):
             self.check_answer(await run(), "offline")
             view.assert_not_called()
 
+
+
+    async def test_provider_failure_uses_independent_live_results(self):
+        def handler(req):
+            if "duckduckgo.com" in req.url.host:
+                return httpx.Response(403)
+            if req.url.host == "www.bing.com":
+                return httpx.Response(200, text='<rss><channel><item><title>UNO Splash</title><link>https://example.com/uno</link><description>Water resistant card game</description></item></channel></rss>')
+            if req.url.path == "/w/api.php":
+                return httpx.Response(200, json={"query":{"search":[{"title":"Uno (card game)", "snippet":"A card game"}]}})
+            return httpx.Response(200, text=PAGE, headers={"content-type":"text/html"})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            result = await web.search(client, "What is UNO Splash?")
+            self.assertEqual(result["provider"], "Bing + Wikipedia")
+            self.assertEqual(len(result["results"]), 2)
+            self.assertIn("DuckDuckGo: HTTP 403", result["attempts"])
+            events = [ev async for ev in research.quick_lookup(client, "What is UNO Splash?", self.settings)]
+            self.assertEqual(events[-1]["mode"], "online")
+            self.assertEqual(len(events[-1]["sources"]), 2)
+            self.assertTrue(any(e["step"]=="read" for e in events))
+
+    async def test_visible_browser_is_search_fallback_when_all_http_providers_fail(self):
+        self.fail_web = True
+        with patch("athena.research_view.ResearchView") as view, patch("athena.v2_service.protection", return_value=(False, False)):
+            view.return_value.start = AsyncMock()
+            view.return_value.search = AsyncMock(return_value=[{"url":URL,"title":"Pokemon","snippet":NOTE}])
+            view.return_value.visit = AsyncMock(return_value={"url":URL,"title":"Pokemon","content":NOTE*5})
+            view.return_value.close = AsyncMock()
+            async with httpx.AsyncClient(transport=httpx.MockTransport(self.handler)) as client:
+                with patch.object(server, "client", client):
+                    events = [json.loads(x) async for x in server._research_stream(
+                        "mock","assistant",self.settings,[{"role":"user","content":QUESTION}],"",None,visible=True)]
+            self.assertTrue(self.check_answer(events,"online"))
+            self.assertTrue(any(e.get("provider")=="Visible browser (Google)" for e in events))
 
 
 if __name__ == "__main__":

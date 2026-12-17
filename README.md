@@ -14,7 +14,7 @@ Designed for privacy, everyday productivity and gaming.
 | **Genesis** | Learns from your feedback, remembers lessons and tracks her progress. |
 | **Atlas** | Finds useful programming resources, technical guides and reference links. |
 | **GameGuard** | Reduces background activity and frees unused model memory while gaming. |
-| **Echo** | Handles scheduled reminders, drafts and document tasks while Athena is running. |
+| **Echo** | Scheduled reminders, tasks, connected inbox monitoring and daily briefings. |
 | **Studio** | Creates Word, PowerPoint, Excel and PDF files. |
 | **Superpowers** | Helps plan, debug, test and review code. |
 | **Voice assistant** | Talk naturally, use "Hey Athena" and open the voice orb. |
@@ -68,12 +68,14 @@ These are approximate targets. AMD and NVIDIA GPUs are supported by the built-in
 - **Atlas:** Open Brain → Vitals → Atlas → Refresh sources to build the local resource index.
 - **Voice:** Open Settings → Voice to enable "Hey Athena."
 - **Performance:** Choose Auto, Gaming, Productivity or Idle from the sidebar.
-- **Research:** Choose Online or Offline in Settings → Capabilities → Research mode, then use Research in chat. Online refreshes source notes on demand; Offline mode and disabled Web access always take priority. Ordinary factual questions also use a lightweight automatic web lookup with rotating source icons (toggle Automatic web lookup). Enable Watch Deep Research to follow page visits and scrolling in an isolated Edge/Chrome window on your PC; GameGuard suppresses it during protected activity.
+- **Research:** Choose Online or Offline in Settings → Capabilities → Research mode, then use Research in chat. Online refreshes source notes on demand; Offline mode and disabled Web access always take priority. Ordinary factual questions also use a lightweight automatic web lookup with rotating source icons (toggle Automatic web lookup). Online tries DuckDuckGo, then independent Bing and Wikipedia results if needed. Watch Deep Research opens an isolated Edge/Chrome window from the beginning, can use real rendered search results as a fallback, and reads and scrolls pages. GameGuard suppresses the browser during protected activity.
 - **Updates:** Open Settings → Privacy & system → Updates, or run `update.bat`.
 
 ## Development status
 
 Athena is actively being developed. Some features, including Windows voice activation, document exports, the latest interface changes and gaming performance, still need real-PC testing. Atlas stores reference links rather than entire websites, and Genesis does not automatically retrain models or rewrite its own code.
+
+**Email:** Open Echo → Inbox & connected accounts. Microsoft 365/school and other accounts can be added to classic Outlook first; Athena uses its signed-in profile. Optional personal Gmail connects using a Google app password stored in Windows Credential Manager (not settings or chat); Google prefers OAuth when available, and app passwords are not OAuth-scoped. Echo reads unread headers only and never marks messages read or sends mail.
 
 Live web research, updates and connected online services require internet access. Offline research uses local evidence and model knowledge, which may be outdated. Supported sensitive PC actions and self-edits retain approval controls.
 

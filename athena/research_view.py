@@ -8,7 +8,7 @@ import socket
 import subprocess
 import tempfile
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 import httpx
 
@@ -80,18 +80,50 @@ class ResearchView:
             await self.command("Page.enable")
         await asyncio.wait_for(connect_page(), 10)
 
-    async def visit(self, url: str):
+    async def evaluate(self, expression):
+        result = await self.command("Runtime.evaluate", {"expression": expression, "returnByValue": True})
+        return result.get("result", {}).get("value")
+
+    async def navigate(self, url):
         if not await public_url(url):
             return False
         if self.ws is None:
             await self.start()
-        await self.command("Page.navigate", {"url": url})
-        # Scroll the dedicated tab, never the user's foreground application.
-        await asyncio.sleep(1.2)
-        for _ in range(2):
-            await self.command("Runtime.evaluate", {"expression": "window.scrollBy(0, Math.round(innerHeight * 0.65))", "returnByValue": True})
-            await asyncio.sleep(.65)
+        result = await self.command("Page.navigate", {"url": url})
+        if result.get("errorText"):
+            raise RuntimeError(result["errorText"])
+        for _ in range(8):
+            await asyncio.sleep(.4)
+            if await self.evaluate("document.readyState === 'complete' && location.href !== 'about:blank'"):
+                break
         return True
+
+    async def search(self, query):
+        # Start on a real search page, so the user can see the query even if HTTP providers fail.
+        if not await self.navigate("https://www.google.com/search?" + urlencode({"q": query})):
+            return []
+        script = """Array.from(document.querySelectorAll('#search a')).filter(a => a.querySelector('h3'))
+          .slice(0, 12).map(a => ({url: a.href, title: a.querySelector('h3').innerText,
+          snippet: (a.closest('div.MjjYud')?.innerText || '').slice(0, 800)}))"""
+        for _ in range(4):
+            rows = await self.evaluate(script)
+            if rows:
+                candidates = [r for r in rows if isinstance(r, dict)][:8]
+                checks = await asyncio.gather(*(public_url(r.get("url", "")) for r in candidates))
+                return [r for r, ok in zip(candidates, checks) if ok]
+            await asyncio.sleep(.6)
+        return []
+
+    async def visit(self, url: str):
+        if not await self.navigate(url):
+            return None
+        for _ in range(2):
+            await self.evaluate("window.scrollBy({top: Math.round(innerHeight * 0.65), behavior: 'smooth'})")
+            await asyncio.sleep(.8)
+        page = await self.evaluate("({url:location.href,title:document.title,content:(document.querySelector('article,main')||document.body)?.innerText.slice(0,12000)||''})")
+        if isinstance(page, dict) and await public_url(page.get("url", "")):
+            return page
+        return None
 
     async def close(self):
         try:

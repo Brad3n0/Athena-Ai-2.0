@@ -1,6 +1,6 @@
 // Athena AI — front-end app
 import { renderMarkdown, toSpeech } from './markdown.js';
-import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=research3';
+import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=research4';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js';
 import { installHelp } from './help_guide.mjs?v=11';
@@ -2180,11 +2180,11 @@ function researchEvent(r, ev) {
   else if (ev.step === 'plan' || ev.step === 'gaps') r.steps.push({ kind: ev.step, queries: ev.queries });
   else if (ev.step === 'search') {
     const row = r.steps.find((x) => x.kind === 'search' && x.query === ev.query && x.status === 'running');
-    if (row) Object.assign(row, { status: ev.status, count: ev.results?.length ?? 0, error: ev.error, results: r.quick ? ev.results : undefined });
+    if (row) Object.assign(row, { status: ev.status, count: ev.results?.length ?? 0, error: ev.error, results: ev.results, provider: ev.provider, attempts: ev.attempts });
     else r.steps.push({ kind: 'search', query: ev.query, status: ev.status });
   } else if (ev.step === 'read') {
     const row = r.steps.find((x) => x.kind === 'read' && x.id === ev.id);
-    if (row) Object.assign(row, ev.title ? { title: ev.title, url: ev.url||row.url } : {}, { status: ev.status, note: ev.note, n: ev.n, reason: ev.reason });
+    if (row) Object.assign(row, ev.title ? { title: ev.title, url: ev.url||row.url } : {}, { status: ev.status, note: ev.note, n: ev.n, reason: ev.reason, source_kind: ev.source_kind });
     else r.steps.push({ kind: 'read', id: ev.id, url: ev.url, title: ev.title, status: ev.status });
   } else if (ev.step === 'write') r.writing = true;
   else if (ev.step === 'sources' && Array.isArray(ev.sources)) r.sources=ev.sources;
@@ -2197,8 +2197,8 @@ function researchHtml(m, el) {
   const live = m.streaming && !r.writing;
   // Open while she works; folds away once the report is done (click to look again).
   const box = el.querySelector('.research-box');
-  const open = m.streaming ? (box ? box.open : true) : box?.dataset.done ? box.open : false;
-  const label = r.quick ? (r.mode==='offline' ? 'Quick lookup · offline' : m.streaming ? 'Checking the web…' : `Web lookup · ${used} source${used===1?'':'s'}`) : r.mode === 'offline' ? (live ? 'Offline research · checking local knowledge…' : used ? `Offline research · ${used} local source${used === 1 ? '' : 's'}` : 'Offline research · local model knowledge') : live ? `Online research… ${reads.length ? `${used} source${used === 1 ? '' : 's'} so far` : 'planning'}`
+  const open = box ? box.open : true;
+  const label = r.quick ? (r.mode==='offline' ? 'Web lookup · local fallback' : m.streaming ? 'Checking the web…' : `Web lookup · ${used} source${used===1?'':'s'}`) : r.mode === 'offline' ? (live ? 'Offline research · checking local knowledge…' : used ? `Offline research · ${used} local source${used === 1 ? '' : 's'}` : 'Offline research · local model knowledge') : live ? `Online research… ${reads.length ? `${used} source${used === 1 ? '' : 's'} so far` : 'planning'}`
     : m.streaming ? `Writing the report from ${used} source${used === 1 ? '' : 's'}…`
     : `${r.mode==='online'?'Online research ·':'Researched'} ${used} source${used === 1 ? '' : 's'}${r.secs ? ` in ${r.secs >= 60 ? `${Math.floor(r.secs / 60)}m ${r.secs % 60}s` : `${r.secs}s`}` : ''}`;
   const icon = (st) => (st === 'running' || st === 'reading' ? '<span class="spin"></span>' : st === 'done' ? '<span class="ok">✓</span>' : '<span class="skip">–</span>');
@@ -2207,11 +2207,11 @@ function researchHtml(m, el) {
       return `<li class="plan"><b>${x.kind === 'plan' ? '🗺 Plan' : '🧩 Filling gaps'}</b><div>${x.queries.map((q) => `<span class="q">${escapeHtml(q)}</span>`).join('')}</div></li>`;
     }
     if (x.kind === 'search') {
-      return `<li>${icon(x.status)}<span>🔍 Searching <i>${escapeHtml(x.query)}</i>${x.status === 'done' ? ` <span class="muted small">· ${x.error ? escapeHtml(x.error) : `${x.count} result${x.count === 1 ? '' : 's'}`}</span>` : ''}</span></li>`;
+      return `<li>${icon(x.status)}<span>🔍 Searching <i>${escapeHtml(x.query)}</i>${x.status === 'done' ? ` <span class="muted small">· ${x.error ? escapeHtml(x.error) : `${x.count} result${x.count === 1 ? '' : 's'}${x.provider ? ' · '+escapeHtml(x.provider) : ''}`}</span>` : ''}${x.attempts?.length ? '<div class="muted small">'+x.attempts.map(escapeHtml).join(' · ')+'</div>' : ''}</span></li>`;
     }
     const tag = x.n ? `<span class="cite">[${x.n}]</span> ` : '';
     const note = x.note ? `<details class="note"><summary>What she found</summary><div class="md">${renderMarkdown(x.note)}</div></details>` : '';
-    return `<li class="${x.status === 'skip' ? 'skipped' : ''}">${icon(x.status)}<span>${tag}${x.status === 'reading' ? 'Reading ' : ''}<a href="${escapeHtml(x.url)}" target="_blank" rel="noopener">${escapeHtml(x.title || host(x.url))}</a> <span class="muted small">${escapeHtml(host(x.url))}${x.status === 'skip' ? ` · skipped: ${escapeHtml(x.reason || '')}` : ''}</span>${note}</span></li>`;
+    return `<li class="${x.status === 'skip' ? 'skipped' : ''}">${icon(x.status)}<span>${tag}${x.status === 'reading' ? 'Reading ' : x.source_kind==='search' ? 'Search snippet · ' : ''}<a href="${escapeHtml(x.url)}" target="_blank" rel="noopener">${escapeHtml(x.title || host(x.url))}</a> <span class="muted small">${escapeHtml(host(x.url))}${x.status === 'skip' ? ` · skipped: ${escapeHtml(x.reason || '')}` : ''}</span>${note}</span></li>`;
   }).join('');
   const pct = live ? Math.min(92, 8 + reads.filter((x) => x.status !== 'reading').length * 8) : 100;
   const localRows = r.mode==='offline' ? (r.reason ? `<li class="plan">${escapeHtml(r.reason)}</li>` : '') + (r.sources||[]).map(s=>`<li><span class="ok">✓</span><span>[${s.n}] ${escapeHtml(s.title)} <span class="muted small">· ${s.kind==='document'?'Indexed document':'Saved research'}${s.date?' · '+escapeHtml(s.date):''}</span></span></li>`).join('') : '';

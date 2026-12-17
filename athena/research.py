@@ -92,29 +92,34 @@ def _usable(url: str, seen: set[str]) -> bool:
 
 
 async def run(client: httpx.AsyncClient, ollama: str, model: str, keep_alive: Any, question: str, context: str,
-              today: str, *, save_sources: bool = True) -> AsyncIterator[dict[str, Any]]:
+              today: str, *, save_sources: bool = True, search_fn=None, view_page=None, initial_query=False) -> AsyncIterator[dict[str, Any]]:
     """Yields watch events ({"step": ...}), and finally {"step": "sources", "sources": [...], "notes": "..."}."""
     r = Researcher(client, ollama, model, keep_alive)
     yield {"step": "start", "question": question}
     queries = await r.plan(question, context, today)
+    if initial_query:
+        queries = [question[:200]] + [q for q in queries if q.casefold() != question[:200].casefold()][:4]
     yield {"step": "plan", "queries": queries}
 
     sources: list[dict[str, Any]] = []
     seen: set[str] = set()
     rows = [0]  # watch-panel row ids (every page tried); citation numbers only count pages that were used
     unavailable = False
+    failure = ""
 
     async def search_and_read(qs: list[str], budget: int) -> AsyncIterator[dict[str, Any]]:
-        nonlocal unavailable
+        nonlocal unavailable, failure
         # Search every query, then take the top results round-robin so each angle gets covered.
         found: list[list[dict[str, str]]] = []
         for q in qs:
             yield {"step": "search", "query": q, "status": "running"}
-            res = await web.search(client, q, limit=6)
+            res = await (search_fn(q, 6) if search_fn else web.search(client, q, limit=6))
             hits = [x for x in res.get("results", []) if _usable(x.get("url", ""), seen)]
             found.append(hits)
             yield {"step": "search", "query": q, "status": "done", "error": res.get("error"),
+                   "provider": res.get("provider"), "attempts": res.get("attempts", []),
                    "results": [{"title": x["title"], "url": x["url"]} for x in hits[:6]]}
+            failure = res.get("error", "")
             if res.get("unavailable"):
                 unavailable = True
                 break  # no repeated connection timeouts for subsequent queries
@@ -137,24 +142,35 @@ async def run(client: httpx.AsyncClient, ollama: str, model: str, keep_alive: An
                 rows[0] += 1
                 sid = rows[0]
                 yield {"step": "read", "id": sid, "url": hit["url"], "title": hit["title"], "status": "reading"}
-                page = await task
+                browser_page = await view_page(hit["url"]) if view_page else None
+                if isinstance(browser_page, dict) and len((browser_page.get("content") or "").strip()) >= 200:
+                    page = browser_page
+                else:
+                    page = await task
+                kind = "live"
                 if page.get("error") or len((page.get("content") or "").strip()) < 200:
-                    yield {"step": "read", "id": sid, "url": hit["url"], "status": "skip", "reason": page.get("error") or "Nothing to read"}
-                    continue
+                    snippet = hit.get("snippet", "").strip()
+                    if not snippet:
+                        yield {"step": "read", "id": sid, "url": hit["url"], "status": "skip", "reason": page.get("error") or "Nothing to read"}
+                        continue
+                    page = {"url": hit["url"], "title": hit["title"], "content": snippet}
+                    kind = "search"
                 note = await r.notes(question, page)
                 if not note:
                     yield {"step": "read", "id": sid, "url": hit["url"], "status": "skip", "reason": "Not relevant"}
                     continue
+                if kind == "search":
+                    note = "Search result snippet only (full page unavailable): " + note
                 url = page.get("url") or hit["url"]
                 if not _usable(url, set()):
                     continue
-                sources.append({"n": len(sources) + 1, "url": url, "title": (page.get("title") or hit["title"])[:140], "notes": note})
-                if save_sources:
+                sources.append({"n": len(sources) + 1, "url": url, "title": (page.get("title") or hit["title"])[:140], "notes": note, "kind": kind})
+                if save_sources and kind == "live":
                     try:
                         await asyncio.to_thread(library.from_research_source, question, sources[-1]["title"], url, note)
                     except Exception:
                         pass  # unavailable disk storage must not stop a live answer
-                yield {"step": "read", "id": sid, "url": url, "title": sources[-1]["title"], "status": "done", "n": sources[-1]["n"], "note": note[:600]}
+                yield {"step": "read", "id": sid, "url": url, "title": sources[-1]["title"], "status": "done", "n": sources[-1]["n"], "note": note[:600], "source_kind": kind}
         finally:
             for task in tasks:
                 if not task.done():
@@ -172,7 +188,7 @@ async def run(client: httpx.AsyncClient, ollama: str, model: str, keep_alive: An
                 yield ev
     notes = "\n\n".join(f"[{s['n']}] {s['title']} ({s['url']})\n{s['notes']}" for s in sources)
     yield {"step": "write", "count": len(sources)}
-    yield {"step": "sources", "sources": [{"n": s["n"], "url": s["url"], "title": s["title"], "kind": "live"} for s in sources], "notes": notes[:14000], "unavailable": unavailable}
+    yield {"step": "sources", "sources": [{"n": s["n"], "url": s["url"], "title": s["title"], "kind": s["kind"]} for s in sources], "notes": notes[:14000], "unavailable": unavailable, "error": failure}
 
 
 def should_lookup(question: str) -> bool:
@@ -224,7 +240,7 @@ async def quick_lookup(client, question, settings):
     yield {"step": "search", "query": question, "status": "running"}
     result = await web.search(client, question, limit=6)
     hits = [h for h in result.get("results", []) if _usable(h.get("url", ""), set())]
-    yield {"step": "search", "query": question, "status": "done", "results": hits, "error": result.get("error")}
+    yield {"step": "search", "query": question, "status": "done", "results": hits, "error": result.get("error"), "provider": result.get("provider"), "attempts": result.get("attempts", [])}
     picks = []
     hosts = set()
     for hit in hits:
@@ -234,26 +250,37 @@ async def quick_lookup(client, question, settings):
             picks.append(hit)
         if len(picks) == 3:
             break
-    pages = await asyncio.gather(*(web.read_page(client, h["url"]) for h in picks))
+    tasks = [asyncio.create_task(web.read_page(client, h["url"])) for h in picks]
     sources, notes = [], []
-    for hit, page in zip(picks, pages):
-        url = page.get("url") or hit["url"]
-        if not _usable(url, set()):
-            continue
-        content = (page.get("content") or "").strip()
-        retrieved = not page.get("error") and len(content) >= 200
-        evidence = content[:1800] if retrieved else hit.get("snippet", "").strip()
-        if not evidence:
-            continue
-        n = len(sources) + 1
-        title = (page.get("title") or hit["title"])[:140]
-        sources.append({"n": n, "url": url, "title": title, "kind": "live" if retrieved else "search"})
-        notes.append(f"[{n}] {title} ({url}) — {'retrieved page' if retrieved else 'search snippet only'}\n{evidence}")
+    try:
+        for sid, (hit, task) in enumerate(zip(picks, tasks), 1):
+            yield {"step": "read", "id": sid, "url": hit["url"], "title": hit["title"], "status": "reading"}
+            page = await task
+            url = page.get("url") or hit["url"]
+            if not _usable(url, set()):
+                continue
+            content = (page.get("content") or "").strip()
+            retrieved = not page.get("error") and len(content) >= 200
+            evidence = content[:1800] if retrieved else hit.get("snippet", "").strip()
+            if not evidence:
+                yield {"step": "read", "id": sid, "url": url, "status": "skip", "reason": "No useful page or snippet"}
+                continue
+            n = len(sources) + 1
+            title = (page.get("title") or hit["title"])[:140]
+            sources.append({"n": n, "url": url, "title": title, "kind": "live" if retrieved else "search"})
+            notes.append(f"[{n}] {title} ({url}) — {'retrieved page' if retrieved else 'search snippet only'}\n{evidence}")
+            yield {"step": "read", "id": sid, "url": url, "title": title, "status": "done", "n": n,
+                   "source_kind": "live" if retrieved else "search", "note": evidence[:400]}
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
     if sources:
         yield {"step": "sources", "mode": "online", "sources": sources, "notes": "\n\n".join(notes)}
     else:
         local, notes = await asyncio.to_thread(local_sources, question, settings)
-        yield {"step": "mode", "mode": "offline", "quick": True, "reason": "Live lookup unavailable; using local knowledge."}
+        yield {"step": "mode", "mode": "offline", "quick": True, "reason": result.get("error") or "No useful live pages or snippets were retrieved."}
         yield {"step": "sources", "mode": "offline", "sources": local, "notes": notes}
 
 
@@ -293,7 +320,7 @@ def local_sources(question: str, settings: dict[str, Any]) -> tuple[list[dict[st
 
 
 async def run_hybrid(client: httpx.AsyncClient, ollama: str, model: str, keep_alive: Any, question: str,
-                     context: str, today: str, settings: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
+                     context: str, today: str, settings: dict[str, Any], *, search_fn=None, view_page=None, initial_query=False) -> AsyncIterator[dict[str, Any]]:
     """Prefer live research, respecting the user's privacy settings; fall back without pretending to browse."""
     reason = ""
     if settings.get("offline_mode"):
@@ -305,13 +332,12 @@ async def run_hybrid(client: httpx.AsyncClient, ollama: str, model: str, keep_al
     else:
         yield {"step": "mode", "mode": "online"}
         async for ev in run(client, ollama, model, keep_alive, question, context, today,
-                            save_sources=settings.get("library_enabled", True)):
+                            save_sources=settings.get("library_enabled", True), search_fn=search_fn, view_page=view_page, initial_query=initial_query):
             if ev["step"] == "sources":
                 if ev["sources"]:
                     yield {**ev, "mode": "online"}
                     return
-                reason = ("The web search provider is unavailable." if ev.get("unavailable")
-                          else "No useful live sources could be retrieved.")
+                reason = ev.get("error") or "No useful live sources could be retrieved."
             elif ev["step"] != "write":  # the chosen evidence controls the writing status
                 yield ev
         # A tool outage or empty search is not a chat error; answer from local evidence instead.

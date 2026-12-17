@@ -1,11 +1,13 @@
 """Web abilities: search the internet (DuckDuckGo, no account needed) and read pages."""
 from __future__ import annotations
 
+import asyncio
 import html
+import xml.etree.ElementTree as ET
 import re
 from html.parser import HTMLParser
 from typing import Any
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import httpx
 
@@ -57,23 +59,66 @@ def parse_lite(page: str, limit: int = 8) -> list[dict[str, str]]:
     return results
 
 
+def parse_bing_rss(body: str, limit: int = 8) -> list[dict[str, str]]:
+    try:
+        root = ET.fromstring(body)
+    except ET.ParseError:
+        return []
+    return [{"title": _clean(item.findtext("title", "")), "url": item.findtext("link", "").strip(),
+             "snippet": _clean(item.findtext("description", ""))}
+            for item in root.findall("./channel/item")[:limit]
+            if item.findtext("link", "").startswith(("http://", "https://"))]
+
+
+def parse_wikipedia(data: dict, limit: int = 8) -> list[dict[str, str]]:
+    return [{"title": item["title"], "url": "https://en.wikipedia.org/wiki/" + quote(item["title"].replace(" ", "_")),
+             "snippet": _clean(item.get("snippet", ""))}
+            for item in data.get("query", {}).get("search", [])[:limit] if isinstance(item.get("title"), str)]
+
+
+def search_subject(query: str) -> str:
+    return re.sub(r"^(?:what (?:is|are|was|were)|who (?:is|was)|tell me about|look up|search (?:the web )?for)\s+",
+                  "", query.strip(), flags=re.I).rstrip("?!.")
+
+
 async def search(client: httpx.AsyncClient, query: str, limit: int = 8) -> dict[str, Any]:
+    """Try independent providers; a blocked search engine does not mean the PC is offline."""
     query = (query or "").strip()
     if not query:
         return {"error": "No search query"}
-    try:
-        resp = await client.post("https://html.duckduckgo.com/html/", data={"q": query}, headers=UA, timeout=8, follow_redirects=True)
-        results = parse_results(resp.text, limit) if resp.is_success else []
-        if not results:
-            resp = await client.get("https://lite.duckduckgo.com/lite/", params={"q": query}, headers=UA, timeout=8, follow_redirects=True)
-            results = parse_lite(resp.text, limit) if resp.is_success else []
-    except httpx.HTTPError as exc:
-        return {"error": f"Web search unavailable ({exc.__class__.__name__})", "unavailable": True}
-    if not resp.is_success:
-        return {"error": f"Search provider unavailable (HTTP {resp.status_code})", "unavailable": True}
-    if not results:
-        return {"error": "No results (the search engine may be rate-limiting; try again in a minute)"}
-    return {"query": query, "results": results}
+    attempts = []
+
+    async def attempt(name, url, parser, **kwargs):
+        try:
+            response = await client.get(url, headers=UA, timeout=5, follow_redirects=True, **kwargs)
+            if not response.is_success:
+                attempts.append(f"{name}: HTTP {response.status_code}")
+                return []
+            rows = parser(response)
+            attempts.append(f"{name}: {len(rows)} results" if rows else f"{name}: no usable results")
+            return rows
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError) as exc:
+            attempts.append(f"{name}: {type(exc).__name__}")
+            return []
+
+    results = await attempt("DuckDuckGo", "https://html.duckduckgo.com/html/",
+                            lambda r: parse_results(r.text, limit), params={"q": query})
+    if results:
+        return {"query": query, "results": results, "provider": "DuckDuckGo", "attempts": attempts}
+    # The HTML endpoint is often challenged, and its Lite endpoint shares the same provider.
+    # Independent RSS and encyclopedia APIs are more robust than retrying it indefinitely.
+    bing, wiki = await asyncio.gather(
+        attempt("Bing", "https://www.bing.com/search", lambda r: parse_bing_rss(r.text, limit),
+                params={"q": query, "format": "rss"}),
+        attempt("Wikipedia", "https://en.wikipedia.org/w/api.php", lambda r: parse_wikipedia(r.json(), min(limit, 3)),
+                params={"action": "query", "list": "search", "srsearch": search_subject(query),
+                        "srlimit": min(limit, 3), "format": "json"}))
+    if bing or wiki:
+        # Prefer general results, then add independent encyclopedia evidence.
+        combined = (bing[:max(1, limit-1)] + wiki) if bing and wiki else bing or wiki
+        return {"query": query, "results": combined[:limit], "provider": "Bing + Wikipedia" if bing and wiki else "Bing" if bing else "Wikipedia", "attempts": attempts}
+    return {"error": "No usable live results from DuckDuckGo, Bing or Wikipedia. The internet may still be connected.",
+            "unavailable": True, "attempts": attempts}
 
 
 class _TextExtractor(HTMLParser):

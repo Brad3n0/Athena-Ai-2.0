@@ -1800,3 +1800,8 @@ dialog::backdrop {transition:background-color 180ms ease,overlay 200ms allow-dis
 :root[data-gameguard="on"] .source-icon-stack.cycling,:root[data-adaptive="quiet"] .source-icon-stack.cycling {width:auto;height:auto;overflow:visible;}
 :root[data-gameguard="on"] .source-icon-stack.cycling .source-icon-slot,:root[data-adaptive="quiet"] .source-icon-stack.cycling .source-icon-slot {animation:none!important;position:relative;opacity:1;transform:none;}
 @media(prefers-reduced-motion:reduce){.source-icon-stack.cycling {width:auto;height:auto;overflow:visible;}.source-icon-stack.cycling .source-icon-slot {animation:none!important;position:relative;opacity:1;transform:none;}}
+
+/* Keep tools above the scrollable chat history, without changing Athena's visual theme. */
+.sidebar-bottom {flex:none; border-top:0; border-bottom:1px solid var(--border); padding-bottom:6px;}
+.chat-list {min-height:80px;}
+.sidebar {overflow-y:auto;}

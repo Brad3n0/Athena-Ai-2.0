@@ -23,8 +23,8 @@ export function sourcesFromTools(tools, research) {
     if(t.name==='read_webpage'&&r.url)add(r,true);
     if(t.name==='search_atlas'&&Array.isArray(r.results))for(const item of r.results.slice(0,8))add(item,false,'atlas');
   }
-  for(const item of research?.steps||[])if(item.kind==='read'&&item.status==='done'&&item.n)add(item,true);
-  if(research?.quick && research.mode!=='offline' && !Array.isArray(research.sources))for(const step of research.steps||[])if(step.kind==='search' && step.status==='done')for(const item of step.results||[])add(item,false);
+  for(const item of research?.steps||[])if(item.kind==='read'&&item.status==='done'&&item.n)add(item,item.source_kind!=='search');
+  if(research && research.mode!=='offline' && !Array.isArray(research.sources))for(const step of research.steps||[])if(step.kind==='search' && step.status==='done')for(const item of step.results||[])add(item,false);
   for(const item of research?.sources||[])add(item,!['saved','search'].includes(item.kind),item.kind==='saved'?'saved':item.kind==='search'?'search':'read');
   return [...found.values()].sort((a,b)=>Number(b.read)-Number(a.read)).slice(0,12);
 }

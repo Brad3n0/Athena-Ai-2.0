@@ -2,6 +2,13 @@
 
 What's new in Athena, newest first.
 
+## December 2026 — resilient research, organized sidebar and Echo inboxes
+
+- Independent DuckDuckGo, Bing and Wikipedia web providers, visible search-provider diagnostics and evidence fallback.
+- Deep Research opens its browser before planning, visits search pages, scrolls and uses rendered page contents when available. Research activity remains expanded after completion.
+- Sidebar tools and performance controls above chat history.
+- Echo supports multiple authenticated classic Outlook accounts and optional personal Gmail via Windows Credential Manager, watched-email notifications and read-only inbox briefings.
+
 ## December 2026 — visible research and automatic sources
 
 - Automatic factual web lookup in normal chat, with genuine source icons rotating during the answer, and offline fallback.

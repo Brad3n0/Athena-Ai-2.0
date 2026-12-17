@@ -258,13 +258,26 @@ function renderDay(day){
     for(const r of day.reminders){const item=node('div','');item.className='echo-item';item.append(node('strong',r.text),node('p',r.when));a.append(item);}
     for(const r of o.agenda){const item=node('div','');item.className='echo-item';item.append(node('strong',r.title),node('p',(r.account?r.account+' · ':'')+r.when));a.append(item);}
   }
-  if(changed(m,[o.status,o.mail,o.checked])){
+  if(changed(m,[o.status,o.mail,o.checked,o.accounts])){
     m.replaceChildren(node('p',o.status));
     if(o.checked)m.append(node('p','Last checked '+new Date(o.checked*1000).toLocaleTimeString()));
+    for(const account of o.accounts||[])m.append(node('p','Connected: '+account));
+    if(o.checked&&!o.mail.length)m.append(node('p','No unread emails in the last check.'));
+
     for(const r of o.mail){const item=node('div','');item.className='echo-item';item.append(node('strong',(r.important?'Watched · ':'')+r.subject),node('p',(r.account?r.account+' · ':'')+r.sender+' · '+r.received));m.append(item);}
   }
+  const gmail=$('echoGmailAccounts');
+  if(gmail&&changed(gmail,o.gmail_accounts||[])){
+    gmail.replaceChildren();
+    for(const address of o.gmail_accounts||[]){
+      const row=node('div','');row.className='echo-item';row.append(node('strong',address));
+      const button=node('button','Disconnect');button.type='button';button.className='ghost';
+      button.onclick=async()=>{if(!confirm('Disconnect '+address+' from Athena?'))return;try{await api('v2/echo/gmail?address='+encodeURIComponent(address),'DELETE');message('Gmail disconnected.');await refresh();}catch(e){message(e.message);}};
+      row.append(button);gmail.append(row);
+    }
+  }
   if(!echoDirty){
-    $('echoOutlook').checked=o.enabled;
+    $('echoOutlook').checked=o.outlook_enabled??o.enabled;
     $('echoAllAccounts').checked=!!o.all_accounts;
     $('echoWatch').value=o.watch||'';
   }
@@ -273,3 +286,14 @@ $('echoRefresh').onclick=async()=>{try{await api('v2/echo/refresh','POST',{});me
 for(const id of ['echoOutlook','echoAllAccounts','echoWatch'])$(id).oninput=()=>{echoDirty=true;};
 $('echoSaveConnections').onclick=async()=>{try{await api('v2/echo/outlook','POST',{enabled:$('echoOutlook').checked,all_accounts:$('echoAllAccounts').checked,watch:$('echoWatch').value});echoDirty=false;message('Echo connection preferences saved.');await refresh();}catch(e){message(e.message);}};
 $('echoReminderForm').onsubmit=async e=>{e.preventDefault();try{await api('v2/echo/reminder','POST',{text:$('echoReminderText').value,at:$('echoReminderAt').value});$('echoReminderText').value='';message('Reminder saved.');await refresh();}catch(e){message(e.message);}};
+
+$('echoGmailForm').onsubmit=async e=>{
+  e.preventDefault();
+  const address=$('echoGmailAddress'),secret=$('echoGmailPassword'),button=$('echoGmailConnect');
+  button.disabled=true;
+  try{
+    await api('v2/echo/gmail','POST',{address:address.value,app_password:secret.value});
+    address.value='';message('Gmail connected. Inbox refresh requested.');await refresh();
+  }catch(error){message(error.message);}
+  finally{secret.value='';button.disabled=false;}
+};

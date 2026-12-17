@@ -90,7 +90,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "adaptive_voice": True,  # her voice follows the mood (faster when excited, softer when you're down)
     "offline_mode": False,  # nothing reaches the internet (no web search, updates, YouTube, GitHub...)
     "quick_web_lookup": True,  # lightweight factual lookups in ordinary chat
-    "research_visible": False,  # opt-in separate research browser
+    "research_visible": True,  # visible browser for explicit Deep Research; can be disabled
     "research_mode": "online",  # online with local fallback | offline (research only)
     "sports_enabled": True,
     "brain_style": "athena",  # Athena's Brain view: athena, holo (Jarvis), constellation or armillary

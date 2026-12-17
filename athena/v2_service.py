@@ -539,6 +539,39 @@ class EchoConnection(BaseModel):
     all_accounts: bool = False
     watch: str = Field(default="", max_length=500)
 
+class GmailConnection(BaseModel):
+    address: str = Field(min_length=3, max_length=160)
+    app_password: str = Field(min_length=1, max_length=40)
+
+
+@router.post("/echo/gmail")
+async def echo_gmail(req: GmailConnection, request: Request):
+    from . import server, v2_gmail, v2_inbox
+    if not server._from_this_pc(request):
+        raise HTTPException(403, "Email connections must be configured on this PC.")
+    try:
+        address = await asyncio.to_thread(v2_gmail.connect, req.address, req.app_password)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except Exception:
+        raise HTTPException(400, "Could not securely connect Gmail using Windows Credential Manager.") from None
+    v2_inbox.request_refresh(reset=True)
+    return {"address": address}
+
+
+@router.delete("/echo/gmail")
+async def echo_gmail_disconnect(address: str, request: Request):
+    from . import server, v2_gmail, v2_inbox
+    if not server._from_this_pc(request):
+        raise HTTPException(403, "Email connections must be configured on this PC.")
+    try:
+        await asyncio.to_thread(v2_gmail.disconnect, address)
+    except Exception:
+        raise HTTPException(400, "Could not remove the Gmail connection.") from None
+    v2_inbox.request_refresh(reset=True)
+    return {"disconnected": True}
+
+
 @router.get("/echo/day")
 async def echo_day():
     from . import scheduler,v2_inbox
@@ -554,12 +587,14 @@ async def echo_reminder(req: EchoReminder):
         raise HTTPException(400,str(exc)) from exc
 
 @router.post("/echo/outlook")
-async def echo_outlook(req: EchoConnection):
-    from . import v2_inbox
+async def echo_outlook(req: EchoConnection, request: Request):
+    from . import v2_inbox, server
+    if not server._from_this_pc(request):
+        raise HTTPException(403, "Email connections must be configured on this PC.")
     store.update_settings({"custom_v2_outlook_read":req.enabled,
                            "custom_v2_outlook_all_accounts":req.all_accounts,
                            "custom_v2_outlook_watch":req.watch})
-    v2_inbox.request_refresh()
+    v2_inbox.request_refresh(reset=True)
     return {"enabled":req.enabled}
 
 @router.post("/echo/refresh")

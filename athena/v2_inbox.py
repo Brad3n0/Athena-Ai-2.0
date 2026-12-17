@@ -5,7 +5,7 @@ import re
 import time
 import threading
 from datetime import datetime,timedelta
-from . import store,events
+from . import store,events,v2_gmail
 _lock=threading.Lock()
 _stop=threading.Event()
 _refresh=threading.Event()
@@ -16,13 +16,20 @@ on_notice=None
 
 def snapshot():
     settings=store.get_settings()
-    enabled=bool(settings.get("custom_v2_outlook_read",False))
+    outlook_enabled=bool(settings.get("custom_v2_outlook_read",False))
+    gmail_accounts=v2_gmail.accounts()
+    enabled=outlook_enabled or bool(gmail_accounts)
     with _lock:
-        return {"enabled":enabled,"all_accounts":bool(settings.get("custom_v2_outlook_all_accounts",False)),
+        return {"enabled":enabled, "outlook_enabled":outlook_enabled, "gmail_accounts":gmail_accounts,"all_accounts":bool(settings.get("custom_v2_outlook_all_accounts",False)),
                 "watch":str(settings.get("custom_v2_outlook_watch",""))[:500],
                 **(_state if enabled else {"status":"Not connected","mail":[],"agenda":[],"checked":None,"accounts":[]})}
 
-def request_refresh():
+def request_refresh(*, reset=False):
+    global _state,_seen
+    if reset:
+        with _lock:
+            _state={"status":"Checking connections…","mail":[],"agenda":[],"checked":None,"accounts":[]}
+            _seen=None
     _refresh.set()
 
 def _read():
@@ -78,28 +85,52 @@ def _read():
                 continue
         if not accounts:
             raise RuntimeError("No accessible Outlook inboxes")
-        return mail,agenda
+        return mail,agenda,accounts
     finally:
         pythoncom.CoUninitialize()
 
 def poll():
     global _state,_seen
-    if not store.get_settings().get("custom_v2_outlook_read",False):
+    settings=store.get_settings()
+    gmail_accounts=v2_gmail.accounts()
+    outlook_enabled=bool(settings.get("custom_v2_outlook_read",False))
+    if not outlook_enabled and not gmail_accounts:
         with _lock:
-            _state={"status":"Not connected","mail":[],"agenda":[],"checked":None}
+            _state={"status":"Not connected","mail":[],"agenda":[],"checked":None,"accounts":[]}
             _seen=None
         return
     from . import v2_voice
-    if v2_voice.protected() or store.get_settings().get("custom_v2_pause_background"):
+    if v2_voice.protected() or settings.get("custom_v2_pause_background"):
         with _lock:_state={**_state,"status":"Checks paused by GameGuard"}
         return
-    try:
-        mail,agenda=_read()
-    except Exception:
-        with _lock:_state={"status":"Classic Outlook unavailable. Open the installed classic Outlook app with your account signed in.","mail":[],"agenda":[],"checked":None}
-        return
-    if not store.get_settings().get("custom_v2_outlook_read",False):return
-    settings=store.get_settings()
+    mail=[];agenda=[];connected=[];issues=[]
+    if outlook_enabled:
+        try:
+            m,a,labels=_read()
+            mail.extend(m);agenda.extend(a);connected.extend(labels)
+        except Exception:
+            issues.append("Classic Outlook unavailable. Open classic Outlook with your accounts signed in.")
+    for address in gmail_accounts:
+        if settings.get("offline_mode"):
+            issues.append(address+": offline")
+            continue
+        try:
+            mail.extend(v2_gmail.read_unread(address))
+            connected.append(address)
+        except Exception:
+            issues.append(address+": could not check Gmail. Check your app password or connection.")
+    # Do not publish results from accounts disconnected while the check was running.
+    active_gmail=set(v2_gmail.accounts())
+    outlook_still_enabled=bool(store.get_settings().get("custom_v2_outlook_read",False))
+    allowed=set(connected) - (set(gmail_accounts)-active_gmail)
+    if not outlook_still_enabled:
+        allowed &= active_gmail
+    mail=[m for m in mail if m.get("account") in allowed]
+    agenda=[a for a in agenda if a.get("account") in allowed]
+    connected=[a for a in connected if a in allowed]
+    status=("Connected · "+str(len(connected))+" mailbox(es)" if connected else "No mailbox checked")
+    if issues:
+        status += " · " + " ".join(issues)
     words=[w.strip().casefold() for w in re.split(r"[,;\n]",str(settings.get("custom_v2_outlook_watch",""))[:500]) if w.strip()]
     ids={m["id"] for m in mail}
     with _lock:
@@ -112,7 +143,7 @@ def poll():
             visible.append({**{k:v for k,v in m.items() if k!="id"},"important":hit})
         visible.sort(key=lambda m:not m["important"])
         matched=sum(1 for m in mail if m["id"] in new_ids and any(w in (m["subject"]+" "+m["sender"]).casefold() for w in words))
-        _state={"status":"Connected · classic Outlook","mail":visible,"agenda":agenda,"checked":time.time()}
+        _state={"status":status,"mail":visible,"agenda":agenda,"checked":time.time() if connected else None,"accounts":connected}
     if new:
         events.publish("alert",category="email",text=(f"{matched} watched email(s) and {new-matched} other new unread email(s). Open Echo to review." if matched else f"{new} new unread email(s). Open Echo to review."),quiet=True,speak=False)
         if on_notice:

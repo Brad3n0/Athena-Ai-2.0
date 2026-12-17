@@ -55,3 +55,11 @@ test('quick lookup rotates actual search domains while waiting, then uses finali
   research.sources[0].icon='javascript:alert(1)';
   assert.equal(sourcesFromTools([],research)[0].icon,undefined);
 });
+
+test('sidebar tools precede the chat history and Echo connection controls exist',()=>{
+ const html=readFileSync(new URL('../static/index.html',import.meta.url),'utf8');
+ assert.ok(html.indexOf('id="openBrain"')<html.indexOf('id="chatList"'));
+ assert.ok(html.indexOf('id="openSettings"')<html.indexOf('id="chatList"'));
+ assert.match(html,/id="echoGmailPassword"[^>]*|type="password" id="echoGmailPassword"/);
+ assert.match(html,/id="echoAllAccounts"/);
+});

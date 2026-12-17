@@ -1,8 +1,8 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
-from athena import files,v2_context,v2_doc_requests,v2_inbox,v2_service,commands
+from unittest.mock import patch, MagicMock
+from athena import files,v2_context,v2_doc_requests,v2_inbox,v2_service,commands,v2_gmail
 from athena.v2_studio import create_artifact
 
 class OptimizationTests(unittest.TestCase):
@@ -37,3 +37,37 @@ class OptimizationTests(unittest.TestCase):
             self.assertIn("Watched: Exam",v2_inbox.briefing())
         self.assertIn("User: prefer navy",v2_context.fallback_summary("Earlier",[{"role":"user","content":"prefer navy"}]))
         self.assertEqual(commands.match("what am I looking at")[0][0],"look_at_screen")
+
+    def test_gmail_credentials_never_enter_settings(self):
+        cred=MagicMock(CRED_TYPE_GENERIC=1,CRED_PERSIST_LOCAL_MACHINE=2)
+        conn=MagicMock()
+        address="example@gmail.com"
+        password="abcd efgh ijkl mnop"
+        with patch.object(v2_gmail,"_credential_module",return_value=cred),patch.object(v2_gmail,"_imap",return_value=conn),patch.object(v2_gmail.store,"get_settings",return_value={}),patch.object(v2_gmail.store,"update_settings") as save:
+            self.assertEqual(v2_gmail.connect(address,password),address)
+            self.assertEqual(cred.CredWrite.call_args.args[0]["CredentialBlob"],b"abcdefghijklmnop")
+            save.assert_called_once_with({v2_gmail.KEY:[address]})
+            with self.assertRaises(ValueError):v2_gmail.connect("school@university.edu",password)
+            with self.assertRaises(ValueError):v2_gmail.connect(address,"regular-password-too-long")
+
+    def test_gmail_fetches_only_headers_in_readonly_mailbox(self):
+        conn=MagicMock()
+        conn.select.return_value=("OK",[b"1"])
+        conn.uid.side_effect=[("OK",[b"123"]),("OK",[(b"header",b"From: Advisor <advisor@example.com>\r\nSubject: Exam dates\r\nDate: Thu, 17 Dec 2026 12:00:00 +0000\r\n\r\n")])]
+        with patch.object(v2_gmail,"_read_password",return_value="test"),patch.object(v2_gmail,"_imap",return_value=conn):
+            rows=v2_gmail.read_unread("example@gmail.com")
+        conn.select.assert_called_once_with("INBOX",readonly=True)
+        self.assertEqual(conn.uid.call_args_list[-1].args,("fetch",b"123","(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])"))
+        self.assertEqual(rows[0]["subject"],"Exam dates")
+        self.assertEqual(rows[0]["account"],"example@gmail.com")
+
+    def test_echo_aggregates_multiple_accounts(self):
+        settings={"custom_v2_outlook_read":True,"custom_v2_outlook_watch":"advisor"}
+        mail={"id":"1","account":"school@example.edu","subject":"Exam","sender":"Advisor","received":"today"}
+        gmail={"id":"2","account":"example@gmail.com","subject":"Personal","sender":"Friend","received":"today"}
+        with patch.object(v2_inbox.store,"get_settings",return_value=settings),patch.object(v2_gmail,"accounts",return_value=["example@gmail.com"]),patch.object(v2_gmail,"read_unread",return_value=[gmail]),patch.object(v2_inbox,"_read",return_value=([mail],[],["school@example.edu"])),patch("athena.v2_voice.protected",return_value=False),patch.object(v2_inbox,"_seen",None),patch.object(v2_inbox,"_state",{}):
+            v2_inbox.poll()
+            state=v2_inbox.snapshot()
+            self.assertEqual(len(state["mail"]),2)
+            self.assertEqual(state["accounts"],["school@example.edu","example@gmail.com"])
+            self.assertTrue(state["mail"][0]["important"])
