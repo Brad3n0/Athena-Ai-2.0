@@ -2,13 +2,6 @@
 
 What's new in Athena, newest first.
 
-## December 2026 — direct Google and Microsoft OAuth
-
-- Real provider sign-in and consent buttons in Echo using authorization code + PKCE, loopback callback with validated state, refresh tokens and DPAPI encryption.
-- App developer registration is configured once locally: Google Desktop client JSON and Microsoft public-client application ID. No regular email passwords, app passwords or Outlook dependency for OAuth connections.
-- Multiple OAuth mailboxes join existing read-only Echo briefings and watched-email notifications. Account disconnect and cancellation supported.
-- OAuth provider app registration/consent is required; Google test-mode grants and school tenant policies may limit availability.
-
 ## December 2026 — easier email connections
 
 - Connection questions and address-only follow-ups in email setup bypass the model and contact tools. Athena never needs its own mailbox or forwarding rules.

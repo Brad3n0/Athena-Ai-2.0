@@ -19,7 +19,7 @@ import httpx
 import psutil
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field
 
 from . import store, events, pcstatus, v2_policy, v2_adaptive, v2_storage
 from .v2_runtime import EchoQueue, GameGuard, Resources
@@ -542,80 +542,6 @@ class EchoConnection(BaseModel):
 class GmailConnection(BaseModel):
     address: str = Field(min_length=3, max_length=160)
     app_password: str = Field(min_length=1, max_length=40)
-
-
-class OAuthRegistration(BaseModel):
-    provider: Literal["google", "microsoft"]
-    registration: SecretStr
-
-
-class OAuthStart(BaseModel):
-    provider: Literal["google", "microsoft"]
-
-
-@router.post("/echo/oauth/configure")
-async def echo_oauth_configure(req: OAuthRegistration, request: Request):
-    from . import server, v2_oauth
-    if not server._from_this_pc(request):
-        raise HTTPException(403, "Configure provider registration on this PC.")
-    value = req.registration.get_secret_value()
-    if len(value) > 16000:
-        raise HTTPException(400, "Registration file is too large.")
-    try:
-        await asyncio.to_thread(v2_oauth.configure, req.provider, value)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from None
-    except Exception:
-        raise HTTPException(400, "Could not securely store the registration with Windows DPAPI.") from None
-    return {"configured": True}
-
-
-@router.post("/echo/oauth/start")
-async def echo_oauth_start(req: OAuthStart, request: Request):
-    from . import server, v2_oauth
-    if not server._from_this_pc(request):
-        raise HTTPException(403, "Connect email accounts on this PC.")
-    try:
-        return await asyncio.to_thread(v2_oauth.start, req.provider)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from None
-    except Exception:
-        raise HTTPException(400, "Could not open the secure provider sign-in.") from None
-
-
-@router.get("/echo/oauth/status")
-async def echo_oauth_status(flow_id: str, request: Request):
-    from . import server, v2_oauth
-    if not server._from_this_pc(request):
-        raise HTTPException(403, "Provider sign-in is local-only.")
-    try:
-        return v2_oauth.status(flow_id)
-    except ValueError as exc:
-        raise HTTPException(404, str(exc)) from None
-
-
-@router.post("/echo/oauth/cancel")
-async def echo_oauth_cancel(flow_id: str, request: Request):
-    from . import server, v2_oauth
-    if not server._from_this_pc(request):
-        raise HTTPException(403, "Provider sign-in is local-only.")
-    try:
-        return v2_oauth.cancel(flow_id)
-    except ValueError as exc:
-        raise HTTPException(404, str(exc)) from None
-
-
-@router.delete("/echo/oauth/account")
-async def echo_oauth_disconnect(account_id: str, request: Request):
-    from . import server, v2_oauth, v2_inbox
-    if not server._from_this_pc(request):
-        raise HTTPException(403, "Disconnect email accounts on this PC.")
-    try:
-        await asyncio.to_thread(v2_oauth.disconnect, account_id)
-    except Exception:
-        raise HTTPException(400, "Could not securely disconnect this account.") from None
-    v2_inbox.request_refresh(reset=True)
-    return {"disconnected": True}
 
 
 @router.post("/echo/gmail")

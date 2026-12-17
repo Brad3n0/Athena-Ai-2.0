@@ -994,31 +994,9 @@
       <section id="echoAccountHub"><h4>Connected email accounts</h4><div id="echoMail" aria-live="polite">Not connected</div>
         <div class="echo-connect-card">
           <strong>Connect your own inboxes</strong>
-          <button type="button" class="ghost" id="echoOAuthGoogle">Connect Google</button>
-          <button type="button" class="ghost" id="echoOAuthMicrosoft">Connect Microsoft</button>
-          <p class="v2-note" id="echoOAuthReady">Checking provider registration…</p>
-          <div id="echoOAuthStatus" role="status" aria-live="polite"></div>
-          <div id="echoOAuthAccounts"></div>
-          <details id="echoOAuthDeveloper"><summary>Developer setup (one time)</summary>
-            <p class="v2-note">Register Athena itself once with each provider. After that, the buttons above open the official account sign-in. No account password or forwarding address is needed.</p>
-            <form id="echoOAuthGoogleConfig">
-              <strong>Google</strong>
-              <p class="v2-note">In <a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">Google Cloud Console</a>, create a project, enable Gmail API, configure the OAuth consent screen, add your account as a test user if necessary, and create a Desktop app OAuth client. Google test-mode grants may expire after seven days; production verification may be required. Import its downloaded JSON here. <a href="https://developers.google.com/workspace/gmail/api/quickstart/python" target="_blank" rel="noopener noreferrer">Google setup guide</a>.</p>
-              <label>Desktop client JSON<input type="file" id="echoOAuthGoogleFile" accept="application/json,.json" required></label>
-              <button type="submit" class="ghost">Save Google registration</button>
-            </form>
-            <form id="echoOAuthMicrosoftConfig">
-              <strong>Microsoft</strong>
-              <p class="v2-note">In <a href="https://entra.microsoft.com/" target="_blank" rel="noopener noreferrer">Microsoft Entra</a>, register a public desktop app supporting work/school and personal Microsoft accounts. Under Authentication add Mobile and desktop applications with redirect URI <code>http://localhost</code>. Grant delegated Mail.ReadBasic and User.Read; no client secret. School administrators may restrict consent. <a href="https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app" target="_blank" rel="noopener noreferrer">Microsoft setup guide</a>.</p>
-              <label>Application (client) ID<input id="echoOAuthMicrosoftId" maxlength="36" required autocomplete="off" placeholder="00000000-0000-0000-0000-000000000000"></label>
-              <button type="submit" class="ghost">Save Microsoft registration</button>
-            </form>
-            <p class="v2-note">Registrations and refresh tokens are encrypted with your Windows user account. Echo requests read-only inbox metadata, not send/delete permissions. Disconnect removes local tokens; you can also revoke access in your provider's account security settings.</p>
-          </details>
-          <details><summary>Other connection methods</summary>
-            <button type="button" class="ghost" id="echoConnectOutlook">Connect signed-in classic Outlook accounts</button>
-            <button type="button" class="ghost" id="echoConnectGmail">Use a Gmail app password instead</button>
-          </details>
+          <button type="button" class="ghost" id="echoConnectOutlook">Connect signed-in Outlook accounts</button>
+          <p class="v2-note">Opens classic Outlook and enables unread inbox checks for its signed-in accounts (Gmail, Outlook and school Microsoft 365). Sign in or <a href="https://support.microsoft.com/en-us/outlook/getstarted/add-an-email-account-to-outlook-for-windows" target="_blank" rel="noopener noreferrer">add your accounts in Outlook</a> if needed, then return to Echo and Refresh.</p>
+          <button type="button" class="ghost" id="echoConnectGmail">Connect personal Gmail directly</button>
         </div>
         <details><summary>Outlook connection settings</summary>
           <p class="v2-note">Choose which signed-in classic Outlook mailboxes Echo can check.</p>
@@ -1070,6 +1048,6 @@
   </form>
 </dialog>
 <script type="module" src="app.js?v=orb7-skills4-perf1-study2-abilities2-research6"></script>
-<script type="module" src="v2.js?v=echo6"></script>
+<script type="module" src="v2.js?v=echo5"></script>
 </body>
 </html>
