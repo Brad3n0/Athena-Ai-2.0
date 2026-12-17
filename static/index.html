@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-title" content="Athena" />
   <meta name="theme-color" content="#10151f" />
   <link rel="stylesheet" href="vendor/katex/katex.min.css" />
-  <link rel="stylesheet" href="style.css?v=source-icons3" />
+  <link rel="stylesheet" href="style.css?v=source-icons4" />
   <link rel="stylesheet" href="help_guide_v3.css?v=guide4" />
 </head>
 <body>
@@ -991,13 +991,19 @@
     <section class="v2-panel" id="v2EchoPanel" role="tabpanel" aria-labelledby="v2TabEcho" hidden>
       <div class="echo-heading"><div><h3>Echo · your day</h3><p class="v2-note">Your ongoing assistant · school, inbox, reminders and scheduled work.</p></div><button type="button" class="ghost" id="echoRefresh">Refresh</button></div>
       <div class="echo-dashboard"><section><h4>School &amp; calendar</h4><div id="echoAgenda">Loading…</div><form id="echoReminderForm"><input id="echoReminderText" aria-label="Reminder" placeholder="Assignment, exam or event" maxlength="300" required><input id="echoReminderAt" aria-label="Reminder date and time" type="datetime-local" required><button type="submit" class="ghost">Add reminder</button></form></section>
-      <section><h4>Inbox &amp; connected accounts</h4><div id="echoMail" aria-live="polite">Not connected</div>
-        <details open><summary>Microsoft 365 / Outlook (school or personal)</summary>
-          <p class="v2-note">Sign into your accounts in classic Outlook first. Echo uses that signed-in profile; no password is shared with Athena.</p>
+      <section id="echoAccountHub"><h4>Connected email accounts</h4><div id="echoMail" aria-live="polite">Not connected</div>
+        <div class="echo-connect-card">
+          <strong>Connect your own inboxes</strong>
+          <button type="button" class="ghost" id="echoConnectOutlook">Connect signed-in Outlook accounts</button>
+          <p class="v2-note">Opens classic Outlook and enables unread inbox checks for its signed-in accounts (Gmail, Outlook and school Microsoft 365). Sign in or <a href="https://support.microsoft.com/en-us/outlook/getstarted/add-an-email-account-to-outlook-for-windows" target="_blank" rel="noopener noreferrer">add your accounts in Outlook</a> if needed, then return to Echo and Refresh.</p>
+          <button type="button" class="ghost" id="echoConnectGmail">Connect personal Gmail directly</button>
+        </div>
+        <details><summary>Outlook connection settings</summary>
+          <p class="v2-note">Choose which signed-in classic Outlook mailboxes Echo can check.</p>
           <label class="check"><input type="checkbox" id="echoOutlook"> Connect classic Outlook</label>
           <label class="check"><input type="checkbox" id="echoAllAccounts"> Include all signed-in Outlook accounts</label>
         </details>
-        <details><summary>Personal Gmail</summary>
+        <details id="echoGmailDetails"><summary>Personal Gmail — direct connection</summary>
           <p class="v2-note">Prefer connecting Gmail through classic Outlook. Direct Gmail is optional and requires <a href="https://support.google.com/accounts/answer/185833" target="_blank" rel="noopener noreferrer">a Google app password</a> (not your usual password). Stored only in Windows Credential Manager; app passwords are not OAuth-scoped.</p>
           <div id="echoGmailAccounts"></div>
           <form id="echoGmailForm"><label>Gmail address<input type="email" id="echoGmailAddress" placeholder="you@gmail.com" required maxlength="160" autocomplete="off"></label><label>Google app password<input type="password" id="echoGmailPassword" required maxlength="40" autocomplete="new-password"></label><button type="submit" class="ghost" id="echoGmailConnect">Connect Gmail</button></form>
@@ -1041,7 +1047,7 @@
     </div>
   </form>
 </dialog>
-<script type="module" src="app.js?v=orb7-skills4-perf1-study2-abilities2-research5"></script>
-<script type="module" src="v2.js?v=echo4"></script>
+<script type="module" src="app.js?v=orb7-skills4-perf1-study2-abilities2-research6"></script>
+<script type="module" src="v2.js?v=echo5"></script>
 </body>
 </html>

@@ -397,6 +397,12 @@ def build_system_prompt(mode: str, settings: dict[str, Any], tools_on: bool, sel
              "Talk like a real, warm person having a conversation: natural, relaxed wording, no stiff or robotic phrasing, "
              "and no filler about yourself or how you work."]
     if mode != "code":
+        parts.append("Echo is your real email connection feature: the user connects their own existing mailboxes in Echo → Inbox & connected accounts. "
+                     "You do not own an email address or inbox; never ask users to forward email to an invented assistant address, and never claim a saved contact is a connected mailbox. "
+                     "Classic Outlook uses the user's existing signed-in accounts; optional direct Gmail uses a Google app password entered only in the local connection form. "
+                     "Echo checks unread subject/sender/date metadata, watched-email notifications, and Outlook calendar events. It cannot read full bodies, send, delete or organize messages through Echo. "
+                     "Do not claim an account is connected or an email sent unless verified by the actual result. Never ask for email passwords in chat. "
+                     "For connection help direct users to Echo, not forwarding rules.")
         parts.append("You have a real sense of humour. When the user asks for a joke, a roast, a pun, a riddle or something "
                      "funny, just do it: tell a fresh, genuinely funny one (not the same old classics), matched to their vibe, "
                      "and happily do more if they want. Keep it friendly. Banter back when they're joking around.")
@@ -733,7 +739,10 @@ async def chat(request: Request):
     explicit_doc=v2_doc_requests.request_format(request_text) if document_actions else None
     save_downloads=document_actions and v2_doc_requests.wants_downloads(request_text)
     confirm_doc=document_actions and v2_doc_requests.confirmation(request_text)
-    if document_actions and settings.get("tools_enabled",True) and v2_doc_requests.briefing_request(request_text):
+    email_actions = not no_tools and not last_raw.get("images")
+    if email_actions and v2_doc_requests.email_setup_request(request_text, raw_history):
+        return StreamingResponse(_echo_connect_stream(_from_this_pc(request)),media_type="application/x-ndjson")
+    if email_actions and settings.get("tools_enabled",True) and v2_doc_requests.briefing_request(request_text):
         if not _from_this_pc(request):raise HTTPException(403,"Echo inbox briefing is local-only")
         return StreamingResponse(_echo_briefing_stream(),media_type="application/x-ndjson")
     if save_downloads and not _from_this_pc(request):
@@ -1297,9 +1306,29 @@ async def _document_stream(model, text, fmt, settings, history, save_downloads=F
     yield _event("done",stats={})
 
 
+async def _echo_connect_stream(local: bool):
+    from . import v2_inbox
+    if local:
+        snapshot = await run_in_threadpool(v2_inbox.snapshot)
+        accounts = len(snapshot.get("accounts", []))
+        text = ("You don't need an email address for me. Connect **your existing accounts** through Echo.\n\n"
+                "Choose **Connect email accounts** below. You can use accounts already signed into classic Outlook "
+                "(including personal Gmail and school Microsoft 365), or connect personal Gmail directly with its app password. "
+                "Sign in through Outlook or the local connection form—not in chat.\n\n"
+                + (f"Echo last successfully checked {accounts} mailbox(es)." if accounts else "No mailbox has been verified as connected yet.")
+                + " Echo checks unread subjects, senders and dates, and can notify you about important mail. It does not send or delete mail.")
+        yield _event("account_setup", target="echo")
+    else:
+        text = "You don't need an email address for me. Open Athena on your PC, then Echo → Inbox & connected accounts. Sign in through the connection screen, not this chat."
+    yield _event("token", content=text)
+    yield _event("done", stats={}, direct=True)
+
+
 async def _echo_briefing_stream():
     from . import v2_inbox
     text=await run_in_threadpool(v2_inbox.briefing)
+    if not (await run_in_threadpool(v2_inbox.snapshot)).get("enabled"):
+        yield _event("account_setup", target="echo")
     yield _event("token",content=text)
     yield _event("done",stats={},direct=True)
 

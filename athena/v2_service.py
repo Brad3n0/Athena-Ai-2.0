@@ -586,6 +586,25 @@ async def echo_reminder(req: EchoReminder):
     except ValueError as exc:
         raise HTTPException(400,str(exc)) from exc
 
+@router.post("/echo/outlook/connect")
+async def echo_outlook_connect(request: Request):
+    """Explicit foreground user action: open Outlook and opt in to its signed-in inboxes."""
+    from . import v2_inbox, server
+    if not server._from_this_pc(request):
+        raise HTTPException(403, "Email connections must be configured on this PC.")
+    if store.get_settings().get("offline_mode"):
+        raise HTTPException(400, "Turn off Offline mode before connecting email accounts.")
+    try:
+        await asyncio.to_thread(v2_inbox.open_classic_outlook)
+    except RuntimeError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except Exception:
+        raise HTTPException(400, "Could not open classic Outlook. Open it manually and retry.") from None
+    store.update_settings({"custom_v2_outlook_read":True, "custom_v2_outlook_all_accounts":True})
+    v2_inbox.request_refresh(reset=True)
+    return {"opened":True, "access_enabled":True, "verified":False}
+
+
 @router.post("/echo/outlook")
 async def echo_outlook(req: EchoConnection, request: Request):
     from . import v2_inbox, server

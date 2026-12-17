@@ -297,3 +297,21 @@ $('echoGmailForm').onsubmit=async e=>{
   }catch(error){message(error.message);}
   finally{secret.value='';button.disabled=false;}
 };
+
+
+// A single intentional click opens the authentic Outlook account provider.
+// "Opened" is not a verified mailbox; that status changes only after a successful check.
+$('echoConnectOutlook').onclick=async()=>{
+  const button=$('echoConnectOutlook');button.disabled=true;
+  try{
+    await api('v2/echo/outlook/connect','POST',{});
+    echoDirty=false;
+    message('Outlook opened. Add or sign into your accounts there, then return and refresh Echo.');
+    await refresh();
+  }catch(e){message(e.message);}
+  finally{button.disabled=false;}
+};
+$('echoConnectGmail').onclick=()=>{
+  $('echoGmailDetails').open=true;
+  $('echoGmailAddress').focus();
+};

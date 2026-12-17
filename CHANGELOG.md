@@ -2,6 +2,12 @@
 
 What's new in Athena, newest first.
 
+## December 2026 — easier email connections
+
+- Connection questions and address-only follow-ups in email setup bypass the model and contact tools. Athena never needs its own mailbox or forwarding rules.
+- Chat shows a direct Connect email accounts action; Echo can open classic Outlook and enable checks for signed-in accounts in one explicit step. Direct Gmail remains available.
+- Connected status depends on an actual inbox check. Native Gmail/Microsoft OAuth would require app registrations; existing provider-authenticated accounts and optional Gmail app passwords are currently supported.
+
 ## December 2026 — real browser research automation
 
 - Replaced browser mirroring with Playwright controlling installed Chrome or Edge. Real wheel input, visible Google searches, link clicks into new tabs, and rendered evidence retrieval in the dedicated research window.

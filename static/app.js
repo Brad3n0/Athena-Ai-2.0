@@ -1,6 +1,6 @@
 // Athena AI — front-end app
 import { renderMarkdown, toSpeech } from './markdown.js';
-import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=research5';
+import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=research6';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js';
 import { installHelp } from './help_guide.mjs?v=11';
@@ -1416,6 +1416,7 @@ function updateAssistantEl(el, m, displayParts = null) {
   if(sources.length){
     html+='<details class="answer-sources"><summary>Sources · '+sources.length+'</summary><div class="answer-source-list">'+sources.map(s=>'<a href="'+escapeHtml(s.url)+'" target="_blank" rel="noopener noreferrer"><span class="source-host">'+sourceIconHtml(s)+escapeHtml(s.host)+' · '+escapeHtml(sourceKind(s))+'</span><strong>'+escapeHtml(s.title)+'</strong></a>').join('')+'</div></details>';
   }
+  if (m.accountSetup) html += '<button type="button" class="ghost echo-account-link" data-echo-account>Connect email accounts</button>';
   if (m.error) html += `<p class="error-text">⚠ ${escapeHtml(m.error)}</p>`;
   if (m.streaming && !content && !m.error && !stillThinking && !(m.tools || []).length && m.warming) {
     html += `<span class="warming"><span class="spin"></span>Loading ${escapeHtml(shownModel(m.model) || 'the model')} into memory…</span>`;
@@ -2077,6 +2078,8 @@ async function generateReply({ voice = false, model = null, route = null, think 
         } else if (ev.type === 'notice') {
           toast(ev.message);
           if (voice) setVoiceState('thinking', ev.message);
+        } else if (ev.type === 'account_setup' && ev.target === 'echo') {
+          reply.accountSetup = true;
         } else if (ev.type === 'research') {
           reply.research ||= { steps: [], started: Date.now() };
           researchEvent(reply.research, ev);
@@ -5360,4 +5363,12 @@ document.addEventListener('click',async e=>{
   try{const r=await api('/api/v2/files/'+btn.dataset.studioOpen+'/open',json('POST',{}));toast(r.message);}
   catch(err){toast(err.message,'error');}
   finally{btn.disabled=false;}
+});
+
+// Clicking a real account-setup action opens the account hub, not an invented mail address.
+document.addEventListener('click', e=>{
+  if(!e.target.closest?.('[data-echo-account]'))return;
+  document.getElementById('openV2')?.click();
+  document.getElementById('v2TabEcho')?.click();
+  requestAnimationFrame(()=>document.getElementById('echoAccountHub')?.scrollIntoView({block:'start'}));
 });

@@ -1,6 +1,8 @@
 """Opt-in local Outlook metadata reader. Never sends mail, downloads bodies or starts Outlook."""
 from __future__ import annotations
 import sys
+import os
+from pathlib import Path
 import re
 import time
 import threading
@@ -31,6 +33,31 @@ def request_refresh(*, reset=False):
             _state={"status":"Checking connections…","mail":[],"agenda":[],"checked":None,"accounts":[]}
             _seen=None
     _refresh.set()
+
+
+def open_classic_outlook():
+    """Open only a locally installed, known classic Outlook executable for user sign-in."""
+    if not sys.platform.startswith("win"):
+        raise RuntimeError("Classic Outlook is supported on Windows only.")
+    import winreg
+    candidates = []
+    for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
+            try:
+                with winreg.OpenKey(root, r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\OUTLOOK.EXE",
+                                    0, winreg.KEY_READ | view) as key:
+                    value = winreg.QueryValue(key, None)
+                    candidates.append(Path(str(value).strip('"')))
+            except OSError:
+                pass
+    for root in (os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")):
+        candidates.extend((Path(root) / "Microsoft Office" / "root" / "Office16" / "OUTLOOK.EXE",
+                           Path(root) / "Microsoft Office" / "Office16" / "OUTLOOK.EXE"))
+    for candidate in candidates:
+        if candidate.name.lower() == "outlook.exe" and candidate.is_file():
+            os.startfile(str(candidate))
+            return
+    raise RuntimeError("Classic Outlook is not installed. Direct personal Gmail is available in Echo, or install classic Outlook for school or Microsoft 365 accounts.")
 
 def _read():
     if not sys.platform.startswith("win"):

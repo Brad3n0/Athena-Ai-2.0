@@ -71,3 +71,44 @@ class OptimizationTests(unittest.TestCase):
             self.assertEqual(len(state["mail"]),2)
             self.assertEqual(state["accounts"],["school@example.edu","example@gmail.com"])
             self.assertTrue(state["mail"][0]["important"])
+
+    def test_connection_intent_and_address_follow_up(self):
+        for query in ("hey athena how do i connect my emails to you", "Connect my Gmail", "how do I link my school email", "like that's your email", "forward my emails to you"):
+            self.assertTrue(v2_doc_requests.email_setup_request(query),query)
+        history=[{"role":"user","content":"How do I connect my emails to you?"},{"role":"assistant","content":"Wrong old instructions."},{"role":"user","content":"do example@gmail.com"}]
+        self.assertTrue(v2_doc_requests.email_setup_request(history[-1]["content"],history))
+        for query in ("Write an email to my professor","Send an email to Alex","Save a contact for example@gmail.com","How do I add my inbox to Thunderbird?"):
+            self.assertFalse(v2_doc_requests.email_setup_request(query),query)
+        self.assertTrue(v2_doc_requests.briefing_request("do i have any new emails"))
+
+
+class EmailConnectionRoutingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_account_setup_bypasses_model_even_in_research(self):
+        import json, httpx
+        from athena import server, store
+        settings={**store.DEFAULT_SETTINGS,"emotion_tracking":False}
+        with patch.object(store,"get_settings",return_value=settings),patch("athena.reflect.touch"),patch.object(v2_inbox,"snapshot",return_value={"enabled":False,"accounts":[]}),patch.object(server,"build_system_prompt",side_effect=AssertionError("Model should not run")):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app),base_url="http://localhost:8765") as api:
+                response=await api.post("/api/chat",json={"model":"mock","mode":"assistant","research":True,"messages":[{"role":"user","content":"hey athena how do i connect my emails to you"}]})
+        self.assertEqual(response.status_code,200)
+        events=[json.loads(line) for line in response.text.splitlines()]
+        self.assertTrue(any(e.get("type")=="account_setup" and e.get("target")=="echo" for e in events))
+        text="".join(e.get("content","") for e in events)
+        self.assertIn("don't need an email address for me",text)
+        self.assertNotIn("forward",text)
+        self.assertFalse(any(e["type"]=="tool_start" for e in events))
+
+    async def test_connect_outlook_requires_local_explicit_action(self):
+        from athena import server,store
+        from fastapi import HTTPException
+        with patch.object(server,"_from_this_pc",return_value=True),patch.object(store,"get_settings",return_value={}),patch.object(store,"update_settings") as save,patch.object(v2_inbox,"open_classic_outlook") as launch,patch.object(v2_inbox,"request_refresh") as refresh:
+            result=await v2_service.echo_outlook_connect(MagicMock())
+            self.assertFalse(result["verified"])
+            launch.assert_called_once()
+            save.assert_called_once_with({"custom_v2_outlook_read":True,"custom_v2_outlook_all_accounts":True})
+            refresh.assert_called_once_with(reset=True)
+        with patch.object(server,"_from_this_pc",return_value=False),patch.object(v2_inbox,"open_classic_outlook") as launch:
+            with self.assertRaises(HTTPException) as error:
+                await v2_service.echo_outlook_connect(MagicMock())
+            self.assertEqual(error.exception.status_code,403)
+            launch.assert_not_called()

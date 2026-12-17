@@ -65,4 +65,35 @@ def presentation_theme(text):
 
 
 def briefing_request(text):
-    return bool(re.fullmatch(PREFIX+r"(?:give me (?:my |a )?(?:daily |morning |echo )?briefing|(?:my |daily |morning |echo )briefing|what(?:'s| is) on my schedule|summari[sz]e my (?:unread )?emails|check my (?:unread )?emails)[.!? ]*",text.strip(),re.I))
+    return bool(re.fullmatch(PREFIX+r"(?:give me (?:my |a )?(?:daily |morning |echo )?briefing|(?:my |daily |morning |echo )briefing|what(?:'s| is) on my schedule|summari[sz]e my (?:unread )?(?:emails|inbox)|check my (?:unread )?(?:emails|inbox)|read my unread emails|show (?:me )?my (?:unread )?emails|what (?:emails|unread emails) do i have|any (?:new|unread) emails(?: for me)?|do i have any (?:new|unread) emails)[.!? ]*",text.strip(),re.I))
+
+
+def email_setup_request(text, history=()):
+    """Route account setup and mistaken forwarding setup before the language model/contact tools."""
+    t = re.sub(PREFIX, "", str(text).strip(), flags=re.I).strip()
+    if re.search(r"\b(?:write|draft|compose|send|reply to|save (?:a |my )?contact)\b", t, re.I):
+        return False
+    email_word = r"\b(?:e-?mails?|inbox(?:es)?|mailbox(?:es)?|gmail|outlook|microsoft\s*365)\b"
+    setup_word = r"\b(?:connect|link|add|set\s*up|authorize|sign\s*in|configuration|access|manage)\b"
+    if re.search(email_word, t, re.I) and re.search(setup_word, t, re.I):
+        # Keep instructions for unrelated mail clients out of this route.
+        if re.search(r"\b(?:to|with|in)\s+(?:thunderbird|apple mail|another app)\b", t, re.I):
+            return False
+        if re.search(r"\b(?:delete|archive|organize|filter|unsubscribe)\b", t, re.I):
+            return False
+        return True
+    if re.search(r"\b(?:forward|forwarding)\b.{0,80}\b(?:to you|to athena)\b", t, re.I):
+        return True
+    if re.search(r"\b(?:your|athena(?:'s)?)\s+(?:e-?mail|inbox)(?:\s+address)?\b", t, re.I):
+        return True
+    # If the user followed a prior account-setup suggestion by typing an address,
+    # never confuse that address with an authenticated account or contact.
+    if re.fullmatch(r"(?:do|use|try)?\s*[^\s@]+@[^\s@]+\.[^\s@]+[.!?]?", t, re.I):
+        for message in reversed(list(history)[-5:]):
+            if not isinstance(message, dict):
+                continue
+            if message.get("role") == "user":
+                previous = str(message.get("content", ""))
+                if previous != text and re.search(email_word, previous, re.I) and re.search(setup_word, previous, re.I):
+                    return True
+    return False
