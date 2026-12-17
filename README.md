@@ -20,7 +20,7 @@ Designed for privacy, everyday productivity and gaming.
 | **Voice assistant** | Talk naturally, use "Hey Athena" and open the voice orb. |
 | **PC control** | Open apps, manage windows, find files and run routines. |
 | **Study Center** | Create flashcards, quizzes, study guides and learning paths. |
-| **Web research** | Research topics and display clickable sources with rotating website icons. |
+| **Hybrid research** | Live web research with clickable sources and automatic offline fallback to saved knowledge and indexed documents. |
 
 ## What makes Athena different?
 
@@ -68,13 +68,14 @@ These are approximate targets. AMD and NVIDIA GPUs are supported by the built-in
 - **Atlas:** Open Brain → Vitals → Atlas → Refresh sources to build the local resource index.
 - **Voice:** Open Settings → Voice to enable "Hey Athena."
 - **Performance:** Choose Auto, Gaming, Productivity or Idle from the sidebar.
+- **Research:** Choose Online or Offline in Settings → Capabilities → Research mode, then use Research in chat. Online refreshes source notes on demand; Offline mode and disabled Web access always take priority.
 - **Updates:** Open Settings → Privacy & system → Updates, or run `update.bat`.
 
 ## Development status
 
 Athena is actively being developed. Some features, including Windows voice activation, document exports, the latest interface changes and gaming performance, still need real-PC testing. Atlas stores reference links rather than entire websites, and Genesis does not automatically retrain models or rewrite its own code.
 
-Web research, updates and connected online services require internet access. Supported sensitive PC actions and self-edits retain approval controls.
+Live web research, updates and connected online services require internet access. Offline research uses local evidence and model knowledge, which may be outdated. Supported sensitive PC actions and self-edits retain approval controls.
 
 Found a bug or have an idea? Please share it through the repository's available feedback channels.
 

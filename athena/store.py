@@ -89,6 +89,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "emotion_tracking": True,  # notice how you seem in each message, adapt to it, keep a mood history
     "adaptive_voice": True,  # her voice follows the mood (faster when excited, softer when you're down)
     "offline_mode": False,  # nothing reaches the internet (no web search, updates, YouTube, GitHub...)
+    "research_mode": "online",  # online with local fallback | offline (research only)
     "sports_enabled": True,
     "brain_style": "athena",  # Athena's Brain view: athena, holo (Jarvis), constellation or armillary
     "library_enabled": True,  # keep what she looks up and answers you liked, so she knows it next time
@@ -193,6 +194,8 @@ def get_settings() -> dict[str, Any]:
         merged["reply_length"] = "normal"
     if merged.get("think_level") not in ("auto", "quick", "cognition", "deep"):
         merged["think_level"] = "auto"
+    if merged.get("research_mode") not in ("online", "offline"):
+        merged["research_mode"] = "online"
     # The old shortcuts popped Athena open during games (crouch + jump): move anyone still on them to the new ones.
     if merged.get("hotkey") == "<ctrl>+<space>":
         merged["hotkey"] = DEFAULT_SETTINGS["hotkey"]
@@ -212,6 +215,8 @@ def update_settings(patch: dict[str, Any]) -> dict[str, Any]:
     with _lock:
         current = get_settings()
         for key, value in patch.items():
+            if key == "research_mode" and value not in ("online", "offline"):
+                continue
             if key == "custom_xai_voice" or (key == "tts_engine" and value != "auto"):
                 continue
             if key not in DEFAULT_SETTINGS and not _custom_ok(key, value):

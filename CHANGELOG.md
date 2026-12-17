@@ -2,6 +2,12 @@
 
 What's new in Athena, newest first.
 
+## December 2026 — hybrid research
+
+- Online and Offline Research modes in Settings → Capabilities. Online automatically falls back when the search provider or useful web sources are unavailable.
+- Source-specific research notes are saved to Athena's existing library (when enabled) and refreshed on subsequent live research. Offline research also searches indexed documents without loading an embedding model.
+- Live sources, dated saved evidence and unsupported model knowledge are clearly distinguished; global Offline mode and Web access settings are respected.
+
 ## December 2026 — assistant foundation and help
 
 - Fixed single-element selector errors that could leave a sent message or mode change incomplete. Stream updates now locate the mounted reply and flush the complete response immediately on finish.

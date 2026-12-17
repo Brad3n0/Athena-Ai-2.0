@@ -13,7 +13,7 @@ export function sourcesFromTools(tools, research) {
     parsed.hash='';
     const url=parsed.href;
     if(found.get(url)?.read&&!read)return;
-    found.set(url,{url,host:parsed.hostname.replace(/^www\./,''),title:String(item.title||parsed.hostname).slice(0,160),read:!!read,kind:read?'read':kind});
+    found.set(url,{url,host:parsed.hostname.replace(/^www\./,''),title:String(item.title||parsed.hostname).slice(0,160),read:!!read,kind:kind==='saved'?'saved':read?'read':kind});
   };
   for(const t of tools||[]){
     const r=t?.result;
@@ -23,7 +23,7 @@ export function sourcesFromTools(tools, research) {
     if(t.name==='search_atlas'&&Array.isArray(r.results))for(const item of r.results.slice(0,8))add(item,false,'atlas');
   }
   for(const item of research?.steps||[])if(item.kind==='read'&&item.status==='done'&&item.n)add(item,true);
-  for(const item of research?.sources||[])add(item,true);
+  for(const item of research?.sources||[])add(item,item.kind!=='saved',item.kind==='saved'?'saved':'read');
   return [...found.values()].sort((a,b)=>Number(b.read)-Number(a.read)).slice(0,12);
 }
 export function suggestions(question,answer,sources=[]) {
@@ -50,4 +50,4 @@ export function uniqueSourceHosts(sources,limit=3){
   for(const s of sources||[]){if(!s.host||seen.has(s.host))continue;seen.add(s.host);result.push(s);if(result.length>=limit)break;}
   return result;
 }
-export function sourceKind(s){return s.read?'Page retrieved':s.kind==='atlas'?'Atlas reference':'Search result';}
+export function sourceKind(s){return s.kind==='saved'?'Saved source (not live-verified)':s.read?'Page retrieved':s.kind==='atlas'?'Atlas reference':'Search result';}

@@ -1,9 +1,9 @@
 // Athena AI — front-end app
 import { renderMarkdown, toSpeech } from './markdown.js';
-import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=sources1';
+import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=research2';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js';
-import { installHelp } from './help_guide.mjs?v=10';
+import { installHelp } from './help_guide.mjs?v=11';
 import { installLearningPaths } from './learning_paths.js?v=1';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js?v=violet6';
 import { VoiceOrb } from './orb.js';
@@ -231,7 +231,7 @@ async function refreshStatus() {
   el.classList.toggle('ok', !!state.status.ollama);
   el.classList.toggle('bad', !state.status.ollama);
   $('#statusText').textContent = state.status.ollama
-    ? `${eng.in_use ? `${eng.brain_name || "Athena's Brain"}` : `Ollama ${state.status.ollama_version || ''}`} · ${state.settings.offline_mode ? '✈️ Offline mode' : 'offline & private'}`
+    ? `${eng.in_use ? `${eng.brain_name || "Athena's Brain"}` : `Ollama ${state.status.ollama_version || ''}`} · ${state.settings.offline_mode ? '✈️ Offline mode' : state.settings.web_enabled===false ? 'Web disabled' : 'Web enabled'}`
     : own ? engineLine(eng) : 'Ollama not running';
   const banner = $('#banner');
   watchEngine(eng);
@@ -1688,7 +1688,7 @@ const COMMANDS = [
   { cmd: '/remind', desc: 'Set a reminder', hint: 'at 6pm to call mom', to: (r) => `Remind me ${r}` },
   { cmd: '/timer', desc: 'Start a timer', hint: '10 minutes for the pasta', to: (r) => `Set a timer for ${r}` },
   { cmd: '/weather', desc: 'Check the weather', hint: 'Chicago', to: (r) => (r ? `What's the weather in ${r}?` : "What's the weather like today?") },
-  { cmd: '/research', desc: 'Deep research: reads many sources, writes a cited report', hint: 'best laptop for college under $800', action: (r) => (r ? sendMessage(r, { research: true }) : setResearch(true)) },
+  { cmd: '/research', desc: 'Deep research using live sources or local knowledge', hint: 'best laptop for college under $800', action: (r) => (r ? sendMessage(r, { research: true }) : setResearch(true)) },
   { cmd: '/search', desc: 'Search the web', hint: 'best budget graphics card', to: (r) => `Search the web for: ${r}` },
   { cmd: '/image', desc: 'Create an image', hint: 'a gold owl on a night sky', to: (r) => `Generate an image: ${r}` },
   { cmd: '/pick', desc: 'Check a player prop (PrizePicks, Underdog)', hint: 'LeBron over 24.5 points', to: (r) => `Check this pick with real stats: ${r}` },
@@ -2174,14 +2174,15 @@ function summaryFor(chat) {
 // ------------------------------------------------------------ Deep research (watch her work)
 function researchEvent(r, ev) {
   if (!r) return;
-  if (ev.step === 'plan' || ev.step === 'gaps') r.steps.push({ kind: ev.step, queries: ev.queries });
+  if (ev.step === 'mode') { r.mode=ev.mode; r.reason=ev.reason||''; }
+  else if (ev.step === 'plan' || ev.step === 'gaps') r.steps.push({ kind: ev.step, queries: ev.queries });
   else if (ev.step === 'search') {
     const row = r.steps.find((x) => x.kind === 'search' && x.query === ev.query && x.status === 'running');
     if (row) Object.assign(row, { status: ev.status, count: ev.results?.length ?? 0, error: ev.error });
     else r.steps.push({ kind: 'search', query: ev.query, status: ev.status });
   } else if (ev.step === 'read') {
     const row = r.steps.find((x) => x.kind === 'read' && x.id === ev.id);
-    if (row) Object.assign(row, ev.title ? { title: ev.title } : {}, { status: ev.status, note: ev.note, n: ev.n, reason: ev.reason });
+    if (row) Object.assign(row, ev.title ? { title: ev.title, url: ev.url||row.url } : {}, { status: ev.status, note: ev.note, n: ev.n, reason: ev.reason });
     else r.steps.push({ kind: 'read', id: ev.id, url: ev.url, title: ev.title, status: ev.status });
   } else if (ev.step === 'write') r.writing = true;
   else if (ev.step === 'sources' && Array.isArray(ev.sources)) r.sources=ev.sources;
@@ -2190,14 +2191,14 @@ function researchEvent(r, ev) {
 function researchHtml(m, el) {
   const r = m.research;
   const reads = r.steps.filter((x) => x.kind === 'read');
-  const used = reads.filter((x) => x.status === 'done').length;
+  const used = Array.isArray(r.sources) ? r.sources.length : reads.filter((x) => x.status === 'done').length;
   const live = m.streaming && !r.writing;
   // Open while she works; folds away once the report is done (click to look again).
   const box = el.querySelector('.research-box');
   const open = m.streaming ? (box ? box.open : true) : box?.dataset.done ? box.open : false;
-  const label = live ? `Researching… ${reads.length ? `${used} source${used === 1 ? '' : 's'} so far` : 'planning'}`
+  const label = r.mode === 'offline' ? (live ? 'Offline research · checking local knowledge…' : used ? `Offline research · ${used} local source${used === 1 ? '' : 's'}` : 'Offline research · local model knowledge') : live ? `Online research… ${reads.length ? `${used} source${used === 1 ? '' : 's'} so far` : 'planning'}`
     : m.streaming ? `Writing the report from ${used} source${used === 1 ? '' : 's'}…`
-    : `Researched ${used} source${used === 1 ? '' : 's'}${r.secs ? ` in ${r.secs >= 60 ? `${Math.floor(r.secs / 60)}m ${r.secs % 60}s` : `${r.secs}s`}` : ''}`;
+    : `${r.mode==='online'?'Online research ·':'Researched'} ${used} source${used === 1 ? '' : 's'}${r.secs ? ` in ${r.secs >= 60 ? `${Math.floor(r.secs / 60)}m ${r.secs % 60}s` : `${r.secs}s`}` : ''}`;
   const icon = (st) => (st === 'running' || st === 'reading' ? '<span class="spin"></span>' : st === 'done' ? '<span class="ok">✓</span>' : '<span class="skip">–</span>');
   const rows = r.steps.map((x) => {
     if (x.kind === 'plan' || x.kind === 'gaps') {
@@ -2211,15 +2212,17 @@ function researchHtml(m, el) {
     return `<li class="${x.status === 'skip' ? 'skipped' : ''}">${icon(x.status)}<span>${tag}${x.status === 'reading' ? 'Reading ' : ''}<a href="${escapeHtml(x.url)}" target="_blank" rel="noopener">${escapeHtml(x.title || host(x.url))}</a> <span class="muted small">${escapeHtml(host(x.url))}${x.status === 'skip' ? ` · skipped: ${escapeHtml(x.reason || '')}` : ''}</span>${note}</span></li>`;
   }).join('');
   const pct = live ? Math.min(92, 8 + reads.filter((x) => x.status !== 'reading').length * 8) : 100;
-  return `<details class="research-box"${open ? ' open' : ''}${m.streaming ? '' : ' data-done="1"'}><summary>🔭 ${label}</summary>${m.streaming ? `<div class="rbar"><i style="width:${pct}%"></i></div>` : ''}<ol class="rsteps">${rows}</ol></details>`;
+  const localRows = r.mode==='offline' ? (r.reason ? `<li class="plan">${escapeHtml(r.reason)}</li>` : '') + (r.sources||[]).map(s=>`<li><span class="ok">✓</span><span>[${s.n}] ${escapeHtml(s.title)} <span class="muted small">· ${s.kind==='document'?'Indexed document':'Saved research'}${s.date?' · '+escapeHtml(s.date):''}</span></span></li>`).join('') : '';
+  return `<details class="research-box"${open ? ' open' : ''}${m.streaming ? '' : ' data-done="1"'}><summary>🔭 ${label}</summary>${m.streaming ? `<div class="rbar"><i style="width:${pct}%"></i></div>` : ''}<ol class="rsteps">${rows}${localRows}</ol></details>`;
 }
 
 function setResearch(on) {
   state.researchNext = on;
   const b = $('#researchBtn');
   b.classList.toggle('on', on);
-  b.title = on ? 'Research is on for your next message: she searches the web, reads many sources and writes a cited report. Click to turn off.'
-    : 'Deep research: she searches the web, reads many sources while you watch, and writes a cited report';
+  const local = state.settings.offline_mode || state.settings.web_enabled===false || state.settings.research_mode==='offline';
+  const description = local ? 'Offline research: searches saved knowledge and indexed documents on your PC.' : 'Online research: searches the web and falls back to local knowledge if needed.';
+  b.title = description + (on ? ' Enabled for your next message. Click to turn off.' : ' Click to enable.');
   $('#input').placeholder = on ? 'What should Athena research?' : 'Message Athena';
   if (on) $('#input').focus();
 }

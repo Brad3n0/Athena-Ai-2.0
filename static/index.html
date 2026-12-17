@@ -165,7 +165,7 @@
           <button type="button" class="icon-btn" id="shotBtn" title="Show Athena your screen (screenshot in 3 seconds)">
             <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
           </button>
-          <button type="button" class="think-btn research-btn" id="researchBtn" title="Deep research: she searches the web, reads many sources while you watch, and writes a cited report">🔭<span class="lbl"> Research</span></button>
+          <button type="button" class="think-btn research-btn" id="researchBtn" title="Deep research: live web sources or local knowledge, depending on your research settings">🔭<span class="lbl"> Research</span></button>
 
               <div class="unified-only unified-tool-extras">
                 <button type="button" class="unified-option" data-unified-v2="v2TabStudio" data-unified-kind="studio">Create a document</button>
@@ -557,6 +557,7 @@
           <label class="check capability-row"><span><b>Computer control</b><small>Apps, windows, clipboard and keyboard.</small></span><input type="checkbox" id="setPc" role="switch" /></label>
           <label class="check capability-row"><span><b>Screen vision</b><small>Look at your screen when asked.</small></span><input type="checkbox" id="setScreen2" role="switch" /></label>
           <label class="check capability-row"><span><b>Web access</b><small>Search and read online information.</small></span><input type="checkbox" id="setWeb" role="switch" /></label>
+          <label class="cap-select"><span><b>Research mode</b><small>Online automatically falls back to local knowledge. Offline mode or disabled Web access always takes priority.</small></span><select data-setting="research_mode" aria-label="Research mode"><option value="online">Online</option><option value="offline">Offline</option></select></label>
           <label class="check capability-row"><span><b>Memory</b><small>Use saved facts in conversations.</small></span><input type="checkbox" id="setMemory" role="switch" /></label>
           <label class="check capability-row"><span><b>Image generation</b><small>Requires a compatible local image engine.</small></span><input type="checkbox" id="setImagesEnabled" role="switch" /></label>
           <label class="check capability-row"><span><b>Studio exports</b><small>Create Word, PowerPoint, Excel and PDF files.</small></span><input type="checkbox" data-setting="studio_enabled" data-default-on role="switch" /></label>
@@ -568,7 +569,7 @@
         <h3 class="cap-heading cap-secondary">Safety</h3>
         <div class="capability-list">
           <label class="check capability-row"><span><b>Confirm sensitive changes</b><small>Ask before supported file changes and computer actions.</small></span><input type="checkbox" id="setConfirm" role="switch" /></label>
-          <label class="check capability-row"><span><b>Offline mode</b><small>Disable supported internet tools.</small></span><input type="checkbox" id="setOffline" role="switch" /></label>
+          <label class="check capability-row"><span><b>Offline mode</b><small>Disable supported internet tools; Research uses local knowledge only.</small></span><input type="checkbox" id="setOffline" role="switch" /></label>
         </div>
         <details class="settings-advanced cap-advanced">
           <summary>Advanced capabilities &amp; connections</summary>
@@ -1025,7 +1026,7 @@
     </div>
   </form>
 </dialog>
-<script type="module" src="app.js?v=orb7-skills4-perf1-study2-abilities2-sources1"></script>
+<script type="module" src="app.js?v=orb7-skills4-perf1-study2-abilities2-research2"></script>
 <script type="module" src="v2.js?v=skills3"></script>
 </body>
 </html>

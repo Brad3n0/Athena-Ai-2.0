@@ -62,13 +62,15 @@ async def search(client: httpx.AsyncClient, query: str, limit: int = 8) -> dict[
     if not query:
         return {"error": "No search query"}
     try:
-        resp = await client.post("https://html.duckduckgo.com/html/", data={"q": query}, headers=UA, timeout=15, follow_redirects=True)
-        results = parse_results(resp.text, limit)
+        resp = await client.post("https://html.duckduckgo.com/html/", data={"q": query}, headers=UA, timeout=8, follow_redirects=True)
+        results = parse_results(resp.text, limit) if resp.is_success else []
         if not results:
-            resp = await client.get("https://lite.duckduckgo.com/lite/", params={"q": query}, headers=UA, timeout=15, follow_redirects=True)
-            results = parse_lite(resp.text, limit)
+            resp = await client.get("https://lite.duckduckgo.com/lite/", params={"q": query}, headers=UA, timeout=8, follow_redirects=True)
+            results = parse_lite(resp.text, limit) if resp.is_success else []
     except httpx.HTTPError as exc:
-        return {"error": f"Web search failed — are you online? ({exc.__class__.__name__})"}
+        return {"error": f"Web search unavailable ({exc.__class__.__name__})", "unavailable": True}
+    if not resp.is_success:
+        return {"error": f"Search provider unavailable (HTTP {resp.status_code})", "unavailable": True}
     if not results:
         return {"error": "No results (the search engine may be rate-limiting; try again in a minute)"}
     return {"query": query, "results": results}
@@ -127,6 +129,7 @@ async def read_page(client: httpx.AsyncClient, url: str) -> dict[str, Any]:
         url = "https://" + url
     try:
         resp = await client.get(url, headers=UA, timeout=20, follow_redirects=True)
+        resp.raise_for_status()
     except httpx.HTTPError as exc:
         return {"error": f"Couldn't open {url} ({exc.__class__.__name__})"}
     ctype = resp.headers.get("content-type", "")

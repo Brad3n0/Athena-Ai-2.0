@@ -17,6 +17,25 @@ test('deep research includes completed evidence only',()=>{
   const s=sourcesFromTools([], {steps:[{kind:'read',status:'skip',url:'https://example.com/skip'},{kind:'read',status:'done',n:1,url:'https://example.com/ok'}]});
   assert.equal(s.length,1);assert.equal(s[0].read,true);assert.deepEqual(sourcesFromTools([]),[]);
 });
+test('offline evidence links are labeled as saved, not live retrieved',()=>{
+  const s=sourcesFromTools([], {sources:[{n:1,kind:'saved',url:'https://example.com/cached',title:'Cached note'},{n:2,kind:'document',title:'notes.pdf'}]});
+  assert.equal(s.length,1);assert.equal(s[0].read,false);assert.equal(sourceKind(s[0]),'Saved source (not live-verified)');
+});
+test('research panel distinguishes fallback and local evidence',()=>{
+  const app=readFileSync(new URL('../static/app.js',import.meta.url),'utf8');
+  const code=app.slice(app.indexOf('function researchEvent('),app.indexOf('function setResearch('));
+  const {researchEvent,researchHtml}=new Function('escapeHtml','host','renderMarkdown',code+';return {researchEvent,researchHtml};')(String,String,String);
+  const r={steps:[]};
+  researchEvent(r,{step:'mode',mode:'online'});
+  researchEvent(r,{step:'mode',mode:'offline',reason:'The web search provider is unavailable.'});
+  researchEvent(r,{step:'sources',sources:[{n:1,kind:'document',title:'notes.pdf',date:'2026-12-17'}]});
+  researchEvent(r,{step:'write'});
+  const result=researchHtml({research:r,streaming:false},{querySelector:()=>null});
+  assert.match(result,/Offline research · 1 local source/);
+  assert.match(result,/The web search provider is unavailable/);
+  assert.match(result,/Indexed document/);
+  assert.match(result,/2026-12-17/);
+});
 test('local brand icons and unknown-domain fallback',()=>{
   assert.equal(sourceIcon('docs.github.com'),'source-icons/github.svg');
   assert.equal(sourceIcon('github.com.evil.example'),'');

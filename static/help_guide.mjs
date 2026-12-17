@@ -49,7 +49,7 @@ export const groups = [
     feature('Updates & health check','Check for updates, diagnose setup problems and manage the desktop installation.','Settings → Privacy & system','settings','system'),
   ]},
   {name:'Research, files & integrations',items:[
-    feature('Deep research','Plan searches, read sources and produce a cited report.','Assistant → Research','research','researchBtn','/research Compare the benefits of AMD and NVIDIA GPUs.','Requires web access.'),
+    feature('Deep research','Research live websites or use saved notes, indexed documents and local model knowledge.','Assistant → Research','research','researchBtn','/research Compare the benefits of AMD and NVIDIA GPUs.','Select Online or Offline in Settings → Capabilities → Research mode. Online falls back automatically if no live sources are available; offline evidence may be outdated.'),
     feature('Web search & sports','Look up current information, weather, scores, teams and statistics.','Settings → Abilities','settings','abilities','/search Latest PC hardware news','Requires internet access.'),
     feature('File search & organization','Find, read and organize files in permitted folders.','Settings → Abilities','settings','abilities','/find my resume','Use /organize-preview for proposed moves without modifying files. Review file changes before approving them.'),
     feature('Document backups','Copy selected documents into a dated ZIP in Documents/Athena_Backups; originals remain unchanged.','Chat → /backup-docs','mode','assistant','/backup-docs Documents/School','On demand; no automatic scanning or scheduled document backups.'),

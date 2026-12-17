@@ -188,6 +188,37 @@ def search(ollama: str, query: str, k: int = 6) -> dict[str, Any]:
     return {"query": query, "results": results}
 
 
+def search_local(query: str, k: int = 4) -> list[dict[str, Any]]:
+    """Keyword search existing document passages, with no embedding model or network calls."""
+    from .library import _words
+
+    # Match simple inflections (e.g. origins/originated) without another model.
+    def terms_for(text: str) -> set[str]:
+        return {w[:5] if len(w) >= 6 else w for w in _words(text)}
+
+    terms = terms_for(query)
+    roots = [base.resolve() for base in folders()]
+    if not terms or not roots:
+        return []
+    scored = []
+    for chunk in store._read(CHUNKS_FILE, []):
+        passage = str(chunk.get("text") or "")
+        path = Path(str(chunk.get("file") or ""))
+        hits = terms & terms_for(path.name + " " + passage)
+        if not hits or (len(terms) > 2 and len(hits) / len(terms) < 0.5):
+            continue
+        # Do not use passages from folders removed from the user's settings.
+        try:
+            resolved = path.resolve()
+            if not any(resolved.is_relative_to(root) for root in roots) or not resolved.is_file():
+                continue
+        except OSError:
+            continue
+        scored.append((len(hits), {"file": path.name, "text": passage, "mtime": chunk.get("mtime", 0)}))
+    scored.sort(key=lambda row: -row[0])
+    return [row for _, row in scored[:max(1, min(k, 8))]]
+
+
 def summary() -> dict[str, Any]:
     chunks = store._read(CHUNKS_FILE, [])
     return {**status, "documents": len({c["file"] for c in chunks}), "passages": len(chunks),

@@ -27,7 +27,7 @@ do does did can could should would will just so not no yes up down out as than t
 give get make""".split())
 
 # Things that go stale fast: shown with a warning once they're this many days old
-FRESH_DAYS = {"sports": 2, "search": 30, "page": 60, "research": 120, "answer": 365}
+FRESH_DAYS = {"sports": 2, "search": 30, "page": 60, "research": 120, "research_source": 60, "answer": 365}
 
 
 def _words(text: str) -> list[str]:
@@ -71,7 +71,7 @@ def add(kind: str, topic: str, text: str, source: str = "") -> bool:
     return True
 
 
-def search(query: str, limit: int = 3) -> list[dict[str, Any]]:
+def search(query: str, limit: int = 3, *, min_score: float = 1.2) -> list[dict[str, Any]]:
     """The saved entries most related to the question (keyword match, rarer words count more)."""
     q = set(_words(query))
     if len(q) < 1:
@@ -98,7 +98,7 @@ def search(query: str, limit: int = 3) -> list[dict[str, Any]]:
         score *= 1 + 0.1 * (x.get("kind") == "answer")  # answers you liked
         scored.append((score, x))
     scored.sort(key=lambda s: -s[0])
-    return [x for s, x in scored[:limit] if s >= 1.2]
+    return [x for s, x in scored[:limit] if s >= min_score]
 
 
 def prompt_note(query: str) -> str:
@@ -181,3 +181,8 @@ def from_answer(question: str, answer: str) -> bool:
 
 def from_research(question: str, report: str) -> bool:
     return add("research", question[:200], report)
+
+
+def from_research_source(question: str, title: str, url: str, notes: str) -> bool:
+    """Keep source-specific notes rather than relying on a generated report as evidence."""
+    return add("research_source", f"{title[:100]} — {question[:95]}", notes, url if len(url) <= 300 else "")

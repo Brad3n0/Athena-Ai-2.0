@@ -840,8 +840,6 @@ async def chat(request: Request):
     # Saying a routine's phrase ("goodnight", "game time") runs it straight away, no model needed.
     from . import routines as routines_mod
 
-    if body.get("research") and settings.get("offline_mode"):
-        raise HTTPException(400, "Deep research needs the internet, and Offline mode is on (Settings → Abilities).")
     if body.get("research") and mode != "voice" and history and history[-1]["role"] == "user":
         return StreamingResponse(_research_stream(model, mode, settings, history, extra_prompt, think),
                                  media_type="application/x-ndjson")
@@ -1597,20 +1595,21 @@ async def _quick_stream(calls: list[tuple[str, dict[str, Any]]], settings: dict[
 
 async def _research_stream(model: str, mode: str, settings: dict[str, Any], history: list[dict[str, Any]],
                            extra_prompt: str, think: Any) -> AsyncIterator[bytes]:
-    """Deep research: plan → search → read & take notes → fill gaps → write a cited report. Streams every step."""
-    if not settings.get("web_enabled", True):
-        yield _event("error", message="Deep research needs the internet ability. Turn on Web in Settings → Abilities.")
-        return
+    """Live research when permitted; local evidence or model knowledge otherwise. Streams every step."""
     question = history[-1]["content"]
     context = "\n".join(f"{m['role']}: {m['content'][:400]}" for m in history[-5:-1])
     ka = keep_alive(settings)
     sources: list[dict[str, Any]] = []
     notes = ""
+    research_mode = "offline"
     try:
-        async for ev in research.run(client, OLLAMA, model, ka, question, context, datetime.now().strftime("%A, %B %d, %Y")):
+        async for ev in research.run_hybrid(client, OLLAMA, model, ka, question, context,
+                                           datetime.now().strftime("%A, %B %d, %Y"), settings):
             if ev["step"] == "sources":
                 sources, notes = ev["sources"], ev["notes"]
+                research_mode = ev["mode"]
                 yield _event("research", step="sources", sources=sources)
+                yield _event("research", step="write", count=len(sources))
                 continue
             yield _event("research", **ev)
     except httpx.ConnectError:
@@ -1619,19 +1618,19 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
     except (httpx.HTTPError, RuntimeError) as exc:
         yield _event("error", message=_ollama_error(str(exc), 500) if isinstance(exc, RuntimeError) else f"Research stopped: {exc}")
         return
-    if not sources:
-        yield _event("error", message="I couldn't find anything useful online for that. Are you connected to the internet? "
-                                      "Try rewording it, or ask without Research.")
-        return
     system = build_system_prompt(mode, settings, False) + extra_prompt + "\n\n" + time_note()["content"]
     messages = [{"role": "system", "content": system},
                 *[{"role": m["role"], "content": m["content"][:2000]} for m in history[-5:-1]],
-                {"role": "user", "content": research.report_prompt(question, notes)}]
+                {"role": "user", "content": research.report_prompt(question, notes, research_mode)}]
     payload: dict[str, Any] = {"model": model, "messages": messages, "stream": True, "keep_alive": ka}
     if think is not None:
         payload["think"] = think
     stats: dict[str, Any] = {}
     report = ""
+    if research_mode == "offline":
+        notice = ("Using saved research or indexed documents and local model knowledge. Information may be outdated."
+                  if sources else "No matching saved sources; using local model knowledge only. Current facts cannot be verified.")
+        yield _event("token", content=f"**Offline research** — {notice}\n\n")
     for _attempt in range(2):
         async with client.stream("POST", f"{OLLAMA}/api/chat", json=payload) as resp:
             if resp.status_code != 200:
@@ -1657,9 +1656,13 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
                 if chunk.get("done"):
                     stats = {k: chunk.get(k) for k in ("eval_count", "eval_duration", "total_duration")}
         break
-    if report:
-        library.from_research(question, report)
-    yield _event("token", content=research.sources_markdown(sources))
+    if report and research_mode == "online" and settings.get("library_enabled", True):
+        try:
+            await run_in_threadpool(library.from_research, question, report)
+        except Exception:
+            pass  # caching is optional; it must not interrupt a response
+    if footer := research.sources_markdown(sources, research_mode):
+        yield _event("token", content=footer)
     yield _event("done", stats=stats)
 
 
