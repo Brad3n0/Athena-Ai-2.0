@@ -1,6 +1,6 @@
 // Athena AI — front-end app
 import { renderMarkdown, toSpeech } from './markdown.js';
-import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=research2';
+import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=research3';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js';
 import { installHelp } from './help_guide.mjs?v=11';
@@ -1376,7 +1376,7 @@ function thinkingNow(thinking) {
 document.getElementById('messages').addEventListener('input',e=>updateCalculator(e.target));
 
 function sourceIconHtml(s){
-  const icon=sourceIcon(s.host);
+  const icon=sourceIcon(s.host) || s.icon;
   return '<span class="source-favicon" aria-hidden="true">'+(icon?'<img src="'+escapeHtml(icon)+'" alt="" width="13" height="13" draggable="false">':escapeHtml((s.host||'?').charAt(0).toUpperCase()))+'</span>';
 }
 function paintSourceHeader(el,m,sources){
@@ -1385,7 +1385,7 @@ function paintSourceHeader(el,m,sources){
   if(state.settings.custom_v2_source_icons===false||!sources.length){header.hidden=true;header.replaceChildren();header._key='';return;}
   const hosts=uniqueSourceHosts(sources,3);
   const rotating=!!m.streaming&&hosts.length>1&&!motionOff()&&!state.status.gameguard?.protected;
-  const key=JSON.stringify([rotating,!!m.streaming,sources.length,hosts.map(s=>s.host)]);
+  const key=JSON.stringify([rotating,!!m.streaming,sources.length,hosts.map(s=>[s.host,s.icon])]);
   if(header._key===key)return;
   header._key=key;header.hidden=false;
   header.innerHTML='<button type="button" class="source-pill" title="Show source links" aria-label="Show '+sources.length+' sources"><span class="source-icon-stack'+(rotating?' cycling':'')+'" style="--source-count:'+hosts.length+'">'+hosts.map((s,i)=>'<span class="source-icon-slot" style="--source-index:'+i+'">'+sourceIconHtml(s)+'</span>').join('')+'</span><span>'+(m.streaming?'Sources found':'Sources')+' · '+sources.length+'</span></button>';
@@ -1411,7 +1411,7 @@ function updateAssistantEl(el, m, displayParts = null) {
     if (now) html += `<div class="think-live" aria-live="polite">${escapeHtml(now)}</div>`;
   }
   if (content) html += '<div class="md">'+(polished?renderAnswer(content,renderMarkdown,!!m.streaming):renderMarkdown(content))+'</div>';
-  const sources=polished?sourcesFromTools(m.tools,m.research):[];
+  const sources=!m.voice?sourcesFromTools(m.tools,m.research):[];
   paintSourceHeader(el,m,sources);
   if(sources.length){
     html+='<details class="answer-sources"><summary>Sources · '+sources.length+'</summary><div class="answer-source-list">'+sources.map(s=>'<a href="'+escapeHtml(s.url)+'" target="_blank" rel="noopener noreferrer"><span class="source-host">'+sourceIconHtml(s)+escapeHtml(s.host)+' · '+escapeHtml(sourceKind(s))+'</span><strong>'+escapeHtml(s.title)+'</strong></a>').join('')+'</div></details>';
@@ -2078,6 +2078,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
           toast(ev.message);
           if (voice) setVoiceState('thinking', ev.message);
         } else if (ev.type === 'research') {
+          reply.research ||= { steps: [], started: Date.now() };
           researchEvent(reply.research, ev);
         } else if (ev.type === 'thinking') {
           if (!thinkStart) thinkStart = Date.now();
@@ -2174,11 +2175,12 @@ function summaryFor(chat) {
 // ------------------------------------------------------------ Deep research (watch her work)
 function researchEvent(r, ev) {
   if (!r) return;
-  if (ev.step === 'mode') { r.mode=ev.mode; r.reason=ev.reason||''; }
+  if (ev.step === 'mode') { r.mode=ev.mode; r.reason=ev.reason||''; r.quick=!!ev.quick; }
+  else if (ev.step === 'browser') r.browser=ev.message;
   else if (ev.step === 'plan' || ev.step === 'gaps') r.steps.push({ kind: ev.step, queries: ev.queries });
   else if (ev.step === 'search') {
     const row = r.steps.find((x) => x.kind === 'search' && x.query === ev.query && x.status === 'running');
-    if (row) Object.assign(row, { status: ev.status, count: ev.results?.length ?? 0, error: ev.error });
+    if (row) Object.assign(row, { status: ev.status, count: ev.results?.length ?? 0, error: ev.error, results: r.quick ? ev.results : undefined });
     else r.steps.push({ kind: 'search', query: ev.query, status: ev.status });
   } else if (ev.step === 'read') {
     const row = r.steps.find((x) => x.kind === 'read' && x.id === ev.id);
@@ -2196,7 +2198,7 @@ function researchHtml(m, el) {
   // Open while she works; folds away once the report is done (click to look again).
   const box = el.querySelector('.research-box');
   const open = m.streaming ? (box ? box.open : true) : box?.dataset.done ? box.open : false;
-  const label = r.mode === 'offline' ? (live ? 'Offline research · checking local knowledge…' : used ? `Offline research · ${used} local source${used === 1 ? '' : 's'}` : 'Offline research · local model knowledge') : live ? `Online research… ${reads.length ? `${used} source${used === 1 ? '' : 's'} so far` : 'planning'}`
+  const label = r.quick ? (r.mode==='offline' ? 'Quick lookup · offline' : m.streaming ? 'Checking the web…' : `Web lookup · ${used} source${used===1?'':'s'}`) : r.mode === 'offline' ? (live ? 'Offline research · checking local knowledge…' : used ? `Offline research · ${used} local source${used === 1 ? '' : 's'}` : 'Offline research · local model knowledge') : live ? `Online research… ${reads.length ? `${used} source${used === 1 ? '' : 's'} so far` : 'planning'}`
     : m.streaming ? `Writing the report from ${used} source${used === 1 ? '' : 's'}…`
     : `${r.mode==='online'?'Online research ·':'Researched'} ${used} source${used === 1 ? '' : 's'}${r.secs ? ` in ${r.secs >= 60 ? `${Math.floor(r.secs / 60)}m ${r.secs % 60}s` : `${r.secs}s`}` : ''}`;
   const icon = (st) => (st === 'running' || st === 'reading' ? '<span class="spin"></span>' : st === 'done' ? '<span class="ok">✓</span>' : '<span class="skip">–</span>');
@@ -2213,7 +2215,7 @@ function researchHtml(m, el) {
   }).join('');
   const pct = live ? Math.min(92, 8 + reads.filter((x) => x.status !== 'reading').length * 8) : 100;
   const localRows = r.mode==='offline' ? (r.reason ? `<li class="plan">${escapeHtml(r.reason)}</li>` : '') + (r.sources||[]).map(s=>`<li><span class="ok">✓</span><span>[${s.n}] ${escapeHtml(s.title)} <span class="muted small">· ${s.kind==='document'?'Indexed document':'Saved research'}${s.date?' · '+escapeHtml(s.date):''}</span></span></li>`).join('') : '';
-  return `<details class="research-box"${open ? ' open' : ''}${m.streaming ? '' : ' data-done="1"'}><summary>🔭 ${label}</summary>${m.streaming ? `<div class="rbar"><i style="width:${pct}%"></i></div>` : ''}<ol class="rsteps">${rows}${localRows}</ol></details>`;
+  return `<details class="research-box"${open ? ' open' : ''}${m.streaming ? '' : ' data-done="1"'}><summary>🔭 ${label}</summary>${m.streaming ? `<div class="rbar"><i style="width:${pct}%"></i></div>` : ''}<ol class="rsteps">${r.browser?'<li class="plan">'+escapeHtml(r.browser)+'</li>':''}${rows}${localRows}</ol></details>`;
 }
 
 function setResearch(on) {

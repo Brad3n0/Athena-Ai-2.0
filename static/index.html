@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-title" content="Athena" />
   <meta name="theme-color" content="#10151f" />
   <link rel="stylesheet" href="vendor/katex/katex.min.css" />
-  <link rel="stylesheet" href="style.css?v=source-icons1" />
+  <link rel="stylesheet" href="style.css?v=source-icons2" />
   <link rel="stylesheet" href="help_guide_v3.css?v=guide4" />
 </head>
 <body>
@@ -558,6 +558,8 @@
           <label class="check capability-row"><span><b>Screen vision</b><small>Look at your screen when asked.</small></span><input type="checkbox" id="setScreen2" role="switch" /></label>
           <label class="check capability-row"><span><b>Web access</b><small>Search and read online information.</small></span><input type="checkbox" id="setWeb" role="switch" /></label>
           <label class="cap-select"><span><b>Research mode</b><small>Online automatically falls back to local knowledge. Offline mode or disabled Web access always takes priority.</small></span><select data-setting="research_mode" aria-label="Research mode"><option value="online">Online</option><option value="offline">Offline</option></select></label>
+          <label class="check capability-row"><span><b>Automatic web lookup</b><small>Check factual questions against live sources in ordinary chat.</small></span><input type="checkbox" data-setting="quick_web_lookup" data-default-on role="switch" /></label>
+          <label class="check capability-row"><span><b>Watch Deep Research</b><small>Open and scroll through sources in a separate Edge or Chrome window. Local PC only; paused by GameGuard.</small></span><input type="checkbox" data-setting="research_visible" role="switch" /></label>
           <label class="check capability-row"><span><b>Memory</b><small>Use saved facts in conversations.</small></span><input type="checkbox" id="setMemory" role="switch" /></label>
           <label class="check capability-row"><span><b>Image generation</b><small>Requires a compatible local image engine.</small></span><input type="checkbox" id="setImagesEnabled" role="switch" /></label>
           <label class="check capability-row"><span><b>Studio exports</b><small>Create Word, PowerPoint, Excel and PDF files.</small></span><input type="checkbox" data-setting="studio_enabled" data-default-on role="switch" /></label>
@@ -1026,7 +1028,7 @@
     </div>
   </form>
 </dialog>
-<script type="module" src="app.js?v=orb7-skills4-perf1-study2-abilities2-research2"></script>
+<script type="module" src="app.js?v=orb7-skills4-perf1-study2-abilities2-research3"></script>
 <script type="module" src="v2.js?v=skills3"></script>
 </body>
 </html>

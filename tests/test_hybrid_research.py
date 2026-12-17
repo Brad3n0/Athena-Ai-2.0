@@ -3,7 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, AsyncMock
 
 import httpx
 
@@ -24,7 +24,7 @@ class HybridResearchTests(unittest.IsolatedAsyncioTestCase):
         self.root = Path(self.temp.name)
         self.settings = {**store.DEFAULT_SETTINGS, "research_mode": "online", "offline_mode": False,
                          "emotion_tracking": False, "memory_enabled": False, "auto_learn": False,
-                         "knowledge_folders": [], "keep_alive": "0"}
+                         "knowledge_folders": [], "keep_alive": "0", "custom_v2_source_icons": False}
         for obj, name, value in (
             (library, "LIBRARY_FILE", self.root / "library.jsonl"),
             (library, "_cache", {"mtime": -1, "items": []}),
@@ -155,6 +155,49 @@ class HybridResearchTests(unittest.IsolatedAsyncioTestCase):
                     response = await api.post("/api/chat", json=request)
         self.assertEqual(response.status_code, 200, response.text)
         self.check_answer([json.loads(line) for line in response.text.splitlines()], "offline")
+
+
+    async def test_quick_lookup_definition_route_and_fallback(self):
+        for q in ("What is Pokémon?", "what is uno splash", "Who is Marie Curie?"):
+            self.assertTrue(research.should_lookup(q), q)
+        for q in ("hello", "What is my password?", "what is 2 + 2", "what is this?", "open Discord"):
+            self.assertFalse(research.should_lookup(q), q)
+        request = {"model": "mock", "mode": "assistant",
+                   "messages": [{"role": "user", "content": "What is Pokémon?"}]}
+        async with httpx.AsyncClient(transport=httpx.MockTransport(self.handler)) as model_client:
+            with patch.object(server, "client", model_client), patch("athena.reflect.touch"), patch.object(store, "get_project", return_value=None):
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url="http://localhost:8765") as api:
+                    response = await api.post("/api/chat", json=request)
+                    self.assertEqual(response.status_code, 200)
+                    events = [json.loads(x) for x in response.text.splitlines()]
+                    self.assertTrue(self.check_answer(events, "online"))
+                    self.assertTrue(any(e.get("quick") for e in events))
+                    self.assertEqual(sum("duckduckgo.com" in url for url in self.requests), 1)
+                    self.assertEqual(sum("127.0.0.1" in url for url in self.requests), 1)
+                    self.fail_web = True
+                    response = await api.post("/api/chat", json=request)
+                    self.assertEqual(self.check_answer([json.loads(x) for x in response.text.splitlines()], "offline"), [])
+
+    async def test_visible_research_browser_is_optional_and_gameguard_protected(self):
+        async def run():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(self.handler)) as client:
+                with patch.object(server, "client", client):
+                    return [json.loads(x) async for x in server._research_stream(
+                        "mock", "assistant", self.settings, [{"role": "user", "content": QUESTION}], "", None, visible=True)]
+        with patch("athena.research_view.ResearchView") as view, patch("athena.v2_service.protection", return_value=(False, False)):
+            view.return_value.visit = AsyncMock(return_value=True)
+            view.return_value.close = AsyncMock()
+            self.check_answer(await run(), "online")
+            view.return_value.visit.assert_awaited_with(URL)
+            view.return_value.close.assert_awaited_once()
+        with patch("athena.research_view.ResearchView") as view, patch("athena.v2_service.protection", return_value=(True, False)):
+            self.check_answer(await run(), "online")
+            view.assert_not_called()
+        self.settings["offline_mode"] = True
+        with patch("athena.research_view.ResearchView") as view:
+            self.check_answer(await run(), "offline")
+            view.assert_not_called()
+
 
 
 if __name__ == "__main__":

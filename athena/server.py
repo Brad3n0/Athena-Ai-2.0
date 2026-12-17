@@ -840,8 +840,16 @@ async def chat(request: Request):
     # Saying a routine's phrase ("goodnight", "game time") runs it straight away, no model needed.
     from . import routines as routines_mod
 
-    if body.get("research") and mode != "voice" and history and history[-1]["role"] == "user":
-        return StreamingResponse(_research_stream(model, mode, settings, history, extra_prompt, think),
+    if body.get("research") and mode != "voice" and not no_tools and history and history[-1]["role"] == "user":
+        visible = (settings.get("research_visible", False) and settings.get("pc_enabled", True)
+                   and _from_this_pc(request))
+        return StreamingResponse(_research_stream(model, mode, settings, history, extra_prompt, think, visible=visible),
+                                 media_type="application/x-ndjson")
+    if (mode == "assistant" and not no_tools and not last_raw.get("images") and not project and not code_root
+            and not body.get("canvas") and settings.get("quick_web_lookup", True)
+            and settings.get("web_enabled", True) and not settings.get("offline_mode")
+            and settings.get("research_mode") != "offline" and research.should_lookup(request_text)):
+        return StreamingResponse(_research_stream(model, mode, settings, history, extra_prompt, think, quick=True),
                                  media_type="application/x-ndjson")
 
     routine = None
@@ -1594,7 +1602,7 @@ async def _quick_stream(calls: list[tuple[str, dict[str, Any]]], settings: dict[
 
 
 async def _research_stream(model: str, mode: str, settings: dict[str, Any], history: list[dict[str, Any]],
-                           extra_prompt: str, think: Any) -> AsyncIterator[bytes]:
+                           extra_prompt: str, think: Any, *, quick: bool = False, visible: bool = False) -> AsyncIterator[bytes]:
     """Live research when permitted; local evidence or model knowledge otherwise. Streams every step."""
     question = history[-1]["content"]
     context = "\n".join(f"{m['role']}: {m['content'][:400]}" for m in history[-5:-1])
@@ -1602,26 +1610,50 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
     sources: list[dict[str, Any]] = []
     notes = ""
     research_mode = "offline"
+    view = None
     try:
-        async for ev in research.run_hybrid(client, OLLAMA, model, ka, question, context,
-                                           datetime.now().strftime("%A, %B %d, %Y"), settings):
+        if visible and not quick and not settings.get("offline_mode") and settings.get("web_enabled", True) and settings.get("research_mode") != "offline":
+            from .research_view import ResearchView
+            if not any(await run_in_threadpool(v2_service.protection)):
+                view = ResearchView()
+            else:
+                yield _event("research", step="browser", message="Visible browser paused by GameGuard.")
+        events = (research.quick_lookup(client, question, settings) if quick else
+                  research.run_hybrid(client, OLLAMA, model, ka, question, context,
+                                      datetime.now().strftime("%A, %B %d, %Y"), settings))
+        async for ev in events:
             if ev["step"] == "sources":
                 sources, notes = ev["sources"], ev["notes"]
                 research_mode = ev["mode"]
+                if research_mode == "online" and sources and settings.get("custom_v2_source_icons", True):
+                    await research.add_site_icons(client, sources)
                 yield _event("research", step="sources", sources=sources)
                 yield _event("research", step="write", count=len(sources))
                 continue
             yield _event("research", **ev)
+            if view and ev["step"] == "read" and ev["status"] == "reading":
+                try:
+                    if any(await run_in_threadpool(v2_service.protection)):
+                        raise RuntimeError("GameGuard activated")
+                    if await view.visit(ev["url"]):
+                        yield _event("research", step="browser", message="Watching research in the separate browser window.")
+                except Exception:
+                    await view.close()
+                    view = None
+                    yield _event("research", step="browser", message="Visible browser unavailable or paused; continuing research here.")
     except httpx.ConnectError:
         yield _event("error", message=f"Can't reach Ollama at {OLLAMA}. Is the Ollama app running?")
         return
     except (httpx.HTTPError, RuntimeError) as exc:
         yield _event("error", message=_ollama_error(str(exc), 500) if isinstance(exc, RuntimeError) else f"Research stopped: {exc}")
         return
+    finally:
+        if view is not None:
+            await view.close()
     system = build_system_prompt(mode, settings, False) + extra_prompt + "\n\n" + time_note()["content"]
     messages = [{"role": "system", "content": system},
                 *[{"role": m["role"], "content": m["content"][:2000]} for m in history[-5:-1]],
-                {"role": "user", "content": research.report_prompt(question, notes, research_mode)}]
+                {"role": "user", "content": research.report_prompt(question, notes, research_mode) + ("\nFor this quick lookup, answer directly at the requested length; cite supplied sources and distinguish snippets from retrieved pages." if quick else "")}]
     payload: dict[str, Any] = {"model": model, "messages": messages, "stream": True, "keep_alive": ka}
     if think is not None:
         payload["think"] = think
@@ -1656,7 +1688,7 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
                 if chunk.get("done"):
                     stats = {k: chunk.get(k) for k in ("eval_count", "eval_duration", "total_duration")}
         break
-    if report and research_mode == "online" and settings.get("library_enabled", True):
+    if report and research_mode == "online" and not quick and settings.get("library_enabled", True):
         try:
             await run_in_threadpool(library.from_research, question, report)
         except Exception:

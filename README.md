@@ -68,7 +68,7 @@ These are approximate targets. AMD and NVIDIA GPUs are supported by the built-in
 - **Atlas:** Open Brain → Vitals → Atlas → Refresh sources to build the local resource index.
 - **Voice:** Open Settings → Voice to enable "Hey Athena."
 - **Performance:** Choose Auto, Gaming, Productivity or Idle from the sidebar.
-- **Research:** Choose Online or Offline in Settings → Capabilities → Research mode, then use Research in chat. Online refreshes source notes on demand; Offline mode and disabled Web access always take priority.
+- **Research:** Choose Online or Offline in Settings → Capabilities → Research mode, then use Research in chat. Online refreshes source notes on demand; Offline mode and disabled Web access always take priority. Ordinary factual questions also use a lightweight automatic web lookup with rotating source icons (toggle Automatic web lookup). Enable Watch Deep Research to follow page visits and scrolling in an isolated Edge/Chrome window on your PC; GameGuard suppresses it during protected activity.
 - **Updates:** Open Settings → Privacy & system → Updates, or run `update.bat`.
 
 ## Development status

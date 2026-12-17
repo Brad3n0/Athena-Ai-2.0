@@ -2,6 +2,12 @@
 
 What's new in Athena, newest first.
 
+## December 2026 — visible research and automatic sources
+
+- Automatic factual web lookup in normal chat, with genuine source icons rotating during the answer, and offline fallback.
+- Optional Watch Deep Research opens source pages and scrolls in a dedicated browser window, without touching your personal browser or mouse. GameGuard, offline mode and remote-device restrictions are respected.
+- Source logos are fetched from actual source origins when available, with local brand or letter fallbacks.
+
 ## December 2026 — hybrid research
 
 - Online and Offline Research modes in Settings → Capabilities. Online automatically falls back when the search provider or useful web sources are unavailable.

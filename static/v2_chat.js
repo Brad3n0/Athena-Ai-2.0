@@ -13,7 +13,8 @@ export function sourcesFromTools(tools, research) {
     parsed.hash='';
     const url=parsed.href;
     if(found.get(url)?.read&&!read)return;
-    found.set(url,{url,host:parsed.hostname.replace(/^www\./,''),title:String(item.title||parsed.hostname).slice(0,160),read:!!read,kind:kind==='saved'?'saved':read?'read':kind});
+    const icon=/^data:image\/(?:png|jpeg|gif|webp|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=]+$/.test(item.icon||'')?item.icon:found.get(url)?.icon;
+    found.set(url,{url,icon,host:parsed.hostname.replace(/^www\./,''),title:String(item.title||parsed.hostname).slice(0,160),read:!!read,kind:kind==='saved'?'saved':read?'read':kind});
   };
   for(const t of tools||[]){
     const r=t?.result;
@@ -23,7 +24,8 @@ export function sourcesFromTools(tools, research) {
     if(t.name==='search_atlas'&&Array.isArray(r.results))for(const item of r.results.slice(0,8))add(item,false,'atlas');
   }
   for(const item of research?.steps||[])if(item.kind==='read'&&item.status==='done'&&item.n)add(item,true);
-  for(const item of research?.sources||[])add(item,item.kind!=='saved',item.kind==='saved'?'saved':'read');
+  if(research?.quick && research.mode!=='offline' && !Array.isArray(research.sources))for(const step of research.steps||[])if(step.kind==='search' && step.status==='done')for(const item of step.results||[])add(item,false);
+  for(const item of research?.sources||[])add(item,!['saved','search'].includes(item.kind),item.kind==='saved'?'saved':item.kind==='search'?'search':'read');
   return [...found.values()].sort((a,b)=>Number(b.read)-Number(a.read)).slice(0,12);
 }
 export function suggestions(question,answer,sources=[]) {

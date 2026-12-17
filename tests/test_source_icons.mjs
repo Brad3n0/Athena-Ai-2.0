@@ -42,3 +42,16 @@ test('local brand icons and unknown-domain fallback',()=>{
   assert.equal(sourceIcon('unknown.example'),'');
   assert.equal(uniqueSourceHosts([{host:'a'},{host:'a'},{host:'b'},{host:'c'},{host:'d'}]).length,3);
 });
+test('quick lookup rotates actual search domains while waiting, then uses finalized evidence',()=>{
+  const research={mode:'online',quick:true,steps:[{kind:'search',status:'done',results:[
+    {url:'https://pokemon.com/',title:'Pokémon'},{url:'https://example.org/pokemon',title:'History'}
+  ]}]};
+  assert.equal(uniqueSourceHosts(sourcesFromTools([],research)).length,2);
+  research.sources=[{url:'https://pokemon.com/',kind:'search',title:'Pokémon',icon:'data:image/png;base64,AAAA'}];
+  const sources=sourcesFromTools([],research);
+  assert.equal(sources.length,1);
+  assert.equal(sourceKind(sources[0]),'Search result');
+  assert.equal(sources[0].icon,'data:image/png;base64,AAAA');
+  research.sources[0].icon='javascript:alert(1)';
+  assert.equal(sourcesFromTools([],research)[0].icon,undefined);
+});

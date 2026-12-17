@@ -175,6 +175,88 @@ async def run(client: httpx.AsyncClient, ollama: str, model: str, keep_alive: An
     yield {"step": "sources", "sources": [{"n": s["n"], "url": s["url"], "title": s["title"], "kind": "live"} for s in sources], "notes": notes[:14000], "unavailable": unavailable}
 
 
+def should_lookup(question: str) -> bool:
+    """Small, conservative opt-in-by-setting route for factual definitions / research requests."""
+    q = question.strip()
+    if not 4 <= len(q) <= 240 or "\n" in q or "@" in q or re.search(r"https?://|[=+*/]", q):
+        return False
+    match = re.match(r"^(?:what (?:is|are|was|were)|who (?:is|was)|tell me about|look up|search (?:the web )?for)\s+(.+?)[?.!]*$", q, re.I)
+    if not match:
+        return False
+    subject = match[1].strip()
+    return bool(subject and re.search(r"[a-zA-Z]", subject)
+                and not re.search(r"\b(?:my|mine|your|yours|me|we|our|this|that|these|those|it|you|i|here)\b", subject, re.I)
+                and not re.match(r"^(?:the answer|the result|\d|a good way)", subject, re.I))
+
+
+async def add_site_icons(client, sources):
+    """Optional small, cached-in-answer icons from the sources themselves, not an icon tracking service."""
+    import base64
+    from .research_view import public_url
+    async def icon(source):
+        parsed = urlparse(source["url"])
+        url = f"{parsed.scheme}://{parsed.netloc}/favicon.ico"
+        try:
+            if not await public_url(url):
+                return
+            async with client.stream("GET", url, timeout=2, follow_redirects=False) as response:
+                kind = response.headers.get("content-type", "").split(";")[0].lower()
+                if response.status_code != 200 or kind not in ("image/png", "image/jpeg", "image/gif", "image/webp", "image/x-icon", "image/vnd.microsoft.icon"):
+                    return
+                content = bytearray()
+                async for chunk in response.aiter_bytes():
+                    content.extend(chunk)
+                    if len(content) > 16384:
+                        return
+                if content:
+                    source["icon"] = f"data:{kind};base64," + base64.b64encode(content).decode("ascii")
+        except (httpx.HTTPError, OSError, ValueError):
+            pass
+    try:
+        await asyncio.wait_for(asyncio.gather(*(icon(s) for s in sources[:8])), 3)
+    except asyncio.TimeoutError:
+        pass
+
+
+async def quick_lookup(client, question, settings):
+    """One search, at most three page downloads, no extra model calls."""
+    yield {"step": "mode", "mode": "online", "quick": True}
+    yield {"step": "search", "query": question, "status": "running"}
+    result = await web.search(client, question, limit=6)
+    hits = [h for h in result.get("results", []) if _usable(h.get("url", ""), set())]
+    yield {"step": "search", "query": question, "status": "done", "results": hits, "error": result.get("error")}
+    picks = []
+    hosts = set()
+    for hit in hits:
+        host = urlparse(hit["url"]).hostname
+        if host not in hosts:
+            hosts.add(host)
+            picks.append(hit)
+        if len(picks) == 3:
+            break
+    pages = await asyncio.gather(*(web.read_page(client, h["url"]) for h in picks))
+    sources, notes = [], []
+    for hit, page in zip(picks, pages):
+        url = page.get("url") or hit["url"]
+        if not _usable(url, set()):
+            continue
+        content = (page.get("content") or "").strip()
+        retrieved = not page.get("error") and len(content) >= 200
+        evidence = content[:1800] if retrieved else hit.get("snippet", "").strip()
+        if not evidence:
+            continue
+        n = len(sources) + 1
+        title = (page.get("title") or hit["title"])[:140]
+        sources.append({"n": n, "url": url, "title": title, "kind": "live" if retrieved else "search"})
+        notes.append(f"[{n}] {title} ({url}) — {'retrieved page' if retrieved else 'search snippet only'}\n{evidence}")
+    if sources:
+        yield {"step": "sources", "mode": "online", "sources": sources, "notes": "\n\n".join(notes)}
+    else:
+        local, notes = await asyncio.to_thread(local_sources, question, settings)
+        yield {"step": "mode", "mode": "offline", "quick": True, "reason": "Live lookup unavailable; using local knowledge."}
+        yield {"step": "sources", "mode": "offline", "sources": local, "notes": notes}
+
+
 def local_sources(question: str, settings: dict[str, Any]) -> tuple[list[dict[str, Any]], str]:
     """Retrieve relevant evidence on disk only. Saved summaries are not newly verified sources."""
     sources: list[dict[str, Any]] = []
