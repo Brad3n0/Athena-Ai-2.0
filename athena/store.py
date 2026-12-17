@@ -90,7 +90,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "adaptive_voice": True,  # her voice follows the mood (faster when excited, softer when you're down)
     "offline_mode": False,  # nothing reaches the internet (no web search, updates, YouTube, GitHub...)
     "quick_web_lookup": True,  # lightweight factual lookups in ordinary chat
-    "research_visible": True,  # visible browser for explicit Deep Research; can be disabled
+    "research_visible": True,  # legacy setting
+    "research_browser_mode": "visible",  # explicit foreground Research uses real browser automation
     "research_mode": "online",  # online with local fallback | offline (research only)
     "sports_enabled": True,
     "brain_style": "athena",  # Athena's Brain view: athena, holo (Jarvis), constellation or armillary
@@ -198,6 +199,8 @@ def get_settings() -> dict[str, Any]:
         merged["think_level"] = "auto"
     if merged.get("research_mode") not in ("online", "offline"):
         merged["research_mode"] = "online"
+    if merged.get("research_browser_mode") not in ("visible", "background"):
+        merged["research_browser_mode"] = "visible"
     # The old shortcuts popped Athena open during games (crouch + jump): move anyone still on them to the new ones.
     if merged.get("hotkey") == "<ctrl>+<space>":
         merged["hotkey"] = DEFAULT_SETTINGS["hotkey"]
@@ -218,6 +221,8 @@ def update_settings(patch: dict[str, Any]) -> dict[str, Any]:
         current = get_settings()
         for key, value in patch.items():
             if key == "research_mode" and value not in ("online", "offline"):
+                continue
+            if key == "research_browser_mode" and value not in ("visible", "background"):
                 continue
             if key == "custom_xai_voice" or (key == "tts_engine" and value != "auto"):
                 continue

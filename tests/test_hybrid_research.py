@@ -194,9 +194,19 @@ class HybridResearchTests(unittest.IsolatedAsyncioTestCase):
             view.return_value.search.assert_awaited()
             view.return_value.visit.assert_awaited_with(URL)
             view.return_value.close.assert_awaited_once()
-        with patch("athena.research_view.ResearchView") as view, patch("athena.v2_service.protection", return_value=(True, False)):
+        # Automatic GameGuard/Discord cannot suppress explicit foreground research.
+        with patch("athena.research_view.ResearchView") as view, patch("athena.v2_service.protection", return_value=(True, True)):
+            view.return_value.start = AsyncMock()
+            view.return_value.search = AsyncMock(return_value=[])
+            view.return_value.visit = AsyncMock(return_value={"url": URL, "title": "Pokemon", "content": NOTE * 5})
+            view.return_value.close = AsyncMock()
+            self.check_answer(await run(), "online")
+            view.return_value.start.assert_awaited_once()
+        self.settings["custom_v2_mode"] = "gaming"
+        with patch("athena.research_view.ResearchView") as view:
             self.check_answer(await run(), "online")
             view.assert_not_called()
+        self.settings["custom_v2_mode"] = "balanced"
         self.settings["offline_mode"] = True
         with patch("athena.research_view.ResearchView") as view:
             self.check_answer(await run(), "offline")

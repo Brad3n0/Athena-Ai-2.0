@@ -1,6 +1,6 @@
 // Athena AI — front-end app
 import { renderMarkdown, toSpeech } from './markdown.js';
-import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=research4';
+import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=research5';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js';
 import { installHelp } from './help_guide.mjs?v=11';
@@ -2176,7 +2176,7 @@ function summaryFor(chat) {
 function researchEvent(r, ev) {
   if (!r) return;
   if (ev.step === 'mode') { r.mode=ev.mode; r.reason=ev.reason||''; r.quick=!!ev.quick; }
-  else if (ev.step === 'browser') r.browser=ev.message;
+  else if (ev.step === 'browser') {r.browser=ev.message; if(Array.isArray(ev.actions))r.browserActions=ev.actions;}
   else if (ev.step === 'plan' || ev.step === 'gaps') r.steps.push({ kind: ev.step, queries: ev.queries });
   else if (ev.step === 'search') {
     const row = r.steps.find((x) => x.kind === 'search' && x.query === ev.query && x.status === 'running');
@@ -2215,7 +2215,7 @@ function researchHtml(m, el) {
   }).join('');
   const pct = live ? Math.min(92, 8 + reads.filter((x) => x.status !== 'reading').length * 8) : 100;
   const localRows = r.mode==='offline' ? (r.reason ? `<li class="plan">${escapeHtml(r.reason)}</li>` : '') + (r.sources||[]).map(s=>`<li><span class="ok">✓</span><span>[${s.n}] ${escapeHtml(s.title)} <span class="muted small">· ${s.kind==='document'?'Indexed document':'Saved research'}${s.date?' · '+escapeHtml(s.date):''}</span></span></li>`).join('') : '';
-  return `<details class="research-box"${open ? ' open' : ''}${m.streaming ? '' : ' data-done="1"'}><summary>🔭 ${label}</summary>${m.streaming ? `<div class="rbar"><i style="width:${pct}%"></i></div>` : ''}<ol class="rsteps">${r.browser?'<li class="plan">'+escapeHtml(r.browser)+'</li>':''}${rows}${localRows}</ol></details>`;
+  return `<details class="research-box"${open ? ' open' : ''}${m.streaming ? '' : ' data-done="1"'}><summary>🔭 ${label}</summary>${m.streaming ? `<div class="rbar"><i style="width:${pct}%"></i></div>` : ''}<ol class="rsteps">${r.browser?'<li class="plan">'+escapeHtml(r.browser)+(r.browserActions?.length?'<div class="muted small">'+r.browserActions.slice(-8).map(a=>escapeHtml(({open_browser:'Opened browser',open_tab:'Opened tab',search:'Searched',click_link:'Clicked link',scroll:'Scrolled'})[a.action]||a.action)+': '+escapeHtml(a.detail)).join('<div></div>')+'</div>':'')+'</li>':''}${rows}${localRows}</ol></details>`;
 }
 
 function setResearch(on) {
@@ -2223,7 +2223,7 @@ function setResearch(on) {
   const b = $('#researchBtn');
   b.classList.toggle('on', on);
   const local = state.settings.offline_mode || state.settings.web_enabled===false || state.settings.research_mode==='offline';
-  const description = local ? 'Offline research: searches saved knowledge and indexed documents on your PC.' : 'Online research: searches the web and falls back to local knowledge if needed.';
+  const description = local ? 'Offline research: searches saved knowledge and indexed documents on your PC.' : state.settings.research_browser_mode==='background' ? 'Background web research.' : 'Watch Athena use a real browser: search Google, click links, open tabs and scroll.';
   b.title = description + (on ? ' Enabled for your next message. Click to turn off.' : ' Click to enable.');
   $('#input').placeholder = on ? 'What should Athena research?' : 'Message Athena';
   if (on) $('#input').focus();

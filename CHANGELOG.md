@@ -2,6 +2,12 @@
 
 What's new in Athena, newest first.
 
+## December 2026 — real browser research automation
+
+- Replaced browser mirroring with Playwright controlling installed Chrome or Edge. Real wheel input, visible Google searches, link clicks into new tabs, and rendered evidence retrieval in the dedicated research window.
+- Explicit Deep Research defaults to a visible browser; automatic GameGuard/Discord detection no longer suppresses foreground research. Manual protection and offline settings still apply.
+- Browser activity reports real interactions. Independent web providers remain fallback only. Added Windows Chromium integration test.
+
 ## December 2026 — resilient research, organized sidebar and Echo inboxes
 
 - Independent DuckDuckGo, Bing and Wikipedia web providers, visible search-provider diagnostics and evidence fallback.

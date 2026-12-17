@@ -96,9 +96,10 @@ async def run(client: httpx.AsyncClient, ollama: str, model: str, keep_alive: An
     """Yields watch events ({"step": ...}), and finally {"step": "sources", "sources": [...], "notes": "..."}."""
     r = Researcher(client, ollama, model, keep_alive)
     yield {"step": "start", "question": question}
-    queries = await r.plan(question, context, today)
-    if initial_query:
-        queries = [question[:200]] + [q for q in queries if q.casefold() != question[:200].casefold()][:4]
+    # The initial visible search already exists. Click its results immediately
+    # rather than waiting for a model-generated multi-query plan first.
+    first_visible = bool(initial_query and view_page)
+    queries = [question[:200]] if first_visible else await r.plan(question, context, today)
     yield {"step": "plan", "queries": queries}
 
     sources: list[dict[str, Any]] = []
@@ -136,9 +137,11 @@ async def run(client: httpx.AsyncClient, ollama: str, model: str, keep_alive: An
             async with sem:
                 return await web.read_page(client, hit["url"])
 
-        tasks = [asyncio.create_task(fetch(h)) for h in picks]
+        # When watching, the browser is the primary evidence reader. Only fetch
+        # invisibly if a visible visit cannot retrieve readable content.
+        tasks = [] if view_page else [asyncio.create_task(fetch(h)) for h in picks]
         try:
-            for hit, task in zip(picks, tasks):
+            for index, hit in enumerate(picks):
                 rows[0] += 1
                 sid = rows[0]
                 yield {"step": "read", "id": sid, "url": hit["url"], "title": hit["title"], "status": "reading"}
@@ -146,7 +149,7 @@ async def run(client: httpx.AsyncClient, ollama: str, model: str, keep_alive: An
                 if isinstance(browser_page, dict) and len((browser_page.get("content") or "").strip()) >= 200:
                     page = browser_page
                 else:
-                    page = await task
+                    page = await (tasks[index] if tasks else fetch(hit))
                 kind = "live"
                 if page.get("error") or len((page.get("content") or "").strip()) < 200:
                     snippet = hit.get("snippet", "").strip()
@@ -178,14 +181,37 @@ async def run(client: httpx.AsyncClient, ollama: str, model: str, keep_alive: An
             if tasks:
                 await asyncio.gather(*tasks, return_exceptions=True)
 
-    async for ev in search_and_read(queries, MAX_PAGES):
-        yield ev
+    if first_visible:
+        # Search → click → read on each live results tab. Keep the corresponding
+        # Google/Bing link available instead of evicting it before the visit.
+        async for ev in search_and_read(queries, 2):
+            yield ev
+        if not unavailable:
+            planned = await r.plan(question, context, today)
+            more_queries = [q for q in planned if q.casefold() != question[:200].casefold()][:3]
+            if more_queries:
+                yield {"step": "plan", "queries": more_queries}
+                for query in more_queries:
+                    if unavailable or len(seen) >= MAX_PAGES:
+                        break
+                    async for ev in search_and_read([query], min(2, MAX_PAGES - len(seen))):
+                        yield ev
+    else:
+        async for ev in search_and_read(queries, MAX_PAGES):
+            yield ev
     if sources and not unavailable:
         more = await r.gaps(question, "\n\n".join(s["notes"] for s in sources))
         if more:
             yield {"step": "gaps", "queries": more}
-            async for ev in search_and_read(more, MAX_EXTRA_PAGES):
-                yield ev
+            if first_visible:
+                for query in more[:2]:
+                    if unavailable:
+                        break
+                    async for ev in search_and_read([query], 2):
+                        yield ev
+            else:
+                async for ev in search_and_read(more, MAX_EXTRA_PAGES):
+                    yield ev
     notes = "\n\n".join(f"[{s['n']}] {s['title']} ({s['url']})\n{s['notes']}" for s in sources)
     yield {"step": "write", "count": len(sources)}
     yield {"step": "sources", "sources": [{"n": s["n"], "url": s["url"], "title": s["title"], "kind": s["kind"]} for s in sources], "notes": notes[:14000], "unavailable": unavailable, "error": failure}

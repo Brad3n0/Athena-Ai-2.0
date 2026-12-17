@@ -558,7 +558,7 @@
           <label class="check capability-row"><span><b>Web access</b><small>Search and read online information.</small></span><input type="checkbox" id="setWeb" role="switch" /></label>
           <label class="cap-select"><span><b>Research mode</b><small>Online automatically falls back to local knowledge. Offline mode or disabled Web access always takes priority.</small></span><select data-setting="research_mode" aria-label="Research mode"><option value="online">Online</option><option value="offline">Offline</option></select></label>
           <label class="check capability-row"><span><b>Automatic web lookup</b><small>Check factual questions against live sources in ordinary chat.</small></span><input type="checkbox" data-setting="quick_web_lookup" data-default-on role="switch" /></label>
-          <label class="check capability-row"><span><b>Watch Deep Research</b><small>Open and scroll through sources in a separate Edge or Chrome window. Local PC only; paused by GameGuard.</small></span><input type="checkbox" data-setting="research_visible" data-default-on role="switch" /></label>
+          <label class="cap-select"><span><b>Deep Research browser</b><small>Watch Google searches, actual link clicks, tabs and scrolling. Local PC only; manual Gaming/Idle protection pauses it.</small></span><select data-setting="research_browser_mode" aria-label="Deep Research browser"><option value="visible">Watch browser (default)</option><option value="background">Background research</option></select></label>
           <label class="check capability-row"><span><b>Memory</b><small>Use saved facts in conversations.</small></span><input type="checkbox" id="setMemory" role="switch" /></label>
           <label class="check capability-row"><span><b>Image generation</b><small>Requires a compatible local image engine.</small></span><input type="checkbox" id="setImagesEnabled" role="switch" /></label>
           <label class="check capability-row"><span><b>Studio exports</b><small>Create Word, PowerPoint, Excel and PDF files.</small></span><input type="checkbox" data-setting="studio_enabled" data-default-on role="switch" /></label>
@@ -1041,7 +1041,7 @@
     </div>
   </form>
 </dialog>
-<script type="module" src="app.js?v=orb7-skills4-perf1-study2-abilities2-research4"></script>
+<script type="module" src="app.js?v=orb7-skills4-perf1-study2-abilities2-research5"></script>
 <script type="module" src="v2.js?v=echo4"></script>
 </body>
 </html>

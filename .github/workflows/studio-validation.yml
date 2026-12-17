@@ -24,6 +24,14 @@ jobs:
         run: python -m unittest discover -s tests -p "test_v2_*.py" -v
       - name: Test hybrid research with simulated network and model responses
         run: python -m unittest discover -s tests -p "test_hybrid_research.py" -v
+      - name: Install Chromium for genuine browser automation test
+        if: runner.os == 'Windows'
+        run: python -m playwright install chromium
+      - name: Verify actual browser link clicks, tabs and scroll
+        if: runner.os == 'Windows'
+        env:
+          ATHENA_REQUIRE_BROWSER_TEST: '1'
+        run: python -m unittest discover -s tests -p "test_research_browser.py" -v
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

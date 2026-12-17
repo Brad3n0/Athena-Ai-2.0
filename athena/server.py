@@ -841,8 +841,7 @@ async def chat(request: Request):
     from . import routines as routines_mod
 
     if body.get("research") and mode != "voice" and not no_tools and history and history[-1]["role"] == "user":
-        visible = (settings.get("research_visible", True) and settings.get("pc_enabled", True)
-                   and _from_this_pc(request))
+        visible = (settings.get("research_browser_mode", "visible") == "visible" and _from_this_pc(request))
         return StreamingResponse(_research_stream(model, mode, settings, history, extra_prompt, think, visible=visible),
                                  media_type="application/x-ndjson")
     if (mode == "assistant" and not no_tools and not last_raw.get("images") and not project and not code_root
@@ -1615,12 +1614,34 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
     last_browser_status = ""
     fallback_reason = ""
     first_browser_results = None
+    browser_actions = []
+    last_action_count = 0
     online_allowed = not settings.get("offline_mode") and settings.get("web_enabled", True) and settings.get("research_mode") != "offline"
+
+    def browsing_blocked():
+        # Pressing Deep Research is an explicit foreground action. Automatic GameGuard
+        # detection (Discord/foreground browser) cannot suppress it; manual protection can.
+        current = store.get_settings()
+        return bool(current.get("custom_v2_protect") or current.get("custom_v2_mode") in ("gaming", "idle")
+                    or current.get("offline_mode") or not current.get("web_enabled", True)
+                    or current.get("research_mode") == "offline")
+
+    def capture_actions():
+        nonlocal browser_actions
+        if view is not None and isinstance(getattr(view, "actions", None), list):
+            browser_actions = list(view.actions)
+
+    def browser_error(exc):
+        if isinstance(exc, ModuleNotFoundError):
+            return "Browser automation is missing. Run start.bat once to install the updated dependencies."
+        detail = str(exc).splitlines()[0][:180] if str(exc) else type(exc).__name__
+        return f"Browser automation: {detail}"
 
     async def close_view(message):
         nonlocal view, browser_status
         browser_status = message
         if view is not None:
+            capture_actions()
             try:
                 await view.close()
             except Exception:
@@ -1629,40 +1650,39 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
 
     async def search_with_view(query, limit):
         from . import web
-        result_task = asyncio.create_task(web.search(client, query, limit=limit))
-        rows = []
-        try:
-            if view:
-                if any(await run_in_threadpool(v2_service.protection)):
-                    await close_view("Visible browser paused by GameGuard.")
-                else:
-                    try:
-                        if first_browser_results is not None and query == question[:200]:
-                            rows = first_browser_results
-                        else:
-                            rows = await view.search(query)
-                    except Exception as exc:
-                        await close_view(f"Visible browser stopped ({type(exc).__name__}); continuing with web providers.")
-            result = await result_task
-        finally:
-            if not result_task.done():
-                result_task.cancel()
-                await asyncio.gather(result_task, return_exceptions=True)
-        if rows:
-            rows = [r for r in rows if research._usable(r.get("url", ""), set())]
-            if rows and not result.get("results"):
-                return {"results": rows[:limit], "provider": "Visible browser (Google)", "attempts": result.get("attempts", []) + ["Visible browser: live results"]}
-        return result
-
-    async def read_with_view(url):
+        nonlocal browser_status
         if view:
-            if any(await run_in_threadpool(v2_service.protection)):
-                await close_view("Visible browser paused by GameGuard.")
+            if browsing_blocked():
+                await close_view("Visible browser paused by manual performance/privacy settings.")
             else:
                 try:
-                    return await view.visit(url)
+                    rows = first_browser_results if first_browser_results is not None and query == question[:200] else await view.search(query)
+                    rows = [r for r in rows if research._usable(r.get("url", ""), set())]
+                    capture_actions()
+                    if rows:
+                        engine = rows[0].get("provider", "Google")
+                        browser_status = f"{engine} search complete — {len(rows)} visible results."
+                        return {"results": rows[:limit], "provider": f"Visible browser ({engine})",
+                                "attempts": [f"{engine}: live browser results"]}
+                    browser_status = "Visible search pages gave no usable results; checking alternate web providers."
                 except Exception as exc:
-                    await close_view(f"Visible browser stopped ({type(exc).__name__}); continuing with web providers.")
+                    await close_view(browser_error(exc) + " Continuing with web providers.")
+        return await web.search(client, query, limit=limit)
+
+    async def read_with_view(url):
+        from urllib.parse import urlparse
+        nonlocal browser_status
+        if view:
+            if browsing_blocked():
+                await close_view("Visible browser paused by manual performance/privacy settings.")
+            else:
+                try:
+                    page = await view.visit(url)
+                    capture_actions()
+                    browser_status = f"Read and scrolled {urlparse(url).hostname or 'source'} in the browser." if page else "Browser page unavailable; checking web retrieval."
+                    return page
+                except Exception as exc:
+                    await close_view(browser_error(exc) + " Continuing with web providers.")
         return None
 
     try:
@@ -1670,9 +1690,9 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
             if not online_allowed:
                 browser_status = "Visible browser not opened: offline or web access disabled."
             elif not visible:
-                browser_status = "Visible browser is off (Watch Deep Research, Computer control, or local-PC requirement)."
-            elif any(await run_in_threadpool(v2_service.protection)):
-                browser_status = "Visible browser paused by GameGuard."
+                browser_status = "Visible browser is off (background research or remote device)."
+            elif browsing_blocked():
+                browser_status = "Visible browser paused: manual Gaming/Idle protection or privacy settings."
             else:
                 from .research_view import ResearchView
                 view = ResearchView()
@@ -1685,18 +1705,20 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
                     browser_status = "Research browser open. Watch searches and page visits."
                     yield _event("research", step="browser", message=browser_status)
                     first_browser_results = await view.search(question[:200])
+                    capture_actions()
                 except Exception as exc:
-                    await close_view(f"Visible browser could not open ({type(exc).__name__}); continuing with web providers.")
-                yield _event("research", step="browser", message=browser_status)
+                    await close_view(browser_error(exc) + " Continuing with web providers.")
+                yield _event("research", step="browser", message=browser_status, actions=browser_actions)
                 last_browser_status = browser_status
         events = (research.quick_lookup(client, question, settings) if quick else
                   research.run_hybrid(client, OLLAMA, model, ka, question, context,
                                       datetime.now().strftime("%A, %B %d, %Y"), settings,
-                                      search_fn=search_with_view, view_page=read_with_view, initial_query=first_browser_results is not None))
+                                      search_fn=search_with_view, view_page=read_with_view if view is not None else None, initial_query=first_browser_results is not None))
         async for ev in events:
-            if browser_status != last_browser_status:
-                yield _event("research", step="browser", message=browser_status)
+            if browser_status != last_browser_status or len(browser_actions) != last_action_count:
+                yield _event("research", step="browser", message=browser_status, actions=browser_actions)
                 last_browser_status = browser_status
+                last_action_count = len(browser_actions)
             if ev["step"] == "mode" and ev["mode"] == "offline":
                 fallback_reason = ev.get("reason", "")
             if ev["step"] == "sources":
