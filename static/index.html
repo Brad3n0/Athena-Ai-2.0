@@ -567,6 +567,11 @@
           <label class="check capability-row"><span><b>PC notifications</b><small>System heads-ups and alerts.</small></span><input type="checkbox" data-cap-mirror="setAlerts" role="switch" /></label>
           <label class="check capability-row"><span><b>Background Echo tasks</b><small>Run scheduled tasks when allowed.</small></span><input type="checkbox" data-cap-invert="custom_v2_pause_background" role="switch" /></label>
         </div>
+        <h3 class="cap-heading cap-secondary">Diagnostics</h3>
+        <div class="capability-list">
+          <button type="button" id="runDiagnostics">Run diagnostics</button>
+          <div id="diagnosticsResults" aria-live="polite" style="white-space:pre-wrap; overflow-wrap:anywhere"></div>
+        </div>
         <h3 class="cap-heading cap-secondary">Safety</h3>
         <div class="capability-list">
           <label class="check capability-row"><span><b>Confirm sensitive changes</b><small>Ask before supported file changes and computer actions.</small></span><input type="checkbox" id="setConfirm" role="switch" /></label>
@@ -1048,6 +1053,6 @@
   </form>
 </dialog>
 <script type="module" src="app.js?v=orb7-skills4-perf1-study2-abilities2-research6"></script>
-<script type="module" src="v2.js?v=echo5"></script>
+<script type="module" src="v2.js?v=diagnostics1"></script>
 </body>
 </html>

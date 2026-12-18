@@ -2,6 +2,16 @@
 
 What's new in Athena, newest first.
 
+## December 2026 — reliability and intelligence refinements
+
+- Research avoids blocked/interstitial pages, bounds page reads, checks citation numbers and avoids duplicate retrieved URLs.
+- Explicit research-then-document workflows attach actual evidence and provenance; offline work is labeled.
+- Automatic memory skips temporary, secret-like and question messages; narrow direct preferences are saved without model inference and updated when corrected.
+- Failed tool actions and invalid citations remain visible. On-demand screen questions are local-only.
+- Word exports gain clearer headings, margins and lists. Settings → Capabilities → Diagnostics checks engine, live search, browser installation and real temporary Office/PDF exports without recording your screen or microphone.
+- Existing appearance, voice orb, models and update behavior are unchanged.
+
+
 ## December 2026 — easier email connections
 
 - Connection questions and address-only follow-ups in email setup bypass the model and contact tools. Athena never needs its own mailbox or forwarding rules.

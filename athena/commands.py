@@ -46,6 +46,8 @@ def match(text: str) -> list[Call] | None:
         return [("calculate", {"expression": expression})]
 
     # Explicit game/screen questions are captured on demand, never continuously.
+    if re.match(LEAD+r"(?:read|describe|explain|identify|look at)\s+(?:what(?:'s| is)\s+(?:on\s+)?)?(?:the (?:error|message) on )?(?:my screen|the screen)(?:\b|$)",low):
+        return [("look_at_screen",{"question":t})]
     if re.fullmatch(LEAD+r"(?:what am i looking at|what is happening on my screen|what(?:'s| is) happening on my screen|can you see my screen|look at my screen and tell me what you see)"+TAIL,low):
         return [("look_at_screen",{"question":t})]
     if re.match(LEAD+r"what(?:'s| is) (?:this|that) [a-z][a-z0-9 -]{0,40} (?:on (?:my|the) screen|in (?:my|the) game|on (?:my|the) game)"+TAIL,low):

@@ -97,3 +97,15 @@ def email_setup_request(text, history=()):
                 if previous != text and re.search(email_word, previous, re.I) and re.search(setup_word, previous, re.I):
                     return True
     return False
+
+
+def research_document(text):
+    """Only explicit research-then-create requests, not incidental mentions."""
+    m = re.match(PREFIX+r"(?:research|look up|find information (?:about|on))\s+(.+?)\s+(?:and then|then|and)\s+(.+)$", text.strip(), re.I|re.S)
+    if not m:
+        return None
+    topic, action = m.groups()
+    fmt = request_format(action)
+    if not fmt or len(topic)>250 or not topic.strip():
+        return None
+    return topic.strip(), fmt

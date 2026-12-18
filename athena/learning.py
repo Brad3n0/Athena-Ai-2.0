@@ -94,8 +94,21 @@ def is_correction(text: str) -> bool:
     return bool(CORRECTION.search(text or ""))
 
 
+_PRIVATE = re.compile(r"\b(?:password|passcode|secret|api[ -]?key|access token|social security|credit card|pin number|routing number)\b", re.I)
+_TEMPORARY = re.compile(r"\b(?:today|tonight|right now|this morning|currently feeling|for now)\b", re.I)
+_DURABLE = re.compile(r"\b(?:my name is|my favou?rite|my preferred|i prefer|i like|i love|i dislike|i hate|i study|i am studying|i'm studying|i work|i live|i own|i have a|my job|my school|my hobby|my goal|remember that)\b", re.I)
+
 def worth_checking_for_facts(text: str) -> bool:
-    return len(text or "") >= 12 and bool(FIRST_PERSON.search(text))
+    return 12 <= len(text or "") <= 1200 and not ("?" in text or _PRIVATE.search(text) or _TEMPORARY.search(text)) and bool(_DURABLE.search(text))
+
+def explicit_preference(text):
+    """Extract a narrow, directly asserted preference without a model call."""
+    m = re.fullmatch(r"\s*(?:(?:actually|remember that)[, ]+)?my (favou?rite [a-z ]{1,28}|preferred name|name) is ([^\n.!?;]{1,65})[.!]?\s*", text, re.I)
+    if not m or not worth_checking_for_facts(text):
+        return None
+    key = m.group(1).lower().replace("favourite", "favorite")
+    value = m.group(2).strip()
+    return key, f"User's {key} is {value}."
 
 
 def _json_list(text: str) -> list[str]:
@@ -140,10 +153,23 @@ async def _ask(client, ollama: str, model: str, prompt: str, keep_alive: Any, to
 
 async def learn_facts(client, ollama: str, model: str, user: str, reply: str, keep_alive: Any) -> list[str]:
     """Pick out lasting facts about the user from one exchange and save the new ones as memories."""
+    if not worth_checking_for_facts(user):
+        return []
+    if pref := explicit_preference(user):
+        key, fact = pref
+        existing = store.list_memories()
+        if any(x["text"].casefold() == fact.casefold() for x in existing):
+            return []
+        for item in existing:
+            if item.get("auto_key") == key:
+                store.update_memory(item["id"], fact, automatic=True)
+                return [fact]
+        store.add_memory(fact, auto_key=key)
+        return [fact]
     known = [m["text"] for m in store.list_memories()][-40:]
     prompt = (
         "Here is a message a user sent to their personal AI assistant, and the reply.\n\n"
-        f"USER: {user[:1500]}\n\nASSISTANT: {reply[:800]}\n\n"
+        f"USER: {user[:1500]}\n\n"
         "List NEW lasting facts about the USER worth remembering for future chats: their name, school/grade, job, hobbies, "
         "projects they're working on, goals, important people or dates, and preferences (likes, dislikes, how they want answers). "
         "Ignore one-off questions and requests, temporary moods, and anything about the assistant. "
@@ -153,8 +179,8 @@ async def learn_facts(client, ollama: str, model: str, user: str, reply: str, ke
     facts = _json_list(await _ask(client, ollama, model, prompt, keep_alive))
     saved = []
     for fact in facts:
-        if not any(_similar(fact, k) for k in known + saved):
-            store.add_memory(fact)
+        if not _PRIVATE.search(fact) and not _TEMPORARY.search(fact) and fact.lower().startswith("user") and not any(_similar(fact, k) for k in known + saved):
+            store.add_memory(fact, automatic=True)
             saved.append(fact)
     return saved
 

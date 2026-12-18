@@ -315,3 +315,15 @@ $('echoConnectGmail').onclick=()=>{
   $('echoGmailDetails').open=true;
   $('echoGmailAddress').focus();
 };
+
+$('runDiagnostics')?.addEventListener('click', async () => {
+  const button = $('runDiagnostics'), output = $('diagnosticsResults');
+  button.disabled = true;
+  output.textContent = 'Checking Athena… This may take a moment.';
+  try {
+    const result = await api('v2/diagnostics', 'POST');
+    output.textContent = result.checks.map(c => c.name + ' — ' + c.status.toUpperCase() + '\n' + c.detail).join('\n\n');
+  } catch (err) {
+    output.textContent = 'Diagnostics could not complete: ' + err.message;
+  } finally { button.disabled = false; }
+});

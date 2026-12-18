@@ -399,7 +399,7 @@ def list_memories() -> list[dict[str, Any]]:
         return _read(MEMORY_FILE, [])
 
 
-def add_memory(text: str) -> dict[str, Any]:
+def add_memory(text: str, *, automatic=False, auto_key=None) -> dict[str, Any]:
     text = text.strip()[:500]
     with _lock:
         memories = list_memories()
@@ -407,18 +407,26 @@ def add_memory(text: str) -> dict[str, Any]:
             if m["text"].lower() == text.lower():
                 return m
         memory = {"id": new_id()[:8], "text": text, "created": time.time()}
+        if automatic or auto_key:
+            memory["source"] = "auto"
+        if auto_key:
+            memory["auto_key"] = auto_key
         memories.append(memory)
         _write(MEMORY_FILE, memories[-200:])
     return memory
 
 
-def update_memory(memory_id: str, text: str) -> bool:
+def update_memory(memory_id: str, text: str, *, automatic=False) -> bool:
     text = text.strip()[:500]
     with _lock:
         memories = list_memories()
         for m in memories:
             if m["id"] == memory_id and text:
                 m["text"] = text
+                if not automatic:
+                    m.pop("auto_key", None)
+                    m["source"] = "manual"
+                m["updated"] = time.time()
                 _write(MEMORY_FILE, memories)
                 return True
     return False

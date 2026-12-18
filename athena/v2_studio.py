@@ -15,10 +15,29 @@ def create_artifact(root, name, spec):
     try:
         if target.suffix=='.docx':
             from docx import Document
-            d=Document(); d.add_heading(title,0)
+            from docx.shared import Inches, Pt, RGBColor
+            d=Document()
+            for page in d.sections:
+                page.top_margin=page.bottom_margin=Inches(.8)
+                page.left_margin=page.right_margin=Inches(.85)
+            normal=d.styles["Normal"]
+            normal.font.name="Calibri"; normal.font.size=Pt(11)
+            normal.paragraph_format.space_after=Pt(7)
+            normal.paragraph_format.line_spacing=1.15
+            for name in ("Title","Heading 1","Heading 2"):
+                style=d.styles[name]
+                style.font.name="Calibri"
+                style.font.color.rgb=RGBColor.from_string("243E63")
+            d.add_heading(title,0)
             for section in spec.get('sections',[]):
                 if section.get('heading'): d.add_heading(str(section['heading']),1)
-                d.add_paragraph(str(section.get('text','')))
+                for line in str(section.get('text','')).splitlines():
+                    if re.match(r"^[-*•]\s+",line):
+                        d.add_paragraph(re.sub(r"^[-*•]\s+","",line),style="List Bullet")
+                    elif re.match(r"^\d+[.)]\s+",line):
+                        d.add_paragraph(re.sub(r"^\d+[.)]\s+","",line),style="List Number")
+                    elif line.strip():
+                        d.add_paragraph(line)
             d.save(tmp)
         elif target.suffix=='.pptx':
             from .v2_presentation import create_presentation
