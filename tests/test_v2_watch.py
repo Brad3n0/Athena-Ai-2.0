@@ -1,0 +1,138 @@
+"""Exercise actual chat routing, with browser and network doubles."""
+import json
+import unittest
+from unittest.mock import AsyncMock, patch
+import httpx
+from athena import research_intent, server, store, research_view
+from athena.research_view import ResearchView
+
+SCREENSHOT = "i want to watch you do the reaseerch on edge"
+
+def user(text):
+    return {"role":"user","content":text}
+
+def assistant(text, **extra):
+    return {"role":"assistant","content":text,**extra}
+
+
+class WatchChat(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.settings = dict(store.DEFAULT_SETTINGS, research_mode="online", web_enabled=True,
+                             offline_mode=False, research_browser_mode="visible",
+                             library_enabled=False, custom_v2_source_icons=False,
+                             custom_v2_mode="balanced", custom_v2_protect=False)
+        def setup(target):
+            item=target.start()
+            self.addCleanup(target.stop)
+            return item
+        setup(patch.object(store,"get_settings",return_value=self.settings))
+        setup(patch("athena.reflect.touch"))
+        setup(patch.object(server,"build_system_prompt",return_value="Assistant"))
+        self.browser=setup(patch.object(research_view,"ResearchView"))
+        view=self.browser.return_value
+        view.start=AsyncMock()
+        view.close=AsyncMock()
+        view.actions=[]
+        url="https://example.org/article"
+        view.search=AsyncMock(return_value=[{"url":url,"title":"Article"}])
+        view.visit=AsyncMock(return_value={"url":url,"title":"Article","content":"Readable source material. "*18})
+        self.requests=[]
+        self.web=setup(patch("athena.web.search",new_callable=AsyncMock))
+
+    def model(self, req):
+        payload=json.loads(req.content)
+        self.requests.append(payload)
+        if payload["stream"]:
+            return httpx.Response(200,text=json.dumps({"message":{"content":"Summary [1]"},"done":True})+"\n")
+        prompt=payload["messages"][-1]["content"]
+        output="Source notes" if "Write concise notes" in prompt else "[]"
+        return httpx.Response(200,json={"message":{"content":output}})
+
+    async def chat(self, messages, **options):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(self.model)) as engine, httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=server.app),base_url="http://localhost:8765") as api:
+            with patch.object(server,"client",engine):
+                result=await api.post("/api/chat",json={"model":"mock","think_level":"quick","messages":messages,**options})
+                self.assertEqual(result.status_code,200)
+                events=[json.loads(row) for row in result.text.splitlines()]
+                self.assertEqual(events[-1]["type"],"done",events)
+                self.events=events
+                return "".join(e["content"] for e in events if e["type"]=="token")
+
+    async def test_screenshot_followup_uses_only_previous_research_topic(self):
+        answer=await self.chat([user("What is Pokémon?"),assistant("Some previous answer"),user(SCREENSHOT)])
+        self.browser.assert_called_once_with(edge=True)
+        self.browser.return_value.start.assert_awaited_once()
+        self.browser.return_value.search.assert_awaited_once_with("What is Pokémon?")
+        self.browser.return_value.visit.assert_awaited_once_with("https://example.org/article")
+        self.browser.return_value.close.assert_awaited_once()
+        self.assertIn("Summary [1]",answer)
+        self.assertTrue(any(e.get("step")=="browser" and "Edge" in e.get("message","") for e in self.events))
+        self.assertNotIn("Some previous answer",json.dumps(self.requests))
+        self.web.assert_not_awaited()
+
+    async def test_topic_prompt_and_next_reply(self):
+        history=[user("My password is secret"),assistant("OK"),user(SCREENSHOT)]
+        prompt=await self.chat(history)
+        self.assertEqual(prompt,"What should I research in Microsoft Edge?")
+        self.browser.assert_not_called()
+        self.assertFalse(self.requests)
+        await self.chat(history+[assistant(prompt),user("UNO Splash")])
+        self.browser.return_value.search.assert_awaited_once_with("UNO Splash")
+
+    async def test_edge_launch_failure_reports_real_issue(self):
+        self.browser.return_value.start.side_effect=RuntimeError("Edge could not start")
+        reply=await self.chat([user("Open Edge and search for UNO Splash")],research=True)
+        self.assertIn("Edge could not start",reply)
+        self.browser.return_value.close.assert_awaited_once()
+        self.assertFalse(self.requests)
+        self.web.assert_not_awaited()
+
+    async def test_empty_results_do_not_trigger_hidden_search(self):
+        self.browser.return_value.search.return_value=[]
+        reply=await self.chat([user("Research UNO Splash on Edge")])
+        self.assertIn("No usable links",reply)
+        self.web.assert_not_awaited()
+
+    async def test_blocked_page_does_not_trigger_hidden_fetch(self):
+        self.browser.return_value.visit.return_value=None
+        with patch("athena.web.read_page",new_callable=AsyncMock) as fetch:
+            reply=await self.chat([user("Research UNO Splash on Edge")])
+            self.assertIn("Visible research stopped",reply)
+            fetch.assert_not_awaited()
+        self.web.assert_not_awaited()
+
+    async def test_settings_are_respected(self):
+        for key,value,expected in (("web_enabled",False,"Web access"),("research_mode","offline","Research mode"),
+                ("offline_mode",True,"Offline mode"),("research_browser_mode","background","Watch browser"),
+                ("custom_v2_mode","gaming","protection")):
+            with patch.dict(self.settings,{key:value}):
+                self.assertIn(expected,await self.chat([user("Research Pokémon in Edge")]))
+        self.browser.assert_not_called()
+        self.web.assert_not_awaited()
+        self.assertFalse(self.requests)
+        self.assertIn("Remote",research_intent.blocked_reason(self.settings,False))
+
+    def test_watch_intents_and_limits(self):
+        for text in (SCREENSHOT,"I want to watch you do the research on Edge","let me see you research it in Edge"):
+            self.assertEqual(research_intent.parse(text),research_intent.Watch("",True))
+        for text in ("watch a movie on Edge","don't research this on Edge","how do I use Edge to research things?", "what is Edge?","Open Discord"):
+            self.assertIsNone(research_intent.parse(text))
+        self.assertEqual(research_intent.parse("Research UNO Splash in Microsoft Edge").topic,"UNO Splash")
+        self.assertEqual(research_intent.parse("Show me how you research Pokémon").topic,"Pokémon")
+        preceding=[user(SCREENSHOT),assistant(research_intent.Watch("",True).prompt)]
+        for text in ("cancel","open Discord","my password","send an email"):
+            self.assertIsNone(research_intent.resolve(text,preceding+[user(text)]))
+
+    def test_edge_channel_requires_real_visible_edge(self):
+        with patch("playwright.sync_api.sync_playwright") as driver:
+            view = ResearchView(edge=True)
+            try:
+                view._start()
+                launch=driver.return_value.start.return_value.chromium.launch_persistent_context
+                self.assertEqual(launch.call_args.kwargs["channel"],"msedge")
+                self.assertFalse(launch.call_args.kwargs["headless"])
+                self.assertNotIn("executable_path",launch.call_args.kwargs)
+            finally:
+                view._close()
+                view.executor.shutdown()

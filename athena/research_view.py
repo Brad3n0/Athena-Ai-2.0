@@ -83,7 +83,8 @@ class ResearchView:
     MAX_SOURCE_TABS = 3
     RESULT_LINKS = "#search a:has(h3), li.b_algo h2 a, a[data-testid='result-title-a']"
 
-    def __init__(self, *, headless=False, executable=None):
+    def __init__(self, *, headless=False, executable=None, edge=False):
+        self.edge = edge
         self.headless = headless
         self.executable = executable
         self.executor = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="athena-research-browser")
@@ -132,19 +133,24 @@ class ResearchView:
         if self.context:
             return
         self.driver = sync_playwright().start()
-        executable = self.executable or browser_executable(self.driver)
+        # A named Edge request must never silently open a different browser.
+        executable = self.executable or (None if self.edge else browser_executable(self.driver))
+        browser_options = {"channel":"msedge"} if self.edge and not executable else {"executable_path":executable}
         self.profile = tempfile.TemporaryDirectory(prefix="athena-research-")
         # Let Playwright try its default runtime if no system browser exists.
         # This also supports installations with only the headless shell for diagnostics.
         try:
             self.context = self.driver.chromium.launch_persistent_context(
-                self.profile.name, executable_path=executable, headless=self.headless,
+                self.profile.name, **browser_options, headless=self.headless,
                 no_viewport=True, accept_downloads=False, service_workers="block",
                 timeout=20000, args=["--no-first-run", "--no-default-browser-check", "--disable-sync",
                                      "--disable-extensions", "--disable-background-networking",
                                      "--window-size=1150,800", "--window-position=60,60"],
             )
         except Exception as exc:
+            if self.edge:
+                detail = (str(exc).splitlines() or [type(exc).__name__])[0][:140]
+                raise RuntimeError(f"Microsoft Edge could not start. Check that Edge is installed and run Settings → Capabilities → Diagnostics. {detail}") from exc
             if not executable:
                 raise RuntimeError("Could not launch a browser. Install Edge, Chrome or Playwright Chromium.") from exc
             raise
@@ -154,7 +160,7 @@ class ResearchView:
         page = self.context.pages[0] if self.context.pages else self.context.new_page()
         self.search_tabs.append(page)
         page.bring_to_front()
-        self._record("open_browser", "Edge/Chrome research window")
+        self._record("open_browser", "Microsoft Edge" if self.edge else "Research browser")
 
     async def start(self):
         await self._call(self._start)

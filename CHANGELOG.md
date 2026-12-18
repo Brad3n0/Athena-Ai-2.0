@@ -2,6 +2,12 @@
 
 What's new in Athena, newest first.
 
+## December 2026 — watch research in Edge from chat
+
+- Explicit watch requests now route straight to visible browsing, even in Reflex. Athena can reuse the previous research question or ask for a topic.
+- Requests naming Edge use a separate visible Edge window. If a setting, browser launch or search blocks the request, Athena reports it directly.
+- Added chat routing tests and a Windows-only Edge interaction check with local test pages.
+
 ## December 2026 — faster research and more reliable answers
 
 - Quick lookups publish completed page reads immediately. Research starts without a separate chat summarization call and skips duplicate queries. Explicit research-to-document requests support Watch browser.

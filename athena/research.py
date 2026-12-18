@@ -116,7 +116,7 @@ async def bounded_page(client, url):
 
 
 async def run(client: httpx.AsyncClient, ollama: str, model: str, keep_alive: Any, question: str, context: str,
-              today: str, *, save_sources: bool = True, search_fn=None, view_page=None, initial_query=False) -> AsyncIterator[dict[str, Any]]:
+              today: str, *, save_sources: bool = True, search_fn=None, view_page=None, initial_query=False, visible_only=False) -> AsyncIterator[dict[str, Any]]:
     """Yields watch events ({"step": ...}), and finally {"step": "sources", "sources": [...], "notes": "..."}."""
     r = Researcher(client, ollama, model, keep_alive)
     yield {"step": "start", "question": question}
@@ -184,8 +184,8 @@ async def run(client: httpx.AsyncClient, ollama: str, model: str, keep_alive: An
                 sid = rows[0]
                 yield {"step": "read", "id": sid, "url": hit["url"], "title": hit["title"], "status": "reading"}
                 browser_page = await view_page(hit["url"]) if view_page else None
-                if readable_page(browser_page):
-                    page = browser_page
+                if visible_only or readable_page(browser_page):
+                    page = browser_page or {"error":"Visible browser could not read this page."}
                 else:
                     page = await (tasks[index] if tasks else fetch(hit))
                 kind = "live"
@@ -406,7 +406,7 @@ def local_sources(question: str, settings: dict[str, Any]) -> tuple[list[dict[st
 
 
 async def run_hybrid(client: httpx.AsyncClient, ollama: str, model: str, keep_alive: Any, question: str,
-                     context: str, today: str, settings: dict[str, Any], *, search_fn=None, view_page=None, initial_query=False) -> AsyncIterator[dict[str, Any]]:
+                     context: str, today: str, settings: dict[str, Any], *, search_fn=None, view_page=None, initial_query=False, visible_only=False) -> AsyncIterator[dict[str, Any]]:
     """Prefer live research, respecting the user's privacy settings; fall back without pretending to browse."""
     reason = ""
     if settings.get("offline_mode"):
@@ -418,7 +418,7 @@ async def run_hybrid(client: httpx.AsyncClient, ollama: str, model: str, keep_al
     else:
         yield {"step": "mode", "mode": "online"}
         async for ev in run(client, ollama, model, keep_alive, question, context, today,
-                            save_sources=settings.get("library_enabled", True), search_fn=search_fn, view_page=view_page, initial_query=initial_query):
+                            save_sources=settings.get("library_enabled", True), search_fn=search_fn, view_page=view_page, initial_query=initial_query, visible_only=visible_only):
             if ev["step"] == "sources":
                 if ev["sources"]:
                     yield {**ev, "mode": "online"}

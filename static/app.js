@@ -2037,7 +2037,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
         // A long chat: the oldest part is sent as her running summary of it, not word for word.
         summary: summaryFor(chat)?.text || undefined,
         studio_job_id: chat.messages.slice(0,-1).reverse().flatMap(m=>(m.tools||[]).slice().reverse()).find(t=>['queue_studio_document','studio_status'].includes(t.name)&&t.result?.job_id)?.result.job_id || undefined,
-        messages: chat.messages.slice(summaryFor(chat)?.upto || 0, -1).map(({ role, content, images }) => ({ role, content, images })),
+        messages: chat.messages.slice(summaryFor(chat)?.upto || 0, -1).map(({ role, content, images, research }) => ({ role, content, images, was_research: role === 'assistant' && !!research || undefined })),
       }),
       signal: abort.signal,
     });
@@ -2179,7 +2179,7 @@ function summaryFor(chat) {
 function researchEvent(r, ev) {
   if (!r) return;
   if (ev.step === 'mode') { r.mode=ev.mode; r.reason=ev.reason||''; r.quick=!!ev.quick; }
-  else if (ev.step === 'browser') {r.browser=ev.message; if(Array.isArray(ev.actions))r.browserActions=ev.actions;}
+  else if (ev.step === 'browser') {r.browser=ev.message; r.stopped=!!ev.stopped; if(Array.isArray(ev.actions))r.browserActions=ev.actions;}
   else if (ev.step === 'plan' || ev.step === 'gaps') r.steps.push({ kind: ev.step, queries: ev.queries });
   else if (ev.step === 'search') {
     const row = r.steps.find((x) => x.kind === 'search' && x.query === ev.query && x.status === 'running');
@@ -2201,7 +2201,7 @@ function researchHtml(m, el) {
   // Open while she works; folds away once the report is done (click to look again).
   const box = el.querySelector('.research-box');
   const open = box ? box.open : true;
-  const label = r.quick ? (r.mode==='offline' ? 'Web lookup · local fallback' : m.streaming ? 'Checking the web…' : `Web lookup · ${used} source${used===1?'':'s'}`) : r.mode === 'offline' ? (live ? 'Offline research · checking local knowledge…' : used ? `Offline research · ${used} local source${used === 1 ? '' : 's'}` : 'Offline research · local model knowledge') : live ? `Online research… ${reads.length ? `${used} source${used === 1 ? '' : 's'} so far` : 'planning'}`
+  const label = r.stopped ? 'Visible research stopped' : r.quick ? (r.mode==='offline' ? 'Web lookup · local fallback' : m.streaming ? 'Checking the web…' : `Web lookup · ${used} source${used===1?'':'s'}`) : r.mode === 'offline' ? (live ? 'Offline research · checking local knowledge…' : used ? `Offline research · ${used} local source${used === 1 ? '' : 's'}` : 'Offline research · local model knowledge') : live ? `Online research… ${reads.length ? `${used} source${used === 1 ? '' : 's'} so far` : 'planning'}`
     : m.streaming ? `Writing the report from ${used} source${used === 1 ? '' : 's'}…`
     : `${r.mode==='online'?'Online research ·':'Researched'} ${used} source${used === 1 ? '' : 's'}${r.secs ? ` in ${r.secs >= 60 ? `${Math.floor(r.secs / 60)}m ${r.secs % 60}s` : `${r.secs}s`}` : ''}`;
   const icon = (st) => (st === 'running' || st === 'reading' ? '<span class="spin"></span>' : st === 'done' ? '<span class="ok">✓</span>' : '<span class="skip">–</span>');

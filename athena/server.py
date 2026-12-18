@@ -735,6 +735,23 @@ async def chat(request: Request):
     from . import commands,v2_doc_requests
     last_raw=raw_history[-1] if raw_history and isinstance(raw_history[-1],dict) else {}
     request_text=last_raw.get("content") if last_raw.get("role")=="user" and isinstance(last_raw.get("content"),str) else ""
+    # Route explicit watch requests before the language model, direct app launch
+    # commands, or background lookups. Only the topic is sent to search.
+    if mode=="assistant" and not no_tools and not last_raw.get("images") and not body.get("workspace") and not body.get("canvas"):
+        from . import research_intent
+        watch_request = research_intent.resolve(request_text, raw_history)
+        if watch_request and not v2_doc_requests.research_document(request_text):
+            reason = research_intent.blocked_reason(settings,_from_this_pc(request))
+            if reason or not watch_request.topic:
+                async def watch_message():
+                    yield _event("token",content=reason or watch_request.prompt)
+                    yield _event("done",stats={},direct=True)
+                return StreamingResponse(watch_message(),media_type="application/x-ndjson")
+            return StreamingResponse(_research_stream(
+                model, mode, settings, [{"role":"user","content":watch_request.topic}],
+                language_line(settings,body.get("spoken_language")) or "",
+                learning.think_value(model,"deep"),visible=True,watch_request=watch_request),
+                media_type="application/x-ndjson")
     document_actions=not no_tools and not body.get("research") and not last_raw.get("images")
     research_doc=v2_doc_requests.research_document(request_text) if not no_tools and not last_raw.get("images") else None
     explicit_doc=research_doc[1] if research_doc else v2_doc_requests.request_format(request_text) if document_actions else None
@@ -1706,7 +1723,7 @@ async def _quick_stream(calls: list[tuple[str, dict[str, Any]]], settings: dict[
 
 
 async def _research_stream(model: str, mode: str, settings: dict[str, Any], history: list[dict[str, Any]],
-                           extra_prompt: str, think: Any, *, quick: bool = False, visible: bool = False, collect=None) -> AsyncIterator[bytes]:
+                           extra_prompt: str, think: Any, *, quick: bool = False, visible: bool = False, collect=None, watch_request=None) -> AsyncIterator[bytes]:
     """Live research when permitted; local evidence or model knowledge otherwise. Streams every step."""
     question = history[-1]["content"]
     context = "\n".join(f"{m['role']}: {m['content'][:400]}" for m in history[-5:-1])
@@ -1715,6 +1732,9 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
     notes = ""
     research_mode = "offline"
     view = None
+    strict_watch = watch_request is not None
+    edge = strict_watch and watch_request.edge
+    browser_name = "Microsoft Edge" if edge else "the research browser"
     browser_status = ""
     last_browser_status = ""
     fallback_reason = ""
@@ -1722,6 +1742,9 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
     browser_actions = []
     last_action_count = 0
     online_allowed = research.online_allowed(settings)
+
+    class WatchStopped(Exception):
+        pass
 
     def browsing_blocked():
         # Pressing Deep Research is an explicit foreground action. Automatic GameGuard
@@ -1758,6 +1781,8 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
         nonlocal browser_status
         if view:
             if browsing_blocked():
+                if strict_watch:
+                    raise WatchStopped("A privacy or performance setting changed. Visible research stopped.")
                 await close_view("Visible browser paused by manual performance/privacy settings.")
             else:
                 try:
@@ -1769,8 +1794,13 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
                         browser_status = f"{engine} search complete — {len(rows)} visible results."
                         return {"results": rows[:limit], "provider": f"Visible browser ({engine})",
                                 "attempts": [f"{engine}: live browser results"]}
+                    if strict_watch:
+                        browser_status = "No usable links appeared in the visible search results."
+                        return {"results":[],"error":browser_status,"unavailable":True}
                     browser_status = "Visible search pages gave no usable results; checking alternate web providers."
                 except Exception as exc:
+                    if strict_watch:
+                        raise WatchStopped(browser_error(exc)) from exc
                     await close_view(browser_error(exc) + " Continuing with web providers.")
         return await web.search(client, query, limit=limit)
 
@@ -1779,14 +1809,20 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
         nonlocal browser_status
         if view:
             if browsing_blocked():
+                if strict_watch:
+                    raise WatchStopped("A privacy or performance setting changed. Visible research stopped.")
                 await close_view("Visible browser paused by manual performance/privacy settings.")
             else:
                 try:
                     page = await view.visit(url)
                     capture_actions()
                     browser_status = f"Read and scrolled {urlparse(url).hostname or 'source'} in the browser." if page else "Browser page unavailable; checking web retrieval."
+                    if strict_watch and not research.readable_page(page):
+                        browser_status = "No readable page text. Checking the visible search snippet."
                     return page
                 except Exception as exc:
+                    if strict_watch:
+                        raise WatchStopped(browser_error(exc)) from exc
                     await close_view(browser_error(exc) + " Continuing with web providers.")
         return None
 
@@ -1800,25 +1836,29 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
                 browser_status = "Visible browser paused: manual Gaming/Idle protection or privacy settings."
             else:
                 from .research_view import ResearchView
-                view = ResearchView()
-                browser_status = "Opening the research browser…"
+                view = ResearchView(edge=True) if edge else ResearchView()
+                browser_status = f"Opening {browser_name}…"
+            if strict_watch and view is None:
+                raise WatchStopped(browser_status)
             yield _event("research", step="browser", message=browser_status)
             last_browser_status = browser_status
             if view:
                 try:
                     await view.start()
-                    browser_status = "Research browser open. Watch searches and page visits."
+                    browser_status = ("Microsoft Edge is open." if edge else "Research browser open.") + " Searching for " + question[:200]
                     yield _event("research", step="browser", message=browser_status)
                     first_browser_results = await view.search(question[:200])
                     capture_actions()
                 except Exception as exc:
+                    if strict_watch:
+                        raise WatchStopped(browser_error(exc)) from exc
                     await close_view(browser_error(exc) + " Continuing with web providers.")
                 yield _event("research", step="browser", message=browser_status, actions=browser_actions)
                 last_browser_status = browser_status
         events = (research.quick_lookup(client, question, settings) if quick else
                   research.run_hybrid(client, OLLAMA, model, ka, question, context,
                                       datetime.now().strftime("%A, %B %d, %Y"), settings,
-                                      search_fn=search_with_view, view_page=read_with_view if view is not None else None, initial_query=first_browser_results is not None))
+                                      search_fn=search_with_view, view_page=read_with_view if view is not None else None, initial_query=first_browser_results is not None, visible_only=strict_watch))
         async for ev in events:
             if browser_status != last_browser_status or len(browser_actions) != last_action_count:
                 yield _event("research", step="browser", message=browser_status, actions=browser_actions)
@@ -1826,10 +1866,13 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
                 last_action_count = len(browser_actions)
             if ev["step"] == "mode" and ev["mode"] == "offline":
                 fallback_reason = ev.get("reason", "")
+                if strict_watch:
+                    raise WatchStopped((fallback_reason or "No readable sources appeared in the browser.") +
+                                       " Try a more specific search or check the browser connection.")
             if ev["step"] == "sources":
                 sources, notes = ev["sources"], ev["notes"]
                 research_mode = ev["mode"]
-                if research_mode == "online" and sources and settings.get("custom_v2_source_icons", True):
+                if not strict_watch and research_mode == "online" and sources and settings.get("custom_v2_source_icons", True):
                     try:
                         await asyncio.wait_for(research.add_site_icons(client, sources), .45 if quick else 1.5)
                     except asyncio.TimeoutError:
@@ -1838,6 +1881,11 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
                 yield _event("research", step="write", count=len(sources))
                 continue
             yield _event("research", **ev)
+    except WatchStopped as exc:
+        yield _event("research",step="browser",message=str(exc),actions=browser_actions,stopped=True)
+        yield _event("token",content=f"Visible research stopped. {exc}")
+        yield _event("done",stats={},direct=True)
+        return
     except httpx.ConnectError:
         yield _event("error", message=f"Can't reach Ollama at {OLLAMA}. Is the Ollama app running?")
         return

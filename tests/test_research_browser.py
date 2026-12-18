@@ -48,6 +48,10 @@ class InteractionTests(unittest.TestCase):
 
 
 class RealChromiumFixture(unittest.IsolatedAsyncioTestCase):
+    @unittest.skipUnless(os.name=="nt","Visible Microsoft Edge check runs on Windows")
+    async def test_visible_edge_search_click_and_scroll(self):
+        await self.exercise_browser(ResearchView(edge=True))
+
     async def test_search_click_new_tab_scroll_and_read_actual_browser(self):
         from playwright.async_api import async_playwright
         async with async_playwright() as p:
@@ -56,6 +60,9 @@ class RealChromiumFixture(unittest.IsolatedAsyncioTestCase):
             if os.environ.get("ATHENA_REQUIRE_BROWSER_TEST")=="1":
                 self.fail("No Chromium-based browser was installed")
             self.skipTest("No real Chromium binary in this environment")
+        await self.exercise_browser(ResearchView(headless=True,executable=binary))
+
+    async def exercise_browser(self, view):
         target="https://example.com/article"
         def fixture_route(_, route):
             if route.request.url.startswith("https://www.google.com/search?"):
@@ -66,7 +73,6 @@ class RealChromiumFixture(unittest.IsolatedAsyncioTestCase):
                 route.abort()
                 return
             route.fulfill(status=200,content_type="text/html",body=page)
-        view=ResearchView(headless=True,executable=binary)
         with patch.object(ResearchView,"_route",fixture_route),patch("athena.research_view._public_url",return_value=True):
             try:
                 await view.start()
