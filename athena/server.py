@@ -738,7 +738,7 @@ async def chat(request: Request):
     document_actions=not no_tools and not body.get("research") and not last_raw.get("images")
     research_doc=v2_doc_requests.research_document(request_text) if not no_tools and not last_raw.get("images") else None
     explicit_doc=research_doc[1] if research_doc else v2_doc_requests.request_format(request_text) if document_actions else None
-    save_downloads=document_actions and v2_doc_requests.wants_downloads(request_text)
+    save_downloads=bool(document_actions or research_doc) and v2_doc_requests.wants_downloads(request_text)
     confirm_doc=document_actions and v2_doc_requests.confirmation(request_text)
     email_actions = not no_tools and not last_raw.get("images")
     if email_actions and v2_doc_requests.email_setup_request(request_text, raw_history):
@@ -759,6 +759,10 @@ async def chat(request: Request):
     open_doc=not no_tools and not body.get("research") and not last_raw.get("images") and v2_doc_requests.open_request(request_text) and (body.get("studio_job_id") or not re.search(r"\b(?:it)$",request_text.strip(" .!?"),re.I))
     # Resolve obvious direct commands before any long-chat summarization can wake the model.
     direct=commands.match(request_text) if not no_tools and not body.get("research") and not last_raw.get("images") and not explicit_doc and not open_doc else None
+    if not direct and document_actions and not explicit_doc and not open_doc and mode=="assistant":
+        from .calculator import continued_expression
+        if followup := continued_expression(request_text, raw_history):
+            direct = [("calculate", {"expression":followup})]
     if direct:
         if any(name=="look_at_screen" for name,_ in direct) and not _from_this_pc(request):
             raise HTTPException(403,"Screen access is local-only")
@@ -770,7 +774,12 @@ async def chat(request: Request):
             yield _event("done",stats={})
         return StreamingResponse(disabled_command(),media_type="application/x-ndjson")
     if explicit_doc:
-        return StreamingResponse(_document_stream(model,request_text,explicit_doc,settings,raw_history,save_downloads=save_downloads,research_topic=research_doc[0] if research_doc else None),media_type="application/x-ndjson")
+        watch = (bool(research_doc) and settings.get("research_browser_mode", "visible") == "visible"
+                 and _from_this_pc(request))
+        return StreamingResponse(_document_stream(
+            model, request_text, explicit_doc, settings, raw_history, save_downloads=save_downloads,
+            research_topic=research_doc[0] if research_doc else None, watch=watch,
+            deep=bool(body.get("research"))), media_type="application/x-ndjson")
     if open_doc:
         if not _from_this_pc(request):
             raise HTTPException(403,"Open on PC is local-only")
@@ -783,9 +792,17 @@ async def chat(request: Request):
                      and not last_raw.get("images"))
     # Self-contained Reflex requests need no history summary or older images.
     # This is request-local only; no stored conversation or summary is removed.
+    quick_fact = (mode == "assistant" and not no_tools and not last_raw.get("images")
+                  and not any(body.get(k) for k in ("research","project_id","workspace","canvas"))
+                  and settings.get("quick_web_lookup", True) and research.online_allowed(settings)
+                  and research.should_lookup(request_text))
     if fast_greeting:
         raw_history = [last_raw]
         chat_summary = ""
+    elif quick_fact or (body.get("research") and mode != "voice" and not no_tools):
+        # Research only uses the last five turns. Do not run a separate long-chat
+        # summary before showing results, or mark any messages as summarized.
+        raw_history = raw_history[-5:]
     elif len(raw_history) > 8:
         raw_history, chat_summary, covered = await fit_history(raw_history, chat_summary, model, settings)
     history = _clean_messages(raw_history)
@@ -845,7 +862,13 @@ async def chat(request: Request):
                 and not body.get("canvas") and not body.get("research") and len(history) == 1
                 and history[-1]["role"] == "user" and not history[-1].get("images")
                 and is_greeting(history[-1]["content"]))
-    if greeting or fast_greeting:
+    # Keep conversation context for short courtesy messages, but don't load
+    # the full PC tool catalog for a turn that cannot require an action.
+    courtesy = (mode in ("assistant","voice") and selected_level=="quick"
+                and not project and not code_root and not body.get("canvas")
+                and not last_raw.get("images") and not body.get("research")
+                and re.fullmatch(r"(?:thanks|thank you|goodbye|bye|how are you)[.!? ]*",request_text.strip(),re.I))
+    if greeting or fast_greeting or courtesy:
         use_tools = False
     shown: set[str] = set()
 
@@ -856,10 +879,7 @@ async def chat(request: Request):
         visible = (settings.get("research_browser_mode", "visible") == "visible" and _from_this_pc(request))
         return StreamingResponse(_research_stream(model, mode, settings, history, extra_prompt, think, visible=visible),
                                  media_type="application/x-ndjson")
-    if (mode == "assistant" and not no_tools and not last_raw.get("images") and not project and not code_root
-            and not body.get("canvas") and settings.get("quick_web_lookup", True)
-            and settings.get("web_enabled", True) and not settings.get("offline_mode")
-            and settings.get("research_mode") != "offline" and research.should_lookup(request_text)):
+    if quick_fact:
         return StreamingResponse(_research_stream(model, mode, settings, history, extra_prompt, think, quick=True),
                                  media_type="application/x-ndjson")
 
@@ -911,7 +931,7 @@ async def chat(request: Request):
                       + "\nEvery submitted chat message is addressed to you; no wake phrase or name is required."}
         messages: list[dict[str, Any]] = [system, *history]
         note = time_note()
-        if not fast_greeting and not greeting and mode != "code" and not self_open and history and history[-1]["role"] == "user":
+        if not fast_greeting and not greeting and not courtesy and mode != "code" and not self_open and history and history[-1]["role"] == "user":
             if known := library.prompt_note(history[-1]["content"]):  # what she found out before about this
                 note = {**note, "content": note["content"] + "\n\n" + known}
                 yield _event("recall", count=known.count("\n- "))  # the Brain view lights up her library
@@ -1168,7 +1188,7 @@ async def chat(request: Request):
                 continue
             if not calls:
                 if failures:
-                    yield _event("token", content="\n\n**Unresolved tool results:** " + "; ".join(f"{name}: {reason}" for name,reason in failures.items()))
+                    yield _event("token", content="\n\n**Unresolved tool results:** " + "; ".join(f"{name}: {reason}" for (name,_),reason in failures.items()))
                 yield _event("done", stats=stats)
                 return
 
@@ -1178,12 +1198,14 @@ async def chat(request: Request):
                 fn = call.get("function") or {}
                 name = fn.get("name", "")
                 args = parse_args(fn.get("arguments"))
+                action_key = (name, json.dumps(args,sort_keys=True))
                 if name=="look_at_screen" and not _from_this_pc(request):
-                    failures[name]="Screen access is local-only"
-                    messages.append({"role":"tool","content":json.dumps({"error":failures[name]}),"tool_name":name})
+                    failures[action_key]="Screen access is local-only"
+                    messages.append({"role":"tool","content":json.dumps({"error":failures[action_key]}),"tool_name":name})
                     continue
                 # Check model-generated calls against the current permission set, not just advertised schemas.
                 if name not in {t.name for t in enabled_tools(store.get_settings())} and not (code_root and name in workspace.NAMES) and not (builder and name=="new_project"):
+                    failures[action_key]="Tool disabled or unavailable"
                     messages.append({"role":"tool","content":json.dumps({"error":"Tool disabled or unavailable"}),"tool_name":name})
                     continue
                 step = store.new_id()
@@ -1213,7 +1235,7 @@ async def chat(request: Request):
                         auto_approve = True
                     if not decision.get("allow"):
                         result = {"denied": True, "message": "The user declined this action. Don't retry it."}
-                        failures[name] = "Action declined"
+                        failures[action_key] = "Action declined"
                         yield _event("tool", id=step, name=name, args=args, result=result)
                         messages.append({"role": "tool", "content": json.dumps(result), "tool_name": name})
                         continue
@@ -1248,11 +1270,11 @@ async def chat(request: Request):
                 else:
                     result = await run_in_threadpool(run_tool, name, args)
                 if reason := tool_failure(result):
-                    failures[name] = reason
+                    failures[action_key] = reason
                     if isinstance(result,dict):
                         result = {**result,"verified_success":False,"instruction":"Report this failure honestly; do not claim completion."}
                 else:
-                    failures.pop(name,None)
+                    failures.pop(action_key,None)
                 library.from_tool(name, args, result)  # keep what she found out, so she knows it next time
                 yield _event("tool", id=step, name=name, args=args, result=result)
                 if name == "work_on_myself" and isinstance(result, dict) and result.get("open_self"):
@@ -1280,7 +1302,7 @@ async def chat(request: Request):
     return StreamingResponse(generate(), media_type="application/x-ndjson")
 
 
-async def _document_stream(model, text, fmt, settings, history, save_downloads=False, research_topic=None):
+async def _document_stream(model, text, fmt, settings, history, save_downloads=False, research_topic=None, watch=False, deep=False):
     from . import v2_doc_requests as docs,v2_jarvis
     if not settings.get("studio_enabled",True) or not settings.get("tools_enabled",True):
         yield _event("error",message="Enable Studio exports and Tasks & reminders in Capabilities.")
@@ -1290,15 +1312,16 @@ async def _document_stream(model, text, fmt, settings, history, save_downloads=F
     evidence, source_list, research_mode = "", [], ""
     if research_topic:
         yield _event("notice",message="Researching before creating the document…")
-        if not settings.get("offline_mode") and settings.get("web_enabled",True) and settings.get("research_mode")!="offline":
-            async for event in research.quick_lookup(client,research_topic,settings):
-                if event.get("step")=="sources":
-                    evidence,source_list,research_mode=event.get("notes",""),event.get("sources",[]),event.get("mode","offline")
-                if event.get("step")=="read" and event.get("status")=="done":
-                    yield _event("notice",message="Read source: "+event.get("title",""))
-        else:
-            source_list,evidence=await run_in_threadpool(research.local_sources,research_topic,settings)
-            research_mode="offline"
+        collected = {}
+        # Run the same browser and evidence pipeline as Research. The document
+        # writer consumes the notes directly, avoiding a separate chat report.
+        async for chunk in _research_stream(model,"assistant",settings,
+                [{"role":"user","content":research_topic}],"",None,
+                quick=not (watch or deep),visible=watch,collect=collected):
+            yield chunk
+        if not collected:
+            return
+        evidence,source_list,research_mode = collected["notes"],collected["sources"],collected["mode"]
         yield _event("notice",message=f"Research: {research_mode} · {len(source_list)} sources")
     yield _event("tool_start",id=step,name="queue_studio_document",args={"title":title,"format":fmt})
     try:
@@ -1318,15 +1341,19 @@ async def _document_stream(model, text, fmt, settings, history, save_downloads=F
         content=docs.clean_content((result.get("message") or {}).get("content") or "")
         if research_topic and fmt!="xlsx":
             label="Sources" if research_mode=="online" else "Research limitations and saved sources"
-            lines=[f"[{x['n']}] {x['title']} — {x.get('url') or 'saved locally'}" for x in source_list]
+            lines=[f"[{x['n']}] {x['title']} — {x.get('url') or 'saved locally'}"
+                   + (" (snippet only)" if x.get("kind")=="search" else "") for x in source_list]
             if research_mode=="offline":
                 lines.insert(0,"Offline: information was not verified against live websites.")
             if lines:
                 # Preserve real source list independently of the model.
                 if fmt=="pptx":
-                    content+="\n\n"+label+"\n"+"\n".join("- "+line for line in lines)
+                    content+="".join("\n\n"+label+"\n"+"\n".join("- "+line for line in lines[i:i+3])
+                                     for i in range(0,len(lines),3))
                 else:
                     content+="\n\n# "+label+"\n\n"+"\n".join(lines)
+        if len(content)>24000 or (fmt=="pptx" and len(re.split(r"\n\s*\n",content))>40):
+            raise ValueError("The document and sources exceed the export limit. Request a shorter document.")
         theme=docs.presentation_theme(text) if fmt=="pptx" else "default"
         out=await v2_jarvis.queue_document({"title":title,"format":fmt,"content":content,"theme":theme},tool_ctx(settings))
     except Exception as exc:
@@ -1679,7 +1706,7 @@ async def _quick_stream(calls: list[tuple[str, dict[str, Any]]], settings: dict[
 
 
 async def _research_stream(model: str, mode: str, settings: dict[str, Any], history: list[dict[str, Any]],
-                           extra_prompt: str, think: Any, *, quick: bool = False, visible: bool = False) -> AsyncIterator[bytes]:
+                           extra_prompt: str, think: Any, *, quick: bool = False, visible: bool = False, collect=None) -> AsyncIterator[bytes]:
     """Live research when permitted; local evidence or model knowledge otherwise. Streams every step."""
     question = history[-1]["content"]
     context = "\n".join(f"{m['role']}: {m['content'][:400]}" for m in history[-5:-1])
@@ -1694,7 +1721,7 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
     first_browser_results = None
     browser_actions = []
     last_action_count = 0
-    online_allowed = not settings.get("offline_mode") and settings.get("web_enabled", True) and settings.get("research_mode") != "offline"
+    online_allowed = research.online_allowed(settings)
 
     def browsing_blocked():
         # Pressing Deep Research is an explicit foreground action. Automatic GameGuard
@@ -1803,7 +1830,10 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
                 sources, notes = ev["sources"], ev["notes"]
                 research_mode = ev["mode"]
                 if research_mode == "online" and sources and settings.get("custom_v2_source_icons", True):
-                    await research.add_site_icons(client, sources)
+                    try:
+                        await asyncio.wait_for(research.add_site_icons(client, sources), .45 if quick else 1.5)
+                    except asyncio.TimeoutError:
+                        pass  # site icons are optional
                 yield _event("research", step="sources", sources=sources)
                 yield _event("research", step="write", count=len(sources))
                 continue
@@ -1817,6 +1847,9 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
     finally:
         if view is not None:
             await close_view("Research browser closed.")
+    if collect is not None:
+        collect.update(notes=notes, sources=sources, mode=research_mode)
+        return
     system = build_system_prompt(mode, settings, False) + extra_prompt + "\n\n" + time_note()["content"]
     messages = [{"role": "system", "content": system},
                 *[{"role": m["role"], "content": m["content"][:2000]} for m in history[-5:-1]],
@@ -1978,7 +2011,7 @@ async def learn(request: Request):
         return {**out, "deferred": True}
     try:
         previous = str(body.get("previous_reply") or "")
-        if previous and learning.is_correction(user):
+        if previous and learning.is_correction(user) and not learning.explicit_preference(user) and not learning.private_message(user):
             out["lesson"] = await learning.learn_lesson(client, OLLAMA, model, str(body.get("previous_user") or ""),
                                                         previous, "correction", user, ka, settings.get("persona") or "assistant")
         if settings.get("memory_enabled") and learning.worth_checking_for_facts(user):

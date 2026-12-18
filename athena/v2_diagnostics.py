@@ -1,6 +1,5 @@
 """On-demand diagnostics; never records audio, captures the desktop, or changes settings."""
 import asyncio
-import importlib.util
 import tempfile
 from pathlib import Path
 from . import v2_studio
@@ -57,12 +56,22 @@ async def run(client, ollama, settings):
         except Exception as exc:
             add("Live web search","warning",str(exc)[:200] or "Search timed out")
     try:
-        from playwright.async_api import async_playwright
-        async with async_playwright() as pw:
-            present=Path(pw.chromium.executable_path).is_file()
-            add("Watch browser","pass" if present else "warning","Playwright Chromium executable found; launch not tested." if present else "Bundled Chromium not found; system browser may still be available.")
+        from .research_view import ResearchView
+        # Use the same worker as Research. Windows selector loops cannot launch Playwright directly.
+        view = ResearchView(headless=True)
+        try:
+            await view.start()
+            def probe():
+                page = view.context.pages[0]
+                page.set_content("<main>Athena browser check</main>")
+                return page.locator("main").inner_text() == "Athena browser check"
+            if not await view._call(probe):
+                raise RuntimeError("Browser opened but could not read the test page.")
+        finally:
+            await view.close()
+        add("Watch browser","pass","Launched the research engine and read a local test page. Visible mode and search results were not tested.")
     except Exception as exc:
-        add("Watch browser","warning",str(exc)[:200])
+        add("Watch browser","warning",str(exc)[:200] or type(exc).__name__)
     add("Screen awareness","not tested" if settings.get("screen_enabled",True) else "disabled","No screen captured. Test by asking Athena to look at your screen.")
     add("Wake voice","not tested","No microphone recording made. Say Hey Athena to test.")
     checks.extend(await asyncio.to_thread(export_checks))

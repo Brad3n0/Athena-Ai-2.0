@@ -21,7 +21,7 @@ MAX_PAGES = 8  # first round
 MAX_EXTRA_PAGES = 4  # follow-up round for gaps
 PAGE_CHARS = 6000  # of each page, for note-taking (fits the default context size)
 NOTE_TOKENS = 300
-SKIP_HOSTS = ("youtube.com", "tiktok.com", "instagram.com", "facebook.com", "x.com", "twitter.com", "pinterest.")
+SKIP_HOSTS = ("youtube.com", "tiktok.com", "instagram.com", "facebook.com", "x.com", "twitter.com")
 
 
 def _strip_think(text: str) -> str:
@@ -36,7 +36,12 @@ def _json_list(text: str, limit: int) -> list[str]:
         data = json.loads(m.group(0))
     except json.JSONDecodeError:
         return []
-    return [str(x).strip() for x in data if isinstance(x, str) and str(x).strip()][:limit]
+    queries = {}
+    for item in data:
+        if isinstance(item,str) and item.strip():
+            value=" ".join(item.split())[:240]
+            queries.setdefault(value.casefold(),value)
+    return list(queries.values())[:limit]
 
 
 class Researcher:
@@ -86,7 +91,7 @@ def _usable(url: str, seen: set[str]) -> bool:
     try:
         parsed = urlparse(url)
         host = parsed.hostname or ""
-        return parsed.scheme in ("http", "https") and bool(host) and not parsed.username and not parsed.password and url not in seen and not any(h in host.lower() for h in SKIP_HOSTS)
+        return parsed.scheme in ("http", "https") and bool(host) and not parsed.username and not parsed.password and url not in seen and not any(host == h or host.endswith("."+h) for h in SKIP_HOSTS) and "pinterest" not in host.split(".")
     except ValueError:
         return False
 
@@ -123,6 +128,7 @@ async def run(client: httpx.AsyncClient, ollama: str, model: str, keep_alive: An
 
     sources: list[dict[str, Any]] = []
     seen: set[str] = set()
+    searched = set()
     rows = [0]  # watch-panel row ids (every page tried); citation numbers only count pages that were used
     unavailable = False
     failure = ""
@@ -132,6 +138,10 @@ async def run(client: httpx.AsyncClient, ollama: str, model: str, keep_alive: An
         # Search every query, then take the top results round-robin so each angle gets covered.
         found: list[list[dict[str, str]]] = []
         for q in qs:
+            key = " ".join(q.casefold().split())
+            if key in searched:
+                continue
+            searched.add(key)
             yield {"step": "search", "query": q, "status": "running"}
             res = await (search_fn(q, 6) if search_fn else web.search(client, q, limit=6))
             hits = [x for x in res.get("results", []) if _usable(x.get("url", ""), seen)]
@@ -143,12 +153,21 @@ async def run(client: httpx.AsyncClient, ollama: str, model: str, keep_alive: An
             if res.get("unavailable"):
                 unavailable = True
                 break  # no repeated connection timeouts for subsequent queries
-        picks: list[dict[str, str]] = []
-        for rank in range(6):
-            for hits in found:
-                if rank < len(hits) and len(picks) < budget and hits[rank]["url"] not in seen:
-                    seen.add(hits[rank]["url"])
-                    picks.append(hits[rank])
+        # Round-robin by query and prefer a second domain before revisiting one.
+        candidates = [hits[rank] for rank in range(6) for hits in found if rank < len(hits)]
+        picks = []
+        domains = set()
+        for diverse in (True,False):
+            for hit in candidates:
+                if len(picks) >= budget:
+                    break
+                url = hit["url"]
+                host = urlparse(url).hostname.removeprefix("www.")
+                if url in seen or (diverse and host in domains):
+                    continue
+                seen.add(url)
+                domains.add(host)
+                picks.append(hit)
         # Download pages a few at a time; take notes one by one (the model does one thing at a time anyway).
         sem = asyncio.Semaphore(3)
 
@@ -172,7 +191,7 @@ async def run(client: httpx.AsyncClient, ollama: str, model: str, keep_alive: An
                 kind = "live"
                 if not readable_page(page):
                     snippet = hit.get("snippet", "").strip()
-                    if not snippet:
+                    if not snippet or snippet.casefold() == hit["title"].strip().casefold():
                         yield {"step": "read", "id": sid, "url": hit["url"], "status": "skip", "reason": page.get("error") or "Nothing to read"}
                         continue
                     page = {"url": hit["url"], "title": hit["title"], "content": snippet}
@@ -185,6 +204,7 @@ async def run(client: httpx.AsyncClient, ollama: str, model: str, keep_alive: An
                     note = "Search result snippet only (full page unavailable): " + note
                 url = page.get("url") or hit["url"]
                 if not _usable(url, {x["url"] for x in sources}):
+                    yield {"step":"read","id":sid,"url":url,"status":"skip","reason":"Duplicate or unusable destination"}
                     continue
                 sources.append({"n": len(sources) + 1, "url": url, "title": (page.get("title") or hit["title"])[:140], "notes": note, "kind": kind})
                 if save_sources and kind == "live":
@@ -220,6 +240,7 @@ async def run(client: httpx.AsyncClient, ollama: str, model: str, keep_alive: An
             yield ev
     if sources and not unavailable:
         more = await r.gaps(question, "\n\n".join(s["notes"] for s in sources))
+        more = [q for q in more if " ".join(q.casefold().split()) not in searched]
         if more:
             yield {"step": "gaps", "queries": more}
             if first_visible:
@@ -231,7 +252,9 @@ async def run(client: httpx.AsyncClient, ollama: str, model: str, keep_alive: An
             else:
                 async for ev in search_and_read(more, MAX_EXTRA_PAGES):
                     yield ev
-    notes = "\n\n".join(f"[{s['n']}] {s['title']} ({s['url']})\n{s['notes']}" for s in sources)
+    # Give every numbered citation space in the writing prompt.
+    per_source = 13900 // max(len(sources),1)
+    notes = "\n\n".join(f"[{s['n']}] {s['title']} ({s['url'][:250]})\n{s['notes']}"[:per_source] for s in sources)
     yield {"step": "write", "count": len(sources)}
     yield {"step": "sources", "sources": [{"n": s["n"], "url": s["url"], "title": s["title"], "kind": s["kind"]} for s in sources], "notes": notes[:14000], "unavailable": unavailable, "error": failure}
 
@@ -239,9 +262,10 @@ async def run(client: httpx.AsyncClient, ollama: str, model: str, keep_alive: An
 def should_lookup(question: str) -> bool:
     """Small, conservative opt-in-by-setting route for factual definitions / research requests."""
     q = question.strip()
-    if not 4 <= len(q) <= 240 or "\n" in q or "@" in q or re.search(r"https?://|[=+*/]", q):
+    from .learning import private_message
+    if private_message(q) or not 4 <= len(q) <= 240 or "\n" in q or "@" in q or re.search(r"https?://|[=+*/]", q):
         return False
-    match = re.match(r"^(?:what (?:is|are|was|were)|who (?:is|was)|tell me about|look up|search (?:the web )?for)\s+(.+?)[?.!]*$", q, re.I)
+    match = re.match(r"^(?:what (?:is|are|was|were)|what['’]s|who (?:is|was)|who['’]s|tell me about|look up|search (?:the web )?for)\s+(.+?)[?.!]*$", q, re.I)
     if not match:
         return False
     subject = match[1].strip()
@@ -279,8 +303,18 @@ async def add_site_icons(client, sources):
         pass
 
 
+def online_allowed(settings):
+    return (not settings.get("offline_mode") and settings.get("web_enabled", True)
+            and settings.get("research_mode") != "offline")
+
+
 async def quick_lookup(client, question, settings):
     """One search, at most three page downloads, no extra model calls."""
+    if not online_allowed(settings):
+        local, notes = await asyncio.to_thread(local_sources, question, settings)
+        yield {"step":"mode","mode":"offline","quick":True,"reason":"Live research is disabled in Settings."}
+        yield {"step":"sources","mode":"offline","sources":local,"notes":notes}
+        return
     yield {"step": "mode", "mode": "online", "quick": True}
     yield {"step": "search", "query": question, "status": "running"}
     result = await web.search(client, question, limit=6)
@@ -295,27 +329,34 @@ async def quick_lookup(client, question, settings):
             picks.append(hit)
         if len(picks) == 3:
             break
-    tasks = [asyncio.create_task(bounded_page(client, h["url"])) for h in picks]
+    async def retrieve(sid, hit):
+        return sid, hit, await bounded_page(client, hit["url"])
+
+    tasks = []
     sources, notes = [], []
     try:
-        for sid, (hit, task) in enumerate(zip(picks, tasks), 1):
-            yield {"step": "read", "id": sid, "url": hit["url"], "title": hit["title"], "status": "reading"}
-            page = await task
-            url = page.get("url") or hit["url"]
-            if not _usable(url, {x["url"] for x in sources}):
-                continue
-            content = (page.get("content") or "").strip()
+        for sid, hit in enumerate(picks, 1):
+            tasks.append(asyncio.create_task(retrieve(sid, hit)))
+            yield {"step":"read", "id":sid, "url":hit["url"], "title":hit["title"], "status":"reading"}
+        # Publish evidence as it arrives. One slow site should not hide completed reads.
+        for task in asyncio.as_completed(tasks):
+            sid, hit, page = await task
             retrieved = readable_page(page)
-            evidence = content[:1800] if retrieved else hit.get("snippet", "").strip()
-            if not evidence:
+            url = (page.get("url") or hit["url"]) if retrieved else hit["url"]
+            if not _usable(url, {x["url"] for x in sources}):
+                yield {"step":"read", "id":sid, "url":url, "status":"skip", "reason":"Duplicate or unusable destination"}
+                continue
+            evidence = page["content"].strip()[:1800] if retrieved else hit.get("snippet", "").strip()
+            if not evidence or (not retrieved and evidence.casefold() == hit["title"].strip().casefold()):
                 yield {"step": "read", "id": sid, "url": url, "status": "skip", "reason": "No useful page or snippet"}
                 continue
             n = len(sources) + 1
-            title = (page.get("title") or hit["title"])[:140]
-            sources.append({"n": n, "url": url, "title": title, "kind": "live" if retrieved else "search"})
+            title = ((page.get("title") if retrieved else "") or hit["title"])[:140]
+            kind = "live" if retrieved else "search"
+            sources.append({"n": n, "url": url, "title": title, "kind": kind})
             notes.append(f"[{n}] {title} ({url}) — {'retrieved page' if retrieved else 'search snippet only'}\n{evidence}")
             yield {"step": "read", "id": sid, "url": url, "title": title, "status": "done", "n": n,
-                   "source_kind": "live" if retrieved else "search", "note": evidence[:400]}
+                   "source_kind": kind, "note": evidence[:400]}
     finally:
         for task in tasks:
             if not task.done():
@@ -422,7 +463,8 @@ def sources_markdown(sources: list[dict[str, Any]], mode: str = "online") -> str
         title = str(s.get("title") or "Source").replace("[", "(").replace("]", ")").replace("\n", " ")
         label = f"[{title}]({url})" if url and _usable(url, set()) else title
         date = f" — {s['kind']}, {s.get('date', 'date unknown')}" if mode == "offline" else ""
-        lines.append(f"{s['n']}. {label}{date}")
+        suffix = " — search snippet only" if s.get("kind") == "search" else ""
+        lines.append(f"{s['n']}. {label}{date}{suffix}")
     heading = "Local evidence (not live-verified)" if mode == "offline" else "Sources"
     return f"\n\n---\n**{heading}**\n\n" + "\n".join(lines)
 

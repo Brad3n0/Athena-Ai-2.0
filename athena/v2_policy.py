@@ -30,7 +30,13 @@ def idle_seconds(original, protected, mode, tray_standby=False):
 
 def recall(memories, query, limit=20):
     """Retrieve only matching saved facts; broad explicit recall can include recent facts."""
-    words=lambda s:set(re.findall(r"[a-z0-9]{3,}",str(s).lower()))-{"the","and","for","that","with","this","you","your","are","was","have","can","what","how","about","from","remember","know","tell","please","could","would","should"}
+    def words(value):
+        import unicodedata
+        text=unicodedata.normalize("NFKD",str(value).casefold())
+        text="".join(c for c in text if not unicodedata.combining(c))
+        text=text.replace("favourite","favorite").replace("colour","color")
+        terms=set(re.findall(r"[^\W_]{3,}|\b(?:pc|ai|tv|vr|os)\b",text))
+        return terms-{"the","and","for","that","with","this","you","your","are","was","have","can","what","how","about","from","remember","know","tell","please","could","would","should","user","said"}
     items=[x for x in memories if isinstance(x,dict) and isinstance(x.get("text"),str)]
     if limit<=0 or not items:
         return []

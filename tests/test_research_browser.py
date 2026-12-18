@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from athena.research_view import ResearchView, result_url
+from athena.research_view import ResearchView, result_url, browser_executable
 
 
 class InteractionTests(unittest.TestCase):
@@ -51,10 +51,10 @@ class RealChromiumFixture(unittest.IsolatedAsyncioTestCase):
     async def test_search_click_new_tab_scroll_and_read_actual_browser(self):
         from playwright.async_api import async_playwright
         async with async_playwright() as p:
-            binary=p.chromium.executable_path
-        if not Path(binary).is_file():
+            binary=browser_executable(p)
+        if not binary or not Path(binary).is_file():
             if os.environ.get("ATHENA_REQUIRE_BROWSER_TEST")=="1":
-                self.fail("Playwright Chromium was not installed")
+                self.fail("No Chromium-based browser was installed")
             self.skipTest("No real Chromium binary in this environment")
         target="https://example.com/article"
         def fixture_route(_, route):

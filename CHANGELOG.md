@@ -2,6 +2,14 @@
 
 What's new in Athena, newest first.
 
+## December 2026 — faster research and more reliable answers
+
+- Quick lookups publish completed page reads immediately. Research starts without a separate chat summarization call and skips duplicate queries. Explicit research-to-document requests support Watch browser.
+- Browser diagnostics now launch a headless local test with the same browser selection as Research. No external page is needed for the browser check.
+- Arithmetic supports percentages and short follow-ups that recheck the previous answer. Ordinary decimal calculations preserve precision until the final result.
+- Automatic facts must match user-provided sentences. Recall handles accents and short terms such as PC and VR. Courtesy messages skip the tool catalog.
+- Tool failures stay associated with their original arguments. Offline quick lookups cannot request web results.
+
 ## December 2026 — reliability and intelligence refinements
 
 - Research avoids blocked/interstitial pages, bounds page reads, checks citation numbers and avoids duplicate retrieved URLs.

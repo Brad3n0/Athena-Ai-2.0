@@ -6,7 +6,10 @@ import base64
 import concurrent.futures
 import ipaddress
 import socket
+import subprocess
+import sys
 import tempfile
+from pathlib import Path
 import time
 from urllib.parse import parse_qs, urlencode, urlparse
 
@@ -51,6 +54,23 @@ def result_url(url: str) -> str:
             except (ValueError, UnicodeError):
                 pass
     return parsed._replace(fragment="").geturl()
+
+
+def browser_executable(driver):
+    """Use the same browser discovery for diagnostics, tests and real research."""
+    from .desktop import find_browser
+    system = find_browser()
+    if system and sys.platform.startswith("linux"):
+        # Some distributions leave a launcher script when its browser package is absent.
+        try:
+            if subprocess.run([system, "--version"], capture_output=True, timeout=3).returncode:
+                system = None
+        except (OSError, subprocess.TimeoutExpired):
+            system = None
+    if system:
+        return system
+    bundled = Path(driver.chromium.executable_path)
+    return str(bundled) if bundled.is_file() else None
 
 
 class ResearchView:
@@ -107,23 +127,27 @@ class ResearchView:
                 pass
 
     def _start(self):
-        from .desktop import find_browser
         from playwright.sync_api import sync_playwright
 
         if self.context:
             return
-        executable = self.executable or find_browser()
-        if not executable:
-            raise RuntimeError("Chrome or Microsoft Edge is not installed.")
-        self.profile = tempfile.TemporaryDirectory(prefix="athena-research-")
         self.driver = sync_playwright().start()
-        self.context = self.driver.chromium.launch_persistent_context(
-            self.profile.name, executable_path=executable, headless=self.headless,
-            no_viewport=True, accept_downloads=False, service_workers="block",
-            timeout=20000, args=["--no-first-run", "--no-default-browser-check", "--disable-sync",
-                                 "--disable-extensions", "--disable-background-networking",
-                                 "--window-size=1150,800", "--window-position=60,60"],
-        )
+        executable = self.executable or browser_executable(self.driver)
+        self.profile = tempfile.TemporaryDirectory(prefix="athena-research-")
+        # Let Playwright try its default runtime if no system browser exists.
+        # This also supports installations with only the headless shell for diagnostics.
+        try:
+            self.context = self.driver.chromium.launch_persistent_context(
+                self.profile.name, executable_path=executable, headless=self.headless,
+                no_viewport=True, accept_downloads=False, service_workers="block",
+                timeout=20000, args=["--no-first-run", "--no-default-browser-check", "--disable-sync",
+                                     "--disable-extensions", "--disable-background-networking",
+                                     "--window-size=1150,800", "--window-position=60,60"],
+            )
+        except Exception as exc:
+            if not executable:
+                raise RuntimeError("Could not launch a browser. Install Edge, Chrome or Playwright Chromium.") from exc
+            raise
         self.context.set_default_timeout(4500)
         self.context.set_default_navigation_timeout(12000)
         self.context.route("**/*", self._route)
