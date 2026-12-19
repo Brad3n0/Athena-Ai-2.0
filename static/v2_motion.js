@@ -6,7 +6,10 @@ export function nextReveal(text, shown, immediate=false, elapsed=32) {
   const remaining=target-shown;
   // 55–100 characters/sec normally; adapt to large bursts without a final jump.
   const rate=Math.max(45,Math.min(360,remaining/0.32));
-  const step=Math.min(12,Math.max(1,Math.floor(rate*Math.min(80,Math.max(0,elapsed))/1000)));
+  const base=Math.min(12,Math.max(1,Math.floor(rate*Math.min(80,Math.max(0,elapsed))/1000)));
+  // Large buffered answers catch up quickly instead of trapping the user in
+  // a long animation after the model has already finished.
+  const step=remaining>320?Math.max(base,Math.min(768,Math.ceil((remaining-320)/12))):base;
   let end=Math.min(target,shown+step);
   // Never display half of a UTF-16 surrogate pair.
   if(end<target&&/[\uD800-\uDBFF]/.test(text[end-1]))end++;

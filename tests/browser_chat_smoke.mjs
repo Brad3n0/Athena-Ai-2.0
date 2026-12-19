@@ -7,12 +7,12 @@ const slice=(a,b)=>{const i=app.indexOf(a),j=app.indexOf(b,i+1);assert.ok(i>=0&&
 const source=[
   slice('function messageEl(', 'function splitThinking('),
   slice('function splitThinking(', '// ---------------------------------------------- words under'),
-  slice('function updateAssistantEl(', 'function fmtTime('),
+  slice('function sourceIconHtml(', 'function fmtTime('),
   app.slice(app.indexOf('async function generateReply('),app.indexOf('/** Her summary',app.indexOf('async function generateReply(')))
 ].join('\n');
 const server=createServer((req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname;
-  if(path==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><html><link rel="stylesheet" href="/style.css"><body><div id="messages"><div class="thread"></div></div></body></html>');return;}
+  if(path==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><html><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/polish.css"><body><div id="messages"><div class="thread"></div></div></body></html>');return;}
   try{if(!/^\/[\w./-]+$/.test(path)||path.includes('..'))throw Error('path');res.setHeader('Content-Type',path.endsWith('.css')?'text/css':'text/javascript');res.end(readFileSync('static'+path));}catch{res.statusCode=404;res.end();}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -24,10 +24,11 @@ try{
   const result=await page.evaluate(async source=>{
     const {nextReveal,readChatEvents}=await import('/v2_motion.js');
     const {renderMarkdown}=await import('/markdown.js');
-    const {assistantPresentation,sourcesFromTools,suggestions}=await import('/v2_chat.js');
+    const {assistantPresentation,sourcesFromTools,suggestions,sourceIcon,uniqueSourceHosts,sourceKind}=await import('/v2_chat.js');
     const {renderAnswer,richCopy}=await import('/v2_rich.js');
+    const {updateMessageParts,toolOutcome}=await import('/v2_message_parts.mjs');
     // The actual app functions execute with real DOM, native browser timers and mocked model output.
-    const run=new Function('nextReveal','readChatEvents','renderMarkdown','assistantPresentation','sourcesFromTools','suggestions','renderAnswer','richCopy',`
+    const run=new Function('nextReveal','readChatEvents','renderMarkdown','assistantPresentation','sourcesFromTools','suggestions','renderAnswer','richCopy','updateMessageParts','toolOutcome','sourceIcon','uniqueSourceHosts','sourceKind',`
       const state={chat:{messages:[{role:'user',content:'Hello'}],autoTitle:false},mode:'assistant',settings:{persona:'assistant'},status:{gameguard:{protected:false}},voice:{},abort:null};
       const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
       const messagesEl=$('#messages'), noop=()=>{}, escapeHtml=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
@@ -48,7 +49,7 @@ try{
         return {frames:frames.length,first:frames[0],last:$('.assistant .md')?.textContent?.trim(),expected:answer,saved:saved===state.chat,complete:reply.streaming===false&&!state.abort,actions:!!$('.assistant [data-msg-act="copy"]')};
       };
     `);
-    return await run(nextReveal,readChatEvents,renderMarkdown,assistantPresentation,sourcesFromTools,suggestions,renderAnswer,richCopy)();
+    return await run(nextReveal,readChatEvents,renderMarkdown,assistantPresentation,sourcesFromTools,suggestions,renderAnswer,richCopy,updateMessageParts,toolOutcome,sourceIcon,uniqueSourceHosts,sourceKind)();
   },source);
   assert.ok(result.frames>10,JSON.stringify(result));
   assert.ok(result.first.length<result.expected.length);

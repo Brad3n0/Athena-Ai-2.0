@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="style.css?v=source-icons4" />
   <link rel="stylesheet" href="help_guide_v3.css?v=guide4" />
   <link rel="stylesheet" href="agent_team.css?v=2" />
+  <link rel="stylesheet" href="polish.css?v=1" />
 </head>
 <body>
 <div class="app" id="app">
@@ -38,7 +39,7 @@
 
     <div class="search">
       <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="searchChats" placeholder="Search chats &amp; messages" />
+      <input id="searchChats" aria-label="Search chats and messages" placeholder="Search chats &amp; messages" />
     </div>
 
     <nav class="unified-only unified-navigation" aria-label="Athena features">
@@ -128,9 +129,9 @@
 
     <div class="banner" id="banner" hidden></div>
 
-    <section class="messages" id="messages"></section>
+    <section class="messages" id="messages" aria-label="Conversation"></section>
 
-    <button type="button" class="jump-btn" id="jumpBtn" title="Jump to the latest message" hidden>
+    <button type="button" class="jump-btn" id="jumpBtn" aria-label="Jump to the latest message" title="Jump to the latest message" hidden>
       <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
     </button>
     <div class="focus-widget" id="focusWidget" hidden>
@@ -150,7 +151,7 @@
         <div class="workspace-chip" id="workspaceChip" hidden></div>
         <div class="workspace-chip compare-chip" id="compareChip" hidden></div>
         <div class="attachments" id="attachments"></div>
-        <textarea id="input" rows="1" placeholder="Message Athena" autocomplete="off"></textarea>
+        <textarea id="input" aria-label="Message Athena" rows="1" placeholder="Message Athena" autocomplete="off"></textarea>
         <div class="composer-row">
           <label class="icon-btn" title="Attach files (code, text, images)">
             <input type="file" id="fileInput" multiple hidden />
@@ -1081,7 +1082,7 @@
     </div>
   </form>
 </dialog>
-<script type="module" src="app.js?v=orb7-skills4-perf1-study2-abilities2-research7-agents2"></script>
+<script type="module" src="app.js?v=orb7-skills4-perf1-study2-abilities2-research7-agents2-polish1"></script>
 <script type="module" src="v2.js?v=diagnostics1"></script>
 </body>
 </html>

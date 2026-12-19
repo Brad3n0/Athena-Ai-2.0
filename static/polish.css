@@ -1,0 +1,113 @@
+/* Athena's own Night Sky palette and original layouts, with quieter, more
+   consistent desktop surfaces. Nothing here touches the Brain or voice orb. */
+:root {
+  --polish-line: color-mix(in srgb, var(--border) 78%, transparent);
+  --polish-radius: 10px;
+  --polish-focus: rgba(var(--accent-rgb), .65);
+}
+.msg-part { display: contents; }
+
+/* Sidebar: stable title width, defined controls, selected-row clarity. */
+.app .sidebar { border-inline-end: 1px solid var(--polish-line); }
+.app .sidebar-top { letter-spacing: -.15px; }
+.app .search {
+  min-width: 0;
+  min-height: 35px;
+  border: 1px solid var(--polish-line);
+  background: color-mix(in srgb, var(--bg-input) 65%, transparent);
+  border-radius: var(--polish-radius);
+  padding: 5px 9px;
+}
+.app .search input { min-width: 0; font-size: 13px; }
+.app .search:focus-within { border-color: var(--polish-focus); }
+.app .chat-group { font-size: 11.5px; letter-spacing: .15px; }
+.app .chat-item { border-radius: 8px; min-width: 0; }
+.app .chat-item.active { box-shadow: inset 0 0 0 1px var(--polish-line); }
+.app .chat-item .chat-open {
+  color: inherit; text-align: left; min-width: 0; padding: 7px 2px;
+  height: 100%; border-radius: 5px; font-weight: inherit;
+}
+.app .chat-item .actions {
+  position: absolute; inset-inline-end: 3px; top: 50%; transform: translateY(-50%);
+  display: flex; gap: 1px; padding: 2px; border-radius: 8px;
+  background: var(--bg-hover);
+  visibility: hidden; pointer-events: none;
+}
+.app .chat-item.active .actions { background: var(--bg-active); }
+.app .chat-item:is(:hover,:focus-within) .actions { visibility: visible; pointer-events: auto; }
+.app .chat-item .actions button { width: 25px; height: 26px; border-radius: 6px; }
+.app .chat-item .actions svg { width: 14px; height: 14px; }
+.app .chat-item:has(input) .actions { display: none; }
+.app .chat-item input { min-width: 0; }
+@media (hover: none) {
+  .app .chat-item.active .actions { visibility: visible; pointer-events: auto; }
+  .app .chat-item.active .chat-open { padding-inline-end: 140px; }
+}
+.app .chat-list, .app .messages { scrollbar-gutter: stable; }
+
+/* A quieter toolbar and consistent alignment, not a rearranged interface. */
+.app .topbar { flex-shrink: 0; border-bottom: 1px solid var(--polish-line); }
+.app .topbar .model-picker { min-width: 0; flex: 0 1 auto; }
+.app .topbar .model-btn { max-width: 100%; min-width: 0; font-size: 15px; }
+.app .topbar #modelName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app .topbar #modelMenu { min-width: min(320px, calc(100vw - 30px)); max-width: calc(100vw - 24px); }
+.app .topbar > .icon-btn, .app .topbar > .top-pill { flex-shrink: 0; }
+.app .topbar .mode-switch { flex-shrink: 0; }
+.app .icon-btn { border-radius: 9px; }
+.app :is(.model-menu,.unified-menu) { border-radius: 13px; }
+.app .composer { border-radius: 22px; }
+:root[data-effects="subtle"] .app .composer { box-shadow: 0 3px 14px rgba(0,0,0,.10); }
+:root[data-effects="subtle"] .app .composer:focus-within {
+  border-color: var(--polish-focus); box-shadow: 0 3px 14px rgba(0,0,0,.10);
+}
+.app .composer textarea { line-height: 1.55; }
+.app .composer-row > .spacer { min-width: 0; }
+.app .composer-row :is(#thinkBtn,#replyLengthBtn) { border-radius: 8px; }
+
+/* Better keyboard and pointer cues. No animation loops or additional blur. */
+.app :is(button,a,summary,select):not(#thinkBtn,#replyLengthBtn):focus-visible,
+:is(#settings,#agentTeamDlg,#agentMonitorDlg,#v2Workspace,#studyCenter) :is(button,a,summary,select):focus-visible {
+  outline: 2px solid var(--polish-focus); outline-offset: -2px;
+}
+.app .msg:focus-within .msg-actions { opacity: 1; }
+.app .msg-actions { flex-wrap: wrap; }
+.app .msg.user .bubble { border: 1px solid var(--polish-line); }
+.app .reply-interrupted { margin: 8px 0 0; }
+.app .msg .md { overflow-wrap: anywhere; }
+.app .msg .md pre { overflow-wrap: normal; }
+.app .msg .md pre code { overflow-wrap: normal; }
+.app .answer-sources, .app .thinking-box { border-radius: 10px; }
+:is(#agentTeamDlg,#agentMonitorDlg,#v2Workspace,#studyCenter) { border-radius: 16px; }
+@media (hover: none) { .app .msg-actions { opacity: 1; } }
+
+@media (max-width: 520px) {
+  .app .topbar .model-btn { font-size: 14px; padding-inline: 5px; }
+  .app .topbar > .spacer { min-width: 0; }
+  .app .topbar .mode-switch button { padding-inline: 6px; }
+  .app .composer-row { flex-wrap: wrap; row-gap: 4px; }
+  .app .messages { scrollbar-gutter: auto; }
+}
+@media (max-width: 420px) {
+  :root:not([data-layout="unified"]) .app .topbar { flex-wrap: wrap; height: auto; min-height: 56px; }
+  :root:not([data-layout="unified"]) .app .topbar .model-picker { flex: 1 1 100px; }
+}
+:root:is([data-effects="minimal"],[data-gameguard="on"]) .app :is(#thinkBtn,#replyLengthBtn) {
+  box-shadow: none; text-shadow: none;
+}
+:root[data-gameguard="on"] .app .chat-item.active,
+:root[data-gameguard="on"] .app .composer,
+:root[data-gameguard="on"] .app .composer:focus-within { box-shadow: none; }
+:root:is([data-motion="reduce"],[data-effects="minimal"],[data-gameguard="on"]) .app .source-icon-stack * {
+  animation: none !important; transition: none !important;
+}
+:root:is([data-motion="reduce"],[data-effects="minimal"],[data-gameguard="on"]) .app .source-icon-stack.cycling {
+  width: auto; height: auto; overflow: visible;
+}
+:root:is([data-motion="reduce"],[data-effects="minimal"],[data-gameguard="on"]) .app .source-icon-stack.cycling .source-icon-slot {
+  position: relative; opacity: 1; transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .app .source-icon-stack * { animation: none !important; transition: none !important; }
+}
+
+.app .step.pending svg { color: var(--text-3); }

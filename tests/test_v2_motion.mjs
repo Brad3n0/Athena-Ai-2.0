@@ -7,11 +7,12 @@ let n=0,steps=0;
 while(n<text.length){
   const next=nextReveal(text,n,false,32);
   assert.ok(next>n&&next<=text.length);
-  assert.ok(next-n<=13);
+  assert.ok(next-n<=769);
+  if(text.length-n<=320)assert.ok(next-n<=13);
   n=next;
   assert.ok(++steps<1100);
 }
-assert.ok(steps>80,'a whole response should never appear in one frame');
+assert.ok(steps>25&&steps<100,'a whole response should never appear in one frame');
 assert.equal(nextReveal('hello',0,false,32),1);
 assert.equal(nextReveal('hello',0,true),5);
 assert.equal(nextReveal('new',50),3);
@@ -24,3 +25,8 @@ for await(const event of readChatEvents(body))events.push(event);
 assert.deepEqual(events,[{type:'token',content:'😀'},{type:'done'}]);
 assert.equal(body.locked,false);
 console.log('Motion and fragmented UTF-8 stream tests passed');
+
+let large=0, largeFrames=0;
+const burst='Z'.repeat(10000);
+while(large<burst.length){large=nextReveal(burst,large,false,32);assert.ok(++largeFrames<150);}
+assert.equal(large,burst.length);

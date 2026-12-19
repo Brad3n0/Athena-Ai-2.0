@@ -46,6 +46,7 @@ const cases=[
   {name:"switch chat",chunks:[token(str)+"\n"+done],switch:true,expected:str},
   {name:"reduced motion",chunks:[token(str)+"\n"+done],reduced:true,expected:str},
   {name:"empty reply",chunks:[done],expected:""},
+  {name:"truncated stream",chunks:[token("Partial answer")],expected:"Partial answer",interrupted:true},
   {name:"retry",chunks:[token("bad")+"\n",JSON.stringify({type:"retry"})+"\n",token("correct")+"\n"+done],expected:"correct"}
 ];
 for(const c of cases)test(c.name,async()=>{
@@ -53,8 +54,8 @@ for(const c of cases)test(c.name,async()=>{
   const unique=new Set(r.paints.filter(x=>x.streaming&&x.text).map(x=>x.text));
   assert.equal(r.reply,c.expected);
   assert.ok(r.saved&&r.cleaned);
-  if(c.name==="empty reply")assert.ok(r.error);else assert.equal(r.error,null);
-  if(!c.reduced&&!c.switch&&c.name!=="empty reply")assert.ok(unique.size>1);
+  if(c.name==="empty reply")assert.ok(r.error);else if(c.interrupted)assert.match(r.error,/Connection ended/);else assert.equal(r.error,null);
+  if(!c.reduced&&!c.switch&&!c.interrupted&&c.name!=="empty reply")assert.ok(unique.size>1);
   if(c.rebuild)assert.ok(r.paints.some(x=>x.rebound));
   if(!c.switch)assert.equal(r.paints.at(-1).streaming,false);
 });

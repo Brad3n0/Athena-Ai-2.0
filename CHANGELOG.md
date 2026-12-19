@@ -2,6 +2,13 @@
 
 What's new in Athena, newest first.
 
+## December 2026 — desktop polish and smoother live replies
+
+- Refined existing sidebar, search, toolbar, chat controls and focus states without changing Athena's palette, themes, layout choices, Brain or voice sphere.
+- Live answers update independently from source links, tool activity, research, generated images and agent cards. Unchanged sections stay mounted, preserving open cards and reducing repeated DOM parsing.
+- Long buffered replies catch up without a lengthy typing backlog; scrolling up pauses auto-follow. Interrupted streams preserve partial answers and no longer trigger success sounds or automatically apply incomplete artifacts.
+- Tool and agent status distinguish denied actions, failures and pending jobs from returned results. Minimal effects and GameGuard keep decoration lightweight.
+
 ## December 2026 — reliability and response efficiency
 
 - Long Reflex/Cognition conversations use request-local relevant history and exact excerpts instead of an extra model summary. Full saved history remains untouched; Deep mode retains its existing summarization workflow.

@@ -28,6 +28,27 @@ try{
  await page.waitForFunction(()=>document.documentElement.dataset.bootReady==='true',{},{timeout:15000}).catch(e=>{throw Error('Full startup failed: '+errors.join('; ')+' '+e.message);});
  await page.waitForFunction(()=>document.querySelector('#chatList').textContent.includes('Saved Florida history'));
  assert.equal(await page.locator('html').getAttribute('data-layout'),'unified');
+ assert.equal(await page.locator('link[href^="polish.css"]').count(),1);
+ assert.equal(await page.locator('.chat-item .chat-open').first().getAttribute('title'),'Saved Florida history');
+ // Real DOM stability, focus and expansion during unrelated stream updates.
+ assert.equal(await page.evaluate(async()=>{
+   const {updateMessageParts}=await import('/v2_message_parts.mjs');
+   const root=document.createElement('div');document.body.append(root);
+   const tool='<details><summary>Inspect</summary><button type="button">Action</button></details>';
+   updateMessageParts(root,[['tool',tool],['answer','First token']]);
+   const original=root.firstElementChild, button=original.querySelector('button');
+   original.querySelector('details').open=true;button.focus();
+   updateMessageParts(root,[['tool',tool],['answer','First token and more']]);
+   const preserved=original===root.firstElementChild&&document.activeElement===button&&original.querySelector('details').open&&getComputedStyle(original).display==='contents';
+   root.remove();return preserved;
+ }),true);
+ for (const width of [1280, 390]) {
+   await page.setViewportSize({width,height:800});
+   assert.equal(await page.locator('.composer-row').evaluate(el=>el.scrollWidth<=el.clientWidth+2),true,'composer fits '+width);
+   assert.equal(await page.locator('.topbar').evaluate(el=>el.scrollWidth<=el.clientWidth+2),true,'toolbar fits '+width);
+ }
+ await page.setViewportSize({width:1280,height:900});
+
  assert.match(await page.locator('#statusText').textContent(),/ATH-X Lite/);
  assert.ok(await page.locator('.welcome').isVisible(),'welcome visible');
  // Native selection changes (including programmatic settings updates) must change glow.

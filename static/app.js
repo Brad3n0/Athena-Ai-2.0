@@ -2,7 +2,8 @@
 import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=research6';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
-import { nextReveal, readChatEvents } from './v2_motion.js';
+import { nextReveal, readChatEvents } from './v2_motion.js?v=2';
+import { updateMessageParts, toolOutcome } from './v2_message_parts.mjs?v=1';
 import { startTeam, applyAgentEvent, applyAgentAction, finishTeam, agentTeamHtml, agentWorkspaceHtml } from './agent_team.mjs?v=2';
 import { installHelp } from './help_guide.mjs?v=13';
 import { installLearningPaths } from './learning_paths.js?v=1';
@@ -581,10 +582,16 @@ function groupLabel(ts) {
 }
 
 const seenChats = new Set();
+let lastSidebarQuery = '';
 function renderSidebar() {
   const q = $('#searchChats').value.trim().toLowerCase();
   const firstRender = !seenChats.size;
   const list = $('#chatList');
+  const scrollTop = q === lastSidebarQuery ? list.scrollTop : 0;
+  lastSidebarQuery = q;
+  const active = document.activeElement;
+  const focusedItem = list.contains(active) ? active.closest('.chat-item') : null;
+  const focusedAction = focusedItem ? active.dataset.act : null;
   list.innerHTML = '';
   let group = '';
   const inProject = state.chats.filter((c) => !state.project || c.project_id === state.project);
@@ -599,7 +606,7 @@ function renderSidebar() {
     item.dataset.id = c.id;
     seenChats.add(c.id);
     const icon = c.icon ? `<span class="chat-icon">${escapeHtml(c.icon)}</span>` : c.mode === 'code' ? '<span class="chat-icon mode-tag">&lt;/&gt;</span>' : c.mode === 'study' ? '<span class="chat-icon">📘</span>' : '';
-    item.innerHTML = `${icon}<span class="title">${escapeHtml(c.title || 'New chat')}</span>
+    item.innerHTML = `${icon}<button type="button" class="title chat-open"${state.chat?.id === c.id ? ' aria-current="page"' : ''} title="${escapeHtml(c.title || 'New chat')}">${escapeHtml(c.title || 'New chat')}</button>
       <span class="actions"><button data-act="pin" title="${c.pinned ? 'Unpin' : 'Pin to top'}">${ICONS.pin}</button><button data-act="move" title="Move to project">${ICONS.folder}</button><button data-act="export" title="Export">${ICONS.download}</button><button data-act="rename" title="Rename">${ICONS.edit}</button><button data-act="delete" title="Delete">${ICONS.trash}</button></span>`;
     list.append(item);
   }
@@ -607,6 +614,15 @@ function renderSidebar() {
     list.insertAdjacentHTML('beforeend', '<div class="search-hits" id="searchHits"></div>');
     searchMessages(q);
   } else if (!list.children.length) list.innerHTML = `<div class="chat-group">${state.project ? 'No chats in this project yet' : 'Your chats will appear here'}</div>`;
+  list.scrollTop = scrollTop;
+  if (focusedItem) {
+    const row = Array.from(list.querySelectorAll('.chat-item')).find(item => item.dataset.id === focusedItem.dataset.id);
+    if (row) {
+      const target = focusedAction ? Array.from(row.querySelectorAll('[data-act]')).find(b => b.dataset.act === focusedAction) : row.querySelector('.chat-open');
+      row.querySelector('.chat-open')?.focus({preventScroll:true});
+      target?.focus({preventScroll:true});
+    }
+  }
 }
 
 // Full-text search: every message of every chat, shown under the title matches.
@@ -827,15 +843,20 @@ const messagesEl = $('#messages');
 
 function nearBottom() { return messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 120; }
 // Follow her reply as it's written, unless you've scrolled up to read; back at the bottom, it follows again.
-let follow = true;
+let follow = true, lastScrollTop = 0;
 function scrollBottom(force = false) {
   if (force) follow = true;
-  if (follow) messagesEl.scrollTop = messagesEl.scrollHeight;
+  if (follow) { messagesEl.scrollTop = messagesEl.scrollHeight; lastScrollTop = messagesEl.scrollTop; }
 }
 const stopFollowing = () => { if (!nearBottom()) follow = false; };
 messagesEl.addEventListener('wheel', (e) => { if (e.deltaY < 0) follow = false; else requestAnimationFrame(() => { if (nearBottom()) follow = true; }); }, { passive: true });
 messagesEl.addEventListener('touchmove', () => requestAnimationFrame(stopFollowing), { passive: true });
-messagesEl.addEventListener('scroll', () => { if (messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 40) follow = true; }, { passive: true });
+messagesEl.addEventListener('scroll', () => {
+  const top = messagesEl.scrollTop;
+  if (messagesEl.scrollHeight - top - messagesEl.clientHeight < 40) follow = true;
+  else if (top < lastScrollTop - 2) follow = false;
+  lastScrollTop = top;
+}, { passive: true });
 
 function renderWelcome() {
   const name = state.settings.user_name ? `, ${escapeHtml(state.settings.user_name)}` : '';
@@ -1133,15 +1154,17 @@ messagesEl.addEventListener('click', async (e) => {
     case 'deeper':
     case 'retry': {
       if (state.abort) return;
+      const retryChat = state.chat;
       const versions = msg.versions ? [...msg.versions] : [snapshot(msg)];
-      state.chat.messages.splice(idx);
+      retryChat.messages.splice(idx);
       renderMessages();
       const fresh = await generateReply({ model: msg.route ? msg.model : null, route: msg.route || null, think: act.dataset.msgAct === 'deeper' ? 'deep' : null, research: !!msg.research });
-      if (fresh && !fresh.error) {
+      if (fresh && retryChat.messages.includes(fresh)) {
+        // A failed retry should never discard the previous answer.
         fresh.versions = [...versions, snapshot(fresh)];
         fresh.v = fresh.versions.length - 1;
-        rerenderMessage(state.chat.messages.length - 1);
-        await saveChat();
+        if(state.chat===retryChat)rerenderMessage(retryChat.messages.indexOf(fresh));
+        await saveChat(retryChat);
       }
       break;
     }
@@ -1150,7 +1173,7 @@ messagesEl.addEventListener('click', async (e) => {
       if (!msg.versions || state.abort) return;
       const v = Math.max(0, Math.min(msg.versions.length - 1, (msg.v ?? msg.versions.length - 1) + (act.dataset.msgAct === 'vnext' ? 1 : -1)));
       delete msg.savedId;
-      Object.assign(msg, msg.versions[v], { v });
+      Object.assign(msg, { error: null, stopped: false }, msg.versions[v], { v });
       if (!msg.savedId) delete msg.savedId;
       rerenderMessage(idx);
       await saveChat();
@@ -1206,7 +1229,7 @@ messagesEl.addEventListener('click', async (e) => {
 
 function snapshot(m) {
   const { content, thinking, tools, model, stats, time, savedId, think, research, agents } = m;
-  return { content, thinking, tools, model, stats, time, savedId, think, research, agents };
+  return { content, thinking, tools, model, stats, time, savedId, think, research, agents, error: m.error || null, stopped: !!m.stopped };
 }
 
 function rerenderMessage(idx) {
@@ -1395,49 +1418,49 @@ function paintSourceHeader(el,m,sources){
 
 function updateAssistantEl(el, m, displayParts = null) {
   el._agentMessage=m;
-  if(agentMonitorMessage===m)refreshAgentMonitor();
+  if(m.agents&&agentMonitorMessage===m)refreshAgentMonitor();
   const polished=assistantPresentation(state.mode,state.settings.persona,m);
   el.classList.toggle('assistant-polished',polished);
   const { content, thinking, stillThinking } = displayParts || splitThinking(m);
   const openSteps = new Set($$('.step[open]', el).map((d) => d.dataset.id));
   const steps = (m.tools || []).map((t, i) => stepHtml(t, i, openSteps)).join('');
   const openAgents = new Set($$('.agent-worker[open]', el).map(d=>d.dataset.agentId));
-  let html = m.agents ? agentTeamHtml(m.agents, !!m.streaming, openAgents) : '';
-  if (steps) html += `<div class="activity">${steps}</div>`;
-  if (m.research) html += researchHtml(m, el);
+  const parts = [];
+  const add = (key, html) => { if (html) parts.push([key, html]); };
+  if (m.agents) add('agents', agentTeamHtml(m.agents, !!m.streaming, openAgents));
+  if (steps) add('activity', `<div class="activity">${steps}</div>`);
+  if (m.research) add('research', researchHtml(m, el));
   const pics = (m.tools || []).filter((t) => t.result?.image).map((t) => `<span class="pic-wrap"><a href="${escapeHtml(t.result.image)}" target="_blank"><img src="${escapeHtml(t.result.image)}" alt="${escapeHtml(t.result.prompt || 'Generated image')}"></a><button type="button" class="pic-edit" data-pic-edit title="Edit this picture">✏️ Edit</button></span>`);
-  if (pics.length) html += `<div class="gen-images">${pics.join('')}</div>`;
+  if (pics.length) add('images', `<div class="gen-images">${pics.join('')}</div>`);
   if (thinking.trim()) {
     const open = el.querySelector('.thinking-box')?.open ?? false;
     const label = stillThinking ? 'Thinking…' : `Thought${m.thinkSecs ? ` for ${m.thinkSecs}s` : ''}`;
-    html += `<details class="thinking-box"${open ? ' open' : ''}><summary>${label}</summary><div class="think-text">${escapeHtml(thinking.trim())}</div></details>`;
-    // While she's still thinking (box closed), show what she's on right now, one line, like a running caption.
+    add('thinking', `<details class="thinking-box"${open ? ' open' : ''}><summary>${label}</summary><div class="think-text">${escapeHtml(thinking.trim())}</div></details>`);
     const now = stillThinking && !open && !polished ? thinkingNow(thinking) : '';
-    if (now) html += `<div class="think-live" aria-live="polite">${escapeHtml(now)}</div>`;
+    if (now) add('thinking-live', `<div class="think-live" aria-live="polite">${escapeHtml(now)}</div>`);
   }
-  if (content) html += '<div class="md">'+(polished?renderAnswer(content,renderMarkdown,!!m.streaming):renderMarkdown(content))+'</div>';
+  const answerHtml = content ? (polished?renderAnswer(content,renderMarkdown,!!m.streaming):renderMarkdown(content)) : '';
+  if (answerHtml) add('answer', '<div class="md">'+answerHtml+'</div>');
   const sources=!m.voice?sourcesFromTools(m.tools,m.research):[];
   paintSourceHeader(el,m,sources);
-  if(sources.length){
-    html+='<details class="answer-sources"><summary>Sources · '+sources.length+'</summary><div class="answer-source-list">'+sources.map(s=>'<a href="'+escapeHtml(s.url)+'" target="_blank" rel="noopener noreferrer"><span class="source-host">'+sourceIconHtml(s)+escapeHtml(s.host)+' · '+escapeHtml(sourceKind(s))+'</span><strong>'+escapeHtml(s.title)+'</strong></a>').join('')+'</div></details>';
-  }
-  if (m.accountSetup) html += '<button type="button" class="ghost echo-account-link" data-echo-account>Connect email accounts</button>';
-  if (m.error) html += `<p class="error-text">⚠ ${escapeHtml(m.error)}</p>`;
+  if(sources.length) add('sources',
+    '<details class="answer-sources"><summary>Sources · '+sources.length+'</summary><div class="answer-source-list">'+sources.map(s=>'<a href="'+escapeHtml(s.url)+'" target="_blank" rel="noopener noreferrer"><span class="source-host">'+sourceIconHtml(s)+escapeHtml(s.host)+' · '+escapeHtml(sourceKind(s))+'</span><strong>'+escapeHtml(s.title)+'</strong></a>').join('')+'</div></details>');
+  if (m.accountSetup) add('account', '<button type="button" class="ghost echo-account-link" data-echo-account>Connect email accounts</button>');
+  if (m.error) add('error', `<p class="error-text">⚠ ${escapeHtml(m.error)}</p>`);
+  else if (m.stopped) add('stopped', '<p class="reply-interrupted muted small">Stopped · partial reply</p>');
   if (m.streaming && !content && !m.error && !stillThinking && !(m.tools || []).length && m.warming) {
-    html += `<span class="warming"><span class="spin"></span>Loading ${escapeHtml(shownModel(m.model) || 'the model')} into memory…</span>`;
-  } else if (m.streaming && !content && !m.error && !stillThinking) html += typingHtml(m);
-  if (m.streaming && stillThinking && !thinking.trim()) html += typingHtml(m);
+    add('status', `<span class="warming"><span class="spin"></span>Loading ${escapeHtml(shownModel(m.model) || 'the model')} into memory…</span>`);
+  } else if (m.streaming && !content && !m.error && !stillThinking) add('status', typingHtml(m));
+  if (m.streaming && stillThinking && !thinking.trim()) add('status', typingHtml(m));
   const contentEl=el.querySelector('.content');
   const firstAnswer=!!content&&!contentEl._athenaHadAnswer&&!!m.streaming;
   contentEl._athenaHadAnswer=!!content;
-  if(contentEl._athenaHtml!==html||contentEl._athenaStreaming!==!!m.streaming){
-    const sourcesOpen=contentEl.querySelector('.answer-sources')?.open;
-    contentEl.innerHTML=html;
-    contentEl._athenaHtml=html;
-    contentEl._athenaStreaming=!!m.streaming;
-    if(sourcesOpen&&contentEl.querySelector('.answer-sources'))contentEl.querySelector('.answer-sources').open=true;
-    if (html.includes('study-widget')) hydrateStudy(el, !!m.streaming);
-    if (html.includes('graph-widget')) hydrateGraphs(el, !!m.streaming);
+  const streamingChanged=contentEl._athenaStreaming!==!!m.streaming;
+  const changed=updateMessageParts(contentEl,parts);
+  contentEl._athenaStreaming=!!m.streaming;
+  if(changed.has('answer')||streamingChanged){
+    if (answerHtml.includes('study-widget')) hydrateStudy(el, !!m.streaming);
+    if (answerHtml.includes('graph-widget')) hydrateGraphs(el, !!m.streaming);
   }
 
   if(firstAnswer)contentEl.classList.add('answer-reveal');
@@ -1464,7 +1487,7 @@ function updateAssistantEl(el, m, displayParts = null) {
     <span class="stats" data-reasoning="${({auto:"auto",quick:"quick",cognition:"cognition",deep:"deep"}[m.reasoningMode] || (m.think === "deep" || m.research ? "deep" : ""))}">${(m.reasoningMode || m.think === 'deep' || m.research) ? '<span class="think-tag" title="Reasoning mode">' + ({auto:'Auto',quick:'⚡ Reflex',cognition:'Cognition',deep:'🧠 Ascendant'}[m.reasoningMode] || '🧠 Ascendant') + '</span>' : ''}${m.route ? `<span class="route-tag" title="Auto picked ${escapeHtml(shownModel(m.model))} for this">${ROUTE_LABEL[m.route] || ''}</span>` : ''}${escapeHtml([m.time && fmtTime(m.time), shownModel(m.model), tps].filter(Boolean).join(' · '))}</span>`;
   const idx = Number(el.dataset.idx);
   const isLast = state.chat && idx === state.chat.messages.length - 1;
-  if (isLast && content && !m.error && !m.voice) {
+  if (isLast && content && !m.error && !m.stopped && !m.voice) {
     // Keep only explicit study-artifact actions; no automatic suggestions in conversation.
     const chips = state.mode === 'study' && /```(flashcards|quiz)/.test(content)
       ? ['Make it harder', 'More questions', 'Explain the ones I missed', CHEAT_CHIP]
@@ -1570,13 +1593,17 @@ function stepText(t) {
   if (!t.result) return t.approval ? `Waiting for your OK: ${t.approval}` : running(a) + '…';
   if (r.denied) return `You declined: ${t.approval || running(a)}`;
   if (r.error) return `${running(a)} — ${r.error}`;
+  const outcome=toolOutcome(r);
+  if(outcome==='failed')return `${running(a)} — ${r.timed_out?'timed out':r.exit_code!=null&&Number(r.exit_code)!==0?'exit code '+r.exit_code:'did not complete'}`;
+  if(outcome==='pending'&&!['queue_studio_document','studio_status'].includes(t.name))return `${running(a)} — awaiting completion`;
   try { return done(a, r); } catch { return t.name; }
 }
 
 function stepHtml(t, i, openSteps) {
   const r = t.result;
-  const status = !r ? (t.approval ? 'wait' : 'run') : r.denied ? 'denied' : r.error ? 'err' : 'ok';
-  const icon = { run: '<span class="spin"></span>', wait: ICONS.warn, ok: ICONS.tool, err: ICONS.warn, denied: ICONS.x }[status];
+  const outcome = toolOutcome(r);
+  const status = outcome === 'running' ? (t.approval ? 'wait' : 'run') : outcome === 'denied' ? 'denied' : outcome === 'failed' ? 'err' : outcome === 'pending' ? 'pending' : 'ok';
+  const icon = { run: '<span class="spin"></span>', wait: ICONS.warn, pending: ICONS.warn, ok: ICONS.tool, err: ICONS.warn, denied: ICONS.x }[status];
   let detail = '';
   if (r && ['queue_studio_document','studio_status'].includes(t.name) && !r.error && /^[0-9a-f]{32}$/.test(r.job_id || '')) {
     const statusText = escapeHtml(r.message || r.status || '');
@@ -2087,7 +2114,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
     const wait=lastPaint?Math.max(0,interval()-(performance.now()-lastPaint)):0;
     paintTimer=setTimeout(frame,wait);
   };
-  let thinkStart = 0;
+  let thinkStart = 0, receivedDone = false;
   // Let you know when the model has to load into memory first (can take a while on the first message).
   // "Waking up…" only when the model really isn't loaded yet; otherwise the typing dots show while she reads.
   const warmTimer = 0;
@@ -2177,18 +2204,24 @@ async function generateReply({ voice = false, model = null, route = null, think 
         } else if (ev.type === 'tool') {
           const step = reply.tools.find((t) => t.id === ev.id) || reply.tools[reply.tools.push({ id: ev.id, name: ev.name, args: ev.args }) - 1];
           step.result = ev.result;
-          if(reply.agents)applyAgentAction(reply.agents,{id:'lead',action_id:'lead-'+ev.id,tool:ev.name,status:ev.result?.error?'failed':'complete',detail:ev.result?.error?'Tool reported an error.':'Tool returned; see the normal chat for the result.'});
+          if(reply.agents){
+            const result=toolOutcome(ev.result);
+            const failed=result==='failed'||result==='denied'||result==='running';
+            applyAgentAction(reply.agents,{id:'lead',action_id:'lead-'+ev.id,tool:ev.name,status:failed?'failed':'complete',detail:({denied:'Action declined; not executed.',failed:'Tool reported a failure.',running:'No tool result received.',pending:'Job accepted; completion is not yet verified.',returned:'Tool returned; see the normal chat for the result.'})[result]});
+          }
           closeApproval(ev.id);
           handleToolEvent(ev);
         } else if (ev.type === 'error') {
           reply.error = ev.message;
         } else if (ev.type === 'done') {
+          receivedDone = true;
           if(ev.direct){reply.direct=true;reply.reasoningMode='quick';}
           reply.stats = ev.stats;
           brainSignal('token', splitThinking(reply).content);
         }
         paint();
     }
+    if (!receivedDone && !abort.signal.aborted && !reply.error) reply.error = 'Connection ended before Athena finished. Check any tool results before retrying.';
   } catch (err) {
     if (err.name !== 'AbortError') reply.error = err.message;
   } finally {
@@ -2205,7 +2238,9 @@ async function generateReply({ voice = false, model = null, route = null, think 
     clearTimeout(warmTimer);
     delete reply.warming;
     closeApproval();
-    if (!voice && !abort.signal.aborted && reply.content) sfx('done');
+    const completed=receivedDone&&!reply.error&&!abort.signal.aborted;
+    if(!receivedDone&&abort.signal.aborted&&reply.content)reply.stopped=true;
+    if (!voice && completed && reply.content) sfx('done');
     reply.streaming = false;
     delete reply.hint;
     if (!reply.thinking) delete reply.thinking;
@@ -2222,9 +2257,9 @@ async function generateReply({ voice = false, model = null, route = null, think 
     if(live) updateAssistantEl(live, reply);
     updateComposerButtons();
     if(live) scrollBottom();
-    if (!abort.signal.aborted && chat === state.chat && /```canvas/.test(content)) applyCanvasReply(content);
-    if (!voice && !abort.signal.aborted && chat === state.chat && /```(html|htm|svg)\b/i.test(content)) setTimeout(() => { const current=liveElement(); if(current) autoPreview(current); }, 50);
-    if (speakThis && !abort.signal.aborted) speaker.feed(content, true);
+    if (completed && chat === state.chat && /```canvas/.test(content)) applyCanvasReply(content);
+    if (!voice && completed && chat === state.chat && /```(html|htm|svg)\b/i.test(content)) setTimeout(() => { const current=liveElement(); if(current) autoPreview(current); }, 50);
+    if (speakThis && completed) speaker.feed(content, true);
     if (voice) state.voice.avatar?.setMood?.(detectMood(content));
     if (reply.error && speakThis) speaker.say(`Sorry, something went wrong. ${reply.error}`);
     // Final UI was flushed before optional preview, speech and persistence work.
@@ -2238,7 +2273,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
   // She decided the request means changing herself: open her own code and carry on there, with the real tools.
   const selfRequest = state.openSelfAfter;
   state.openSelfAfter = null;
-  if (selfRequest && !abort.signal.aborted && chat === state.chat && state.status.athena_root) {
+  if (selfRequest && receivedDone && !reply.error && !abort.signal.aborted && chat === state.chat && state.status.athena_root) {
     await openWorkspace(state.status.athena_root, { quiet: true });
     if (state.chat.workspace?.path === state.status.athena_root) {
       toast('🛠 Opened my own code. You approve every change I make, and I can undo them.');
@@ -4534,7 +4569,10 @@ function updateJumpBtn() {
   $('#jumpBtn').hidden = !far || !state.chat?.messages.length;
 }
 messagesEl.addEventListener('scroll', updateJumpBtn, { passive: true });
-$('#jumpBtn').onclick = () => { messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: 'smooth' }); };
+$('#jumpBtn').onclick = () => {
+  if (motionOff() || state.status.gameguard?.protected || state.abort) scrollBottom(true);
+  else messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: 'smooth' });
+};
 
 // ------------------------------------------------------------ saved replies
 async function toggleSaved(msg, btn) {
