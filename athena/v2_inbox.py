@@ -14,6 +14,7 @@ _refresh=threading.Event()
 _thread=None
 _state={"status":"Not connected","mail":[],"agenda":[],"checked":None}
 _seen=None
+_generation=0
 on_notice=None
 
 def snapshot():
@@ -27,9 +28,10 @@ def snapshot():
                 **(_state if enabled else {"status":"Not connected","mail":[],"agenda":[],"checked":None,"accounts":[]})}
 
 def request_refresh(*, reset=False):
-    global _state,_seen
+    global _state,_seen,_generation
     if reset:
         with _lock:
+            _generation+=1
             _state={"status":"Checking connections…","mail":[],"agenda":[],"checked":None,"accounts":[]}
             _seen=None
     _refresh.set()
@@ -118,17 +120,21 @@ def _read():
 
 def poll():
     global _state,_seen
+    with _lock:
+        generation = _generation
     settings=store.get_settings()
     gmail_accounts=v2_gmail.accounts()
     outlook_enabled=bool(settings.get("custom_v2_outlook_read",False))
     if not outlook_enabled and not gmail_accounts:
         with _lock:
+            if generation != _generation:return
             _state={"status":"Not connected","mail":[],"agenda":[],"checked":None,"accounts":[]}
             _seen=None
         return
     from . import v2_voice
     if v2_voice.protected() or settings.get("custom_v2_pause_background"):
-        with _lock:_state={**_state,"status":"Checks paused by GameGuard"}
+        with _lock:
+            if generation == _generation:_state={**_state,"status":"Checks paused by GameGuard"}
         return
     mail=[];agenda=[];connected=[];issues=[]
     if outlook_enabled:
@@ -159,17 +165,25 @@ def poll():
     if issues:
         status += " · " + " ".join(issues)
     words=[w.strip().casefold() for w in re.split(r"[,;\n]",str(settings.get("custom_v2_outlook_watch",""))[:500]) if w.strip()]
-    ids={m["id"] for m in mail}
+    ids={label:set() for label in connected}
+    for m in mail:
+        ids[m["account"]].add(m["id"])
     with _lock:
-        new_ids=ids-_seen if _seen is not None else set()
+        if generation != _generation:
+            return  # connection changed while the background poll was running
+        previous = _seen if isinstance(_seen,dict) else {}
+        new_ids={(label,ident) for label,values in ids.items() if label in previous for ident in values-previous[label]}
         new=len(new_ids)
-        _seen=ids
+        # A transient provider failure must not reset its notification baseline.
+        _seen={**previous,**ids}
+        if not outlook_still_enabled:
+            _seen={label:values for label,values in _seen.items() if label in active_gmail}
         visible=[]
         for m in mail:
             hit=any(w in (m["subject"]+" "+m["sender"]).casefold() for w in words)
             visible.append({**{k:v for k,v in m.items() if k!="id"},"important":hit})
         visible.sort(key=lambda m:not m["important"])
-        matched=sum(1 for m in mail if m["id"] in new_ids and any(w in (m["subject"]+" "+m["sender"]).casefold() for w in words))
+        matched=sum(1 for m in mail if (m["account"],m["id"]) in new_ids and any(w in (m["subject"]+" "+m["sender"]).casefold() for w in words))
         _state={"status":status,"mail":visible,"agenda":agenda,"checked":time.time() if connected else None,"accounts":connected}
     if new:
         events.publish("alert",category="email",text=(f"{matched} watched email(s) and {new-matched} other new unread email(s). Open Echo to review." if matched else f"{new} new unread email(s). Open Echo to review."),quiet=True,speak=False)

@@ -25,8 +25,9 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from . import decks, events, files, humanize, knowledge, learning, library, research, scheduler, security, speech, store, tts, workspace
-from .tools import BY_NAME, approval_summary, arun_tool, enabled_tools, parse_args, run_tool
-from .v2_context import is_greeting, is_context_error, can_retry_context, reasoning_level, standalone_reflex
+from .tools import BY_NAME, approval_summary, arun_tool, enabled_tools, run_tool
+from .v2_context import is_greeting, is_context_error, can_retry_context, reasoning_level, standalone_reflex, compact_turn_context
+from .v2_turn_guard import TurnLedger, ProtocolError, decode_line, tool_request, MAX_CALLS_PER_ROUND, project_tool_allowed, key as action_key_for
 
 STATIC_DIR = store.ROOT / "static"
 SERVER_INSTANCE = os.urandom(16).hex()
@@ -131,9 +132,9 @@ async def make_room(model: str) -> None:
     except (httpx.HTTPError, ValueError):
         return
     normalized = lambda name: str(name or "").removesuffix(":latest")
-    if not loaded or (model and any(normalized(name)==normalized(model) for name in loaded)):
+    if not loaded:
         return
-    others = [m for m in loaded if m and not re.search(r"embed", m)]
+    others = [m for m in loaded if m and not re.search(r"embed", m) and (not model or normalized(m) != normalized(model))]
     if not others:
         return
     for other in others:
@@ -644,10 +645,11 @@ async def fit_history(raw: list[Any], summary: str, model: str, settings: dict[s
                                    "messages": [{"role": "user", "content": prompt}]}
         if (t := learning.think_value(model, "quick")) is not None:
             payload["think"] = t
-        resp = await client.post(f"{OLLAMA}/api/chat", json=payload, timeout=httpx.Timeout(10, read=240))
-        if resp.status_code != 200 and "think" in payload:
+        resp = await client.post(f"{OLLAMA}/api/chat", json=payload, timeout=httpx.Timeout(10, read=25))
+        if resp.status_code != 200 and "think" in payload and "think" in resp.text.lower():
             payload.pop("think")
-            resp = await client.post(f"{OLLAMA}/api/chat", json=payload, timeout=httpx.Timeout(10, read=240))
+            resp = await client.post(f"{OLLAMA}/api/chat", json=payload, timeout=httpx.Timeout(10, read=25))
+        resp.raise_for_status()
         text = re.sub(r"<think>.*?</think>", "", (resp.json().get("message") or {}).get("content", ""), flags=re.S).strip()
     except (httpx.HTTPError, ValueError):
         text = ""
@@ -665,6 +667,8 @@ def summary_prompt(summary: str) -> str:
 def _clean_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     cleaned = []
     for msg in messages[-60:]:  # keep the context window reasonable
+        if not isinstance(msg, dict):
+            continue
         role = msg.get("role")
         content = msg.get("content")
         if role in ("user", "assistant") and isinstance(content, str) and content.strip():
@@ -760,17 +764,21 @@ async def _agent_team_stream(request, body, team, settings):
             yield _event("error", message="Could not prepare the local model for the agent team.")
             return
 
+        specialist_think = learning.think_value(model, "quick")
         async def call(system, user, tokens):
+            nonlocal specialist_think
             payload = {
                 "model": model, "stream": False, "keep_alive": keep_alive(settings),
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
                 "options": {"num_predict": tokens, "temperature": 0.25},
             }
             # Avoid spending the small specialist output budget on hidden thinking.
-            payload["think"] = learning.think_value(model, "quick")
+            if specialist_think is not None:
+                payload["think"] = specialist_think
             res = await client.post(f"{OLLAMA}/api/chat", json=payload, timeout=httpx.Timeout(10, read=300))
-            if res.status_code != 200 and "think" in res.text.lower():
-                payload = {k: v for k, v in payload.items() if k != "think"}
+            if res.status_code != 200 and "think" in payload and "think" in res.text.lower():
+                specialist_think = None  # remember unsupported option for remaining workers
+                payload.pop("think", None)
                 res = await client.post(f"{OLLAMA}/api/chat", json=payload, timeout=httpx.Timeout(10, read=300))
             res.raise_for_status()
             data = res.json()
@@ -797,6 +805,8 @@ async def _agent_team_stream(request, body, team, settings):
             yield _event("error", message="GameGuard or Idle/voice protection stopped the team before Athena's final pass.")
             return
         yield _event("agent_update", id="lead", status="running", note="Athena is using the normal chat and tool workflow.")
+        if not notes:
+            yield _event("notice",message="No specialist returned a usable deliverable; Athena will handle the request directly.")
         # Existing route owns tools, permissions, offline policy, file exports
         # and user approvals. No additional tool access is granted.
         lead_started = time.monotonic()
@@ -993,7 +1003,10 @@ async def _chat_body(request: Request, body: dict, agent_notes: str = ""):
         # summary before showing results, or mark any messages as summarized.
         raw_history = raw_history[-5:]
     elif len(raw_history) > 8:
-        raw_history, chat_summary, covered = await fit_history(raw_history, chat_summary, model, settings)
+        if level in ("quick", "cognition") and (len(raw_history)>60 or sum(_msg_chars(m) for m in raw_history if isinstance(m,dict))>HISTORY_CHARS):
+            raw_history, chat_summary = compact_turn_context(raw_history, chat_summary)
+        else:
+            raw_history, chat_summary, covered = await fit_history(raw_history, chat_summary, model, settings)
     history = _clean_messages(raw_history)
     from . import reply_guard
     previous_replies = reply_guard.candidates(history, request_text) if mode in ("assistant", "voice") and not body.get("canvas") and not body.get("workspace") else []
@@ -1009,13 +1022,13 @@ async def _chat_body(request: Request, body: dict, agent_notes: str = ""):
     if mode == "study":
         await run_in_threadpool(decks.record_study_day)
     try:
-        code_root = workspace.open_root(body.get("workspace")) if mode != "voice" and not no_tools else None
+        code_root = workspace.open_root(body.get("workspace")) if mode != "voice" and not no_tools and project_tool_allowed(settings,_from_this_pc(request),"project_tree") else None
     except workspace.WorkspaceError:
         code_root = None
     if code_root and model not in _no_tool_models:
         use_tools = True
     # Code mode can start its own project folder (Documents/Athena Projects/...) when none is open.
-    builder = mode == "code" and not no_tools and model not in _no_tool_models and settings.get("code_enabled", True)
+    builder = mode == "code" and not no_tools and model not in _no_tool_models and project_tool_allowed(settings,_from_this_pc(request),"new_project")
     if builder:
         use_tools = True
     extra_prompt = project_context(project) + canvas_context(body.get("canvas")) + summary_prompt(chat_summary) + agent_notes
@@ -1091,6 +1104,8 @@ async def _chat_body(request: Request, body: dict, agent_notes: str = ""):
         nonlocal use_tools, auto_approve, code_root, model
         from .v2_diagnostics import tool_failure
         failures = {}
+        ledger = TurnLedger()
+        stalled_rounds = 0
         yield _event("reasoning_mode", level=selected_level)
         if user_mood:
             yield _event("mood", mood=user_mood["mood"], intensity=user_mood["intensity"], emoji=emotions.emoji(user_mood["mood"]))
@@ -1154,6 +1169,10 @@ async def _chat_body(request: Request, body: dict, agent_notes: str = ""):
             use_tools = False
             if not greeting:
                 messages[0] = {"role": "system", "content": build_system_prompt(mode, settings, False, self_open, str(history[-1].get("content", "")) if history else "") + extra_prompt + "\n\nTools are unavailable for this retry. Do not claim to have taken any action; tell the user if a task requires a tool."}
+            recent, compact = compact_turn_context(history, chat_summary, recent_chars=7000, excerpt_chars=1800)
+            messages[:] = [messages[0], *recent]
+            if compact:
+                messages.insert(max(1,len(messages)-1), {"role":"system","content":summary_prompt(compact)})
             payload_extra["num_predict"] = 128 if greeting else 768
             return had_tools
         await make_room(model)  # switching models: unload the other big one first so both don't try to fit
@@ -1192,7 +1211,7 @@ async def _chat_body(request: Request, body: dict, agent_notes: str = ""):
                 # between 70 tools; the rest of her abilities aren't needed to edit herself.
                 general = [t for t in enabled_tools(settings)
                            if not self_open or t.name in ("web_search", "read_webpage", "get_current_datetime")]
-                payload["tools"] = [t.spec() for t in general] + (workspace.specs(code_root) if code_root else [])
+                payload["tools"] = [t.spec() for t in general] + ([spec for spec in workspace.specs(code_root) if project_tool_allowed(settings,_from_this_pc(request),spec["function"]["name"])] if code_root else [])
                 if builder and not code_root:
                     payload["tools"].append(workspace.NEW_PROJECT_SPEC)
             if send_think:
@@ -1201,6 +1220,7 @@ async def _chat_body(request: Request, body: dict, agent_notes: str = ""):
             emitted = 0
             looped = False
             retry_context = False
+            stream_done = False
             try:
                 async with client.stream("POST", f"{OLLAMA}/api/chat", json=payload) as resp:
                     if resp.status_code != 200:
@@ -1245,7 +1265,7 @@ async def _chat_body(request: Request, body: dict, agent_notes: str = ""):
                         if not line.strip():
                             continue
                         started = True
-                        chunk = json.loads(line)
+                        chunk = decode_line(line)
                         if chunk.get("error"):
                             if (_ollama_crashed(str(chunk["error"])) and not recovered) or (_out_of_memory(str(chunk["error"])) and oom_left):
                                 raise OllamaStalled(str(chunk["error"]))
@@ -1270,13 +1290,27 @@ async def _chat_body(request: Request, body: dict, agent_notes: str = ""):
                                 break
                         if msg.get("tool_calls"):
                             calls.extend(msg["tool_calls"])
-                        if chunk.get("done"):
+                        if len(calls)>MAX_CALLS_PER_ROUND:
+                            raise ProtocolError("Too many tool calls in one model response.")
+                        if chunk.get("done") is True:
+                            if calls and chunk.get("done_reason") in ("length", "timeout", "cancelled"):
+                                raise ProtocolError("Tool request was cut off.")
+                            stream_done = True
                             stats = {
                                 "eval_count": chunk.get("eval_count"),
                                 "eval_duration": chunk.get("eval_duration"),
                                 "total_duration": chunk.get("total_duration"),
                             }
-            except (httpx.ConnectError, httpx.RemoteProtocolError, httpx.ReadError, OllamaStalled) as exc:
+                            break
+                    if not stream_done and (calls or not looped) and not retry_context:
+                        raise ProtocolError("Missing completion record.")
+            except ProtocolError:
+                yield _event("error", message="The model returned an incomplete or invalid response. No pending tool calls were executed. Try again.")
+                return
+            except (httpx.ConnectError, httpx.RemoteProtocolError, httpx.ReadError, httpx.TimeoutException, OllamaStalled) as exc:
+                if content or calls or tool_round_started:
+                    yield _event("error", message="The model stopped mid-request. Any already completed actions remain in the activity log; pending calls were not executed. Review before retrying.")
+                    return
                 if _out_of_memory(str(exc)) and oom_tries < 2 and settings.get("auto_recover", True):
                     # The graphics card ran out of memory loading the model. First: unload everything else and use a
                     # smaller chat memory. If that's still too much: keep part of the model on the processor.
@@ -1357,6 +1391,9 @@ async def _chat_body(request: Request, body: dict, agent_notes: str = ""):
                     messages[0] = {"role": "system", "content": build_system_prompt(mode, settings, False) + extra_prompt}
                 yield _event("retry")
                 continue
+            if not calls and not content.strip():
+                yield _event("error", message="The local model returned an empty answer after retries. Try another model or reasoning mode.")
+                return
             if looped:
                 # Small local models sometimes get stuck repeating a sentence. Show it once, then get her moving.
                 content = _dedupe(content)
@@ -1381,22 +1418,47 @@ async def _chat_body(request: Request, body: dict, agent_notes: str = ""):
                 yield _event("done", stats=stats)
                 return
 
+            try:
+                for call in calls:
+                    tool_request(call)
+            except ProtocolError:
+                yield _event("error",message="The model generated an invalid tool request. No tools from that response were executed.")
+                return
             tool_round_started = True
             messages.append({"role": "assistant", "content": content, "tool_calls": calls})
+            round_executed = False
+            advertised = {t["function"]["name"]:t["function"]["parameters"] for t in payload.get("tools", [])}
             for call in calls:
-                fn = call.get("function") or {}
-                name = fn.get("name", "")
-                args = parse_args(fn.get("arguments"))
-                action_key = (name, json.dumps(args,sort_keys=True))
+                try:
+                    name, args = tool_request(call)
+                except ProtocolError as exc:
+                    messages.append({"role":"tool","content":json.dumps({"error":str(exc)}),"tool_name":"invalid_tool"})
+                    failures[("invalid tool","")] = "Malformed request rejected"
+                    continue
+                action_key = action_key_for(name,args)
+                spec = advertised.get(name)
+                if spec is None or any(k not in args or args[k] is None for k in spec.get("required", [])):
+                    failures[action_key]="Tool unavailable or required arguments missing"
+                    messages.append({"role":"tool","content":json.dumps({"error":failures[action_key]}),"tool_name":name})
+                    continue
+                if replay := ledger.check(name,args):
+                    if replay.get("error"):
+                        failures[action_key]=replay["error"]
+                    messages.append({"role":"tool","content":json.dumps(replay,ensure_ascii=False),"tool_name":name})
+                    continue
                 if name=="look_at_screen" and not _from_this_pc(request):
                     failures[action_key]="Screen access is local-only"
                     messages.append({"role":"tool","content":json.dumps({"error":failures[action_key]}),"tool_name":name})
                     continue
                 # Check model-generated calls against the current permission set, not just advertised schemas.
-                if name not in {t.name for t in enabled_tools(store.get_settings())} and not (code_root and name in workspace.NAMES) and not (builder and name=="new_project"):
+                live_settings=store.get_settings()
+                project_allowed=project_tool_allowed(live_settings,_from_this_pc(request),name)
+                if ((code_root and name in workspace.NAMES or builder and name=="new_project") and not project_allowed) or (name not in {t.name for t in enabled_tools(live_settings)} and not (project_allowed and ((code_root and name in workspace.NAMES) or (builder and name=="new_project")))):
                     failures[action_key]="Tool disabled or unavailable"
                     messages.append({"role":"tool","content":json.dumps({"error":"Tool disabled or unavailable"}),"tool_name":name})
                     continue
+                ledger.begin(name,args)
+                round_executed = True
                 step = store.new_id()
                 yield _event("tool_start", id=step, name=name, args=args)
 
@@ -1409,7 +1471,7 @@ async def _chat_body(request: Request, body: dict, agent_notes: str = ""):
                         ask = None  # the tool will report the problem itself
                     summary, diff = (ask or {}).get("summary"), (ask or {}).get("diff")
                 else:
-                    summary = None if auto_approve else await run_in_threadpool(approval_summary, name, args, settings)
+                    summary = None if auto_approve else await run_in_threadpool(approval_summary, name, args, live_settings)
                 if summary:
                     future = asyncio.get_running_loop().create_future()
                     _approvals[step] = future
@@ -1425,10 +1487,20 @@ async def _chat_body(request: Request, body: dict, agent_notes: str = ""):
                     if not decision.get("allow"):
                         result = {"denied": True, "message": "The user declined this action. Don't retry it."}
                         failures[action_key] = "Action declined"
+                        ledger.record(name,args,result,"Action declined")
                         yield _event("tool", id=step, name=name, args=args, result=result)
                         messages.append({"role": "tool", "content": json.dumps(result), "tool_name": name})
                         continue
 
+                live_settings=store.get_settings()
+                project_allowed=project_tool_allowed(live_settings,_from_this_pc(request),name)
+                if ((code_root and name in workspace.NAMES or builder and name=="new_project") and not project_allowed) or (name not in {t.name for t in enabled_tools(live_settings)} and not (project_allowed and ((code_root and name in workspace.NAMES) or (builder and name=="new_project")))):
+                    result={"error":"Tool disabled before execution"}
+                    failures[action_key]=result["error"]
+                    ledger.record(name,args,result,result["error"])
+                    yield _event("tool",id=step,name=name,args=args,result=result)
+                    messages.append({"role":"tool","content":json.dumps(result),"tool_name":name})
+                    continue
                 if settings.get("show_on_screen"):
                     target = await run_in_threadpool(_screen_target, name, args)
                     if target and target not in shown:
@@ -1453,7 +1525,7 @@ async def _chat_body(request: Request, body: dict, agent_notes: str = ""):
                 elif code_root and name in workspace.NAMES:
                     result = await run_in_threadpool(workspace.run, code_root, name, args)
                 elif tool and tool.arun:
-                    ctx = tool_ctx(settings)
+                    ctx = tool_ctx(live_settings)
                     ctx["history"] = history  # e.g. the photo you attached, for edit_image
                     result = await arun_tool(name, args, ctx)
                 else:
@@ -1464,6 +1536,7 @@ async def _chat_body(request: Request, body: dict, agent_notes: str = ""):
                         result = {**result,"verified_success":False,"instruction":"Report this failure honestly; do not claim completion."}
                 else:
                     failures.pop(action_key,None)
+                ledger.record(name,args,result,failures.get(action_key,""))
                 library.from_tool(name, args, result)  # keep what she found out, so she knows it next time
                 yield _event("tool", id=step, name=name, args=args, result=result)
                 if name == "work_on_myself" and isinstance(result, dict) and result.get("open_self"):
@@ -1485,8 +1558,12 @@ async def _chat_body(request: Request, body: dict, agent_notes: str = ""):
                     for_model = {**result, "images": f"{len(result['images'])} image(s) shown to the user"}
                 text = json.dumps(for_model, ensure_ascii=False)
                 messages.append({"role": "tool", "content": text[:16000], "tool_name": name})
+            stalled_rounds = 0 if round_executed else stalled_rounds+1
+            if stalled_rounds>=2:
+                yield _event("error",message="The model kept requesting blocked or already completed actions. Review the actual tool results before continuing.")
+                return
 
-        yield _event("done", stats={})
+        yield _event("error", message="The request reached its action/response limit. Review the actual results before continuing.")
 
     return StreamingResponse(generate(), media_type="application/x-ndjson")
 
@@ -1854,9 +1931,13 @@ async def _quick_stream(calls: list[tuple[str, dict[str, Any]]], settings: dict[
 
     results = []
     for name, args in calls:
+        live_settings=store.get_settings()
+        if name not in {t.name for t in enabled_tools(live_settings)}:
+            results.append((name,args,{"error":"Action disabled before execution."}))
+            break
         step = store.new_id()
         yield _event("tool_start", id=step, name=name, args=args)
-        summary = None if auto_approve else await run_in_threadpool(approval_summary, name, args, settings)
+        summary = None if auto_approve else await run_in_threadpool(approval_summary, name, args, live_settings)
         if summary:
             future = asyncio.get_running_loop().create_future()
             _approvals[step] = future
@@ -1874,10 +1955,16 @@ async def _quick_stream(calls: list[tuple[str, dict[str, Any]]], settings: dict[
                 yield _event("tool", id=step, name=name, args=args, result=result)
                 results.append((name, args, result))
                 break
+        live_settings=store.get_settings()
+        if name not in {t.name for t in enabled_tools(live_settings)}:
+            result={"error":"Action disabled before execution."}
+            yield _event("tool",id=step,name=name,args=args,result=result)
+            results.append((name,args,result))
+            break
         tool = BY_NAME.get(name)
         try:
             if tool and tool.arun:
-                result = await arun_tool(name, args, tool_ctx(settings))
+                result = await arun_tool(name, args, tool_ctx(live_settings))
             else:
                 result = await run_in_threadpool(run_tool, name, args)
         except Exception as exc:  # never leave the chat hanging
@@ -2083,31 +2170,41 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
         notice = ("Using saved research or indexed documents and local model knowledge. Information may be outdated."
                   if sources else "No matching saved sources; using local model knowledge only. Current facts cannot be verified.")
         yield _event("token", content=f"**{'Web lookup fallback' if online_allowed else 'Offline research'}** — {fallback_reason} {notice}\n\n")
-    for _attempt in range(2):
-        async with client.stream("POST", f"{OLLAMA}/api/chat", json=payload) as resp:
-            if resp.status_code != 200:
-                text = (await resp.aread()).decode(errors="replace")
-                if "think" in payload and "think" in text.lower():
-                    payload.pop("think")
-                    continue
-                yield _event("error", message=_ollama_error(text, resp.status_code))
-                return
-            async for line in resp.aiter_lines():
-                if not line.strip():
-                    continue
-                chunk = json.loads(line)
-                if chunk.get("error"):
-                    yield _event("error", message=chunk["error"])
+    finished=False
+    try:
+        for _attempt in range(2):
+            async with client.stream("POST", f"{OLLAMA}/api/chat", json=payload) as resp:
+                if resp.status_code != 200:
+                    text = (await resp.aread()).decode(errors="replace")
+                    if "think" in payload and "think" in text.lower():
+                        payload.pop("think")
+                        continue
+                    yield _event("error", message=_ollama_error(text, resp.status_code))
                     return
-                msg = chunk.get("message") or {}
-                if msg.get("thinking"):
-                    yield _event("thinking", content=msg["thinking"])
-                if msg.get("content"):
-                    report += msg["content"]
-                    yield _event("token", content=msg["content"])
-                if chunk.get("done"):
-                    stats = {k: chunk.get(k) for k in ("eval_count", "eval_duration", "total_duration")}
-        break
+                async for line in resp.aiter_lines():
+                    if not line.strip():
+                        continue
+                    chunk = decode_line(line)
+                    if chunk.get("error"):
+                        yield _event("error", message=chunk["error"])
+                        return
+                    msg = chunk.get("message") or {}
+                    if msg.get("thinking"):
+                        yield _event("thinking", content=msg["thinking"])
+                    if msg.get("content"):
+                        report += msg["content"]
+                        yield _event("token", content=msg["content"])
+                    if chunk.get("done") is True:
+                        finished=chunk.get("done_reason") not in ("length","timeout","cancelled")
+                        stats = {k: chunk.get(k) for k in ("eval_count", "eval_duration", "total_duration")}
+                        break
+            break
+    except (ProtocolError,httpx.HTTPError):
+        yield _event("error",message="Research evidence was retrieved, but the local model response was interrupted. Review the sources and try again.")
+        return
+    if not finished or not report.strip():
+        yield _event("error",message="The local model did not finish a research answer. The retrieved sources remain visible.")
+        return
     invalid_cites=research.unsupported_citations(report,sources)
     if invalid_cites:
         yield _event("token",content="\n\n**Citation check:** The model referred to source numbers that were not retrieved ("+", ".join(map(str,invalid_cites))+"). Those references are unverified.")

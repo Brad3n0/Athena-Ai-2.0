@@ -878,8 +878,8 @@ def _calls(acc: dict[int, dict[str, str]]) -> list[dict[str, Any]]:
         try:
             args = json.loads(raw)
         except ValueError:
-            args = {}
-        out.append({"function": {"name": acc[i].get("name", ""), "arguments": args if isinstance(args, dict) else {}}})
+            args = raw  # preserve invalid arguments for the chat validator; never convert to an empty action
+        out.append({"function": {"name": acc[i].get("name", ""), "arguments": args}})
     return out
 
 
@@ -896,7 +896,7 @@ def build_shim():
     from fastapi.responses import JSONResponse, StreamingResponse
 
     app = FastAPI()
-    client = httpx.AsyncClient(timeout=httpx.Timeout(30, read=None))
+    client = httpx.AsyncClient(timeout=httpx.Timeout(30, read=None), trust_env=False)
 
     class TrackInference:
         def __init__(self, app):
@@ -972,6 +972,7 @@ def build_shim():
         usage: dict[str, Any] = {}
         timings: dict[str, Any] = {}
         reason = ""
+        terminal = False
         async with client.stream("POST", f"{LLAMA_URL}/v1/chat/completions", json=req) as resp:
             if resp.status_code != 200:
                 text = (await resp.aread()).decode(errors="replace")
@@ -987,11 +988,16 @@ def build_shim():
                     continue
                 data = line[5:].strip()
                 if data == "[DONE]":
+                    terminal = True
                     break
                 try:
                     chunk = json.loads(data)
                 except ValueError:
-                    continue
+                    yield (json.dumps({"error":"The local engine returned invalid streaming data."}) + "\n").encode()
+                    return
+                if not isinstance(chunk,dict) or chunk.get("error"):
+                    yield (json.dumps({"error":"The local engine returned an error record."}) + "\n").encode()
+                    return
                 usage = chunk.get("usage") or usage
                 timings = chunk.get("timings") or timings
                 for choice in chunk.get("choices") or []:
@@ -1010,6 +1016,9 @@ def build_shim():
                         out = {"model": MODEL_NAME, "done": False}
                         out[key] = msg if key == "message" else text
                         yield (json.dumps(out) + "\n").encode()
+        if (not terminal and not reason) or (acc and reason not in ("tool_calls","function_call")):
+            yield (json.dumps({"error":"The local engine stream ended without a complete response or tool request."}) + "\n").encode()
+            return
         if acc:
             yield (json.dumps({"model": MODEL_NAME, "done": False,
                                "message": {"role": "assistant", "content": "", "tool_calls": _calls(acc)}}) + "\n").encode()

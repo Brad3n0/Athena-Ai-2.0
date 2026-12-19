@@ -2,6 +2,14 @@
 
 What's new in Athena, newest first.
 
+## December 2026 — reliability and response efficiency
+
+- Long Reflex/Cognition conversations use request-local relevant history and exact excerpts instead of an extra model summary. Full saved history remains untouched; Deep mode retains its existing summarization workflow.
+- Incomplete or malformed local model responses no longer execute pending tools, silently report completion, or cache unfinished research. The built-in engine adapter validates upstream completion too.
+- Per-request tool replay protection prevents duplicate side effects and repeated denied actions. Recognized project tests/builds can run again after a successful source edit. Live permissions and action limits are checked before execution.
+- Agent teams remember unsupported thinking options for the rest of a run and preserve evidence from later specialists. Echo inbox keeps notification baselines through temporary failures and discards stale refresh results.
+- No interface redesign, additional model downloads, or new background GPU workloads.
+
 ## December 2026 — Live specialist workspace
 
 - Specialists can request bounded project source listing, reads, literal search, static Python/JSON syntax checks, numeric calculation and explicit public search snippets. Actual results are fed back to the specialists and Athena.
