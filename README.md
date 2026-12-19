@@ -16,7 +16,7 @@ Designed for privacy, everyday productivity and gaming.
 | **GameGuard** | Reduces background activity and frees unused model memory while gaming. |
 | **Echo** | Scheduled reminders, tasks, connected inbox monitoring and daily briefings. |
 | **Studio** | Creates Word, PowerPoint, Excel and PDF files. |
-| **Agent team** | Run 2–20 local specialists on demand and watch their real assignments, results and Athena’s final work. |
+| **Agent team** | Run 2–20 local specialists on demand; watch actual scoped tools, assignments and results in a live workspace. |
 | **Superpowers** | Helps plan, debug, test and review code. |
 | **Voice assistant** | Talk naturally, use "Hey Athena" and open the voice orb. |
 | **PC control** | Open apps, manage windows, find files and run routines. |
@@ -70,7 +70,7 @@ These are approximate targets. AMD and NVIDIA GPUs are supported by the built-in
 
 - **Brain:** View your memories, lessons and Genesis progress.
 - **Atlas:** Open Brain → Vitals → Atlas → Refresh sources to build the local resource index.
-- **Agent team:** Choose Agent team from the sidebar, or type `/agents 4 task`. Specialists run in turn on one installed local model; Athena uses the normal tools and approvals. Click a worker to view its actual returned result. Larger teams take longer; GameGuard protects gaming and idle sessions.
+- **Agent team:** Choose Agent team from the sidebar, or type `/agents 4 task`. Specialists run in turn on one installed local model. When a project is open they can list/read/search permitted source files and check Python/JSON syntax; they can calculate and search an explicitly provided public topic (e.g. `/agents 4 research online Python dataclasses`). Athena handles changes and approvals. Select **Open workspace** to watch actions, filter specialists and inspect results. Larger teams take longer; GameGuard protects gaming and idle sessions.
 - **Voice:** Open Settings → Voice to enable "Hey Athena."
 - **Performance:** Choose Auto, Gaming, Productivity or Idle from the sidebar.
 - **Watch in Edge:** In regular chat, type “Research UNO Splash in Edge” or “Let me watch you do the research on Edge” after a factual question. Athena uses a separate visible Microsoft Edge window on the local PC. If the topic is unclear, type it when asked. Explicit watch requests stop with an explanation if visible browsing is unavailable. They do not silently switch to a background search.

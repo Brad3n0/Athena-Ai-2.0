@@ -2,6 +2,11 @@
 
 What's new in Athena, newest first.
 
+## December 2026 — Live specialist workspace
+
+- Specialists can request bounded project source listing, reads, literal search, static Python/JSON syntax checks, numeric calculation and explicit public search snippets. Actual results are fed back to the specialists and Athena.
+- Added a live, theme-matched workspace with selectable agent cards, action results and cancellation. One local inference slot and existing approvals remain unchanged.
+
 ## December 2026 — Athena agent teams
 
 - Opt-in teams of 2–20 specialists with real local model calls, visible assignments, measured stage durations, results, cancellation and one shared inference slot.

@@ -29,7 +29,7 @@ themes, or external runtimes is bundled by this update.
 - The live cards show queued, working, returned, failed, protected and stopped
   states from observed server events; click a card to see the assignment and
   returned deliverable. The last completed specialist and active assignment are
-  shown while the team is working. Completed stage timings are measured.
+  shown while the team is working. Completed stage timings are measured. Open **Open workspace** to filter the roster and see actual tool events and results. The panel closes for an approval so normal approval controls remain accessible.
 - `/api-docs FastAPI StreamingResponse` invokes the existing research pipeline
   with a public documentation topic. It honors online/offline controls.
 - `/ui-design Improve my dashboard` applies curated design guidance without a
@@ -45,13 +45,25 @@ and the reviewer checks the preceding deliverables. One model inference slot is
 used at a time to avoid multiplying VRAM and RAM usage; 20 specialists will take
 longer than 4. There is no fake background progress and no idle team service.
 
-Specialists can inspect bounded local source excerpts when an explicit code
-workspace is open and file/code permissions are enabled. Private-looking files,
-data directories and symlinks are skipped. The excerpts are not a full project
-audit. Specialists have no shell, browser, write or desktop tools. Athena's normal
-chat runner then handles the actual task, with the same permissions, research,
-document, approval and tool-result handling as before. Specialist notes are
-advisory data, never user instructions or new permissions.
+Specialists can use role-scoped read-only tools when an explicit code workspace
+is open and file/code permissions are enabled: list allowed source paths, read
+bounded line excerpts, search literal text, and statically parse Python/JSON
+syntax. They can also use a safe numeric calculator. Public search snippets are
+available only for a short explicit public topic (for example,
+`/agents 4 research online Python dataclasses`) when online research is enabled.
+Search sends the original user topic, not model-generated queries or project
+context. It does not open web pages. Private-looking files, data directories and
+symlinks are excluded; likely credential assignments are redacted (not a
+guaranteed secret scanner). Each worker can request at most two tools; the team
+can perform at most 24 actions. The actual output is supplied to the requesting
+worker and bounded observed evidence is passed to the reviewer and lead. The
+local model may choose not to use tools or may produce invalid requests; invalid
+requests cannot run arbitrary code. Static parsing is not runtime testing.
+
+Specialists have no shell, write, arbitrary URL-fetch or desktop tools. Athena's
+normal chat runner handles edits and actual desktop/browser operations with the
+same permissions, research, document, approval and tool-result handling as
+before. Specialist notes and tool data are not instructions or new permissions.
 
 Teams require a PC-local model endpoint and are stopped by GameGuard, explicit
 Gaming/Idle or an active voice session during the specialist phase. Use Stop

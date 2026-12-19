@@ -724,11 +724,11 @@ async def _agent_protected():
 
 
 async def _agent_team_stream(request, body, team, settings):
-    from . import v2_agents, v2_policy
+    from . import v2_agents, v2_policy, v2_agent_tools
     model = str(body.get("model") or "")
     mode = body.get("mode") or "assistant"
     workers = v2_agents.roster(team, mode)
-    yield _event("agent_team", workers=workers, inference_slots=1)
+    yield _event("agent_team", workers=workers, inference_slots=1, task=team.task[:500])
     if _agent_team_lock.locked():
         yield _event("error", message="Another agent team is already working. Wait or stop that request first.")
         return
@@ -778,9 +778,15 @@ async def _agent_team_stream(request, body, team, settings):
                 raise ValueError("Local model error")
             return (data.get("message") or {}).get("content") or ""
 
-        notes = []
+        notes, observed = [], []
+        toolbox = v2_agent_tools.Toolbox(body.get("workspace"), team.task, store.get_settings, client)
         roles = {w["id"]: w["name"] for w in workers}
-        async for event in v2_agents.run_specialists(team, mode, call, _agent_protected, context=context, project_evidence=project_evidence):
+        async for event in v2_agents.run_specialists(team, mode, call, _agent_protected, context=context, project_evidence=project_evidence, toolbox=toolbox):
+            if event.get("kind") == "action":
+                yield _event("agent_action", **{k: v for k, v in event.items() if k != "kind"})
+                if event["status"] == "complete":
+                    observed.append(f"[{roles[event['id']]}/{event['tool']}] {event['detail']} {event.get('result', '')[:400]}")
+                continue
             yield _event("agent_update", **event)
             if event["status"] == "complete":
                 notes.append((roles[event["id"]], event["note"]))
@@ -798,7 +804,7 @@ async def _agent_team_stream(request, body, team, settings):
         failed = False
         finished = False
         try:
-            response = await _chat_body(request, new_body, agent_notes=v2_agents.lead_context(notes))
+            response = await _chat_body(request, new_body, agent_notes=v2_agents.lead_context(notes, observed))
             iterator = response.body_iterator
             async for chunk in iterator:
                 event = json.loads(chunk)

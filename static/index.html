@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="vendor/katex/katex.min.css" />
   <link rel="stylesheet" href="style.css?v=source-icons4" />
   <link rel="stylesheet" href="help_guide_v3.css?v=guide4" />
-  <link rel="stylesheet" href="agent_team.css?v=1" />
+  <link rel="stylesheet" href="agent_team.css?v=2" />
 </head>
 <body>
 <div class="app" id="app">
@@ -786,10 +786,17 @@
         <option value="20">20 · Full team (slowest)</option>
       </select></label>
       <label>What should Athena's team do?<textarea id="agentTeamTask" maxlength="12000" rows="4" placeholder="Plan, build, research or review a project…" required></textarea></label>
-      <p>Specialists share one local model and run in turn. See their assignments, results and Athena’s tool activity live in the chat. GameGuard stops the team in protected modes.</p>
+      <p>Specialists share one local model and run in turn. They can inspect an opened project, check syntax, calculate, and search a public topic when explicitly asked. Athena handles edits and approvals. Open the live workspace to watch; GameGuard stops protected work.</p>
       <button type="submit" class="primary">Start team</button>
     </div>
   </form>
+</dialog>
+
+<dialog class="settings" id="agentMonitorDlg" aria-labelledby="agentMonitorTitle">
+  <div class="settings-inner">
+    <header><h2 id="agentMonitorTitle">Agent workspace</h2><div class="agent-controls"><button type="button" class="ghost" id="agentMonitorStop" hidden>Stop team</button><button type="button" class="icon-btn" id="agentMonitorClose" aria-label="Close workspace">✕</button></div></header>
+    <div id="agentMonitorBody"></div>
+  </div>
 </dialog>
 
 <dialog class="settings project-dlg" id="workspaceDlg">
@@ -1074,7 +1081,7 @@
     </div>
   </form>
 </dialog>
-<script type="module" src="app.js?v=orb7-skills4-perf1-study2-abilities2-research7-agents1"></script>
+<script type="module" src="app.js?v=orb7-skills4-perf1-study2-abilities2-research7-agents2"></script>
 <script type="module" src="v2.js?v=diagnostics1"></script>
 </body>
 </html>

@@ -3,8 +3,8 @@ import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=research6';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js';
-import { startTeam, applyAgentEvent, finishTeam, agentTeamHtml } from './agent_team.mjs?v=1';
-import { installHelp } from './help_guide.mjs?v=12';
+import { startTeam, applyAgentEvent, applyAgentAction, finishTeam, agentTeamHtml, agentWorkspaceHtml } from './agent_team.mjs?v=2';
+import { installHelp } from './help_guide.mjs?v=13';
 import { installLearningPaths } from './learning_paths.js?v=1';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js?v=violet6';
 import { VoiceOrb } from './orb.js';
@@ -1394,6 +1394,8 @@ function paintSourceHeader(el,m,sources){
 }
 
 function updateAssistantEl(el, m, displayParts = null) {
+  el._agentMessage=m;
+  if(agentMonitorMessage===m)refreshAgentMonitor();
   const polished=assistantPresentation(state.mode,state.settings.persona,m);
   el.classList.toggle('assistant-polished',polished);
   const { content, thinking, stillThinking } = displayParts || splitThinking(m);
@@ -1639,10 +1641,39 @@ function fmtDuration(s) {
 
 // ------------------------------------------------------------ sending
 const input = $('#input');
+var agentMonitorMessage=null, agentMonitorRole='all';
+function refreshAgentMonitor(){
+  const dlg=$('#agentMonitorDlg');
+  if(!dlg?.open||!agentMonitorMessage?.agents)return;
+  const body=$('#agentMonitorBody'), m=agentMonitorMessage;
+  const html=agentWorkspaceHtml(m.agents,!!m.streaming,agentMonitorRole);
+  if(body._agentHtml!==html){
+    const scroll=body.scrollTop, detail=body.querySelector('.agent-monitor-detail'), inner=detail?.scrollTop||0;
+    const focus=body.contains(document.activeElement)?document.activeElement.dataset.monitorRole:null;
+    body.innerHTML=html;body._agentHtml=html;body.scrollTop=scroll;
+    if(body.querySelector('.agent-monitor-detail'))body.querySelector('.agent-monitor-detail').scrollTop=inner;
+    if(focus)Array.from(body.querySelectorAll('[data-monitor-role]')).find(b=>b.dataset.monitorRole===focus)?.focus({preventScroll:true});
+  }
+  $('#agentMonitorStop').hidden=!m.streaming;
+}
+function showAgentMonitor(message){
+  if(!message?.agents)return;
+  agentMonitorMessage=message;agentMonitorRole='all';
+  const dlg=$('#agentMonitorDlg');
+  if(!dlg.open)dlg.showModal();
+  refreshAgentMonitor();
+}
+$('#agentMonitorClose').onclick=()=>$('#agentMonitorDlg').close();
+$('#agentMonitorStop').onclick=()=>{if(agentMonitorMessage?.streaming)stopGenerating();};
+$('#agentMonitorDlg').addEventListener('close',()=>{agentMonitorMessage=null;});
+$('#agentMonitorBody').addEventListener('click',e=>{
+  const b=e.target.closest('[data-monitor-role]');
+  if(b){agentMonitorRole=b.dataset.monitorRole;refreshAgentMonitor();}
+});
 function openAgentTeam() {
   if (state.abort) {
     const current=$('.msg.streaming .agent-team');
-    if(current){current.scrollIntoView({block:'nearest'});if(isNarrow())toggleSidebar(false);}
+    if(current){current.scrollIntoView({block:'nearest'});if(isNarrow())toggleSidebar(false);showAgentMonitor(current.closest('.msg')._agentMessage);}
     else toast('Wait for the current response or stop it before starting a team.');
     return;
   }
@@ -1662,6 +1693,8 @@ $('#agentTeamForm').onsubmit=e=>{
 };
 messagesEl.addEventListener('click',e=>{
   if(e.target.closest('[data-agent-stop]'))stopGenerating();
+  const monitor=e.target.closest('[data-agent-monitor]');
+  if(monitor)showAgentMonitor(monitor.closest('.msg')._agentMessage);
 });
 
 function autosize() {
@@ -2121,6 +2154,8 @@ async function generateReply({ voice = false, model = null, route = null, think 
           if(reply.agents)reply.agents.evidence=Array.isArray(ev.files)?ev.files.slice(0,3):[];
         } else if (ev.type === 'agent_update') {
           applyAgentEvent(reply.agents,ev);
+        } else if (ev.type === 'agent_action') {
+          applyAgentAction(reply.agents,ev);
         } else if (ev.type === 'research') {
           reply.research ||= { steps: [], started: Date.now() };
           researchEvent(reply.research, ev);
@@ -2129,10 +2164,12 @@ async function generateReply({ voice = false, model = null, route = null, think 
           reply.thinking += ev.content;
         } else if (ev.type === 'tool_start') {
           reply.tools.push({ id: ev.id, name: ev.name, args: ev.args });
+          if(reply.agents)applyAgentAction(reply.agents,{id:'lead',action_id:'lead-'+ev.id,tool:ev.name,status:'running',detail:'Normal Athena tool workflow.'});
           if (voice) setVoiceState('thinking', stepText(reply.tools.at(-1)));
         } else if (ev.type === 'approval') {
           const step = reply.tools.find((t) => t.id === ev.id);
           if (step) step.approval = ev.summary;
+          if(reply.agents&&$('#agentMonitorDlg').open)$('#agentMonitorDlg').close();
           askApproval(ev, chat, voice);
         } else if (ev.type === 'screen') {
           const step = reply.tools.find((t) => t.id === ev.id);
@@ -2140,6 +2177,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
         } else if (ev.type === 'tool') {
           const step = reply.tools.find((t) => t.id === ev.id) || reply.tools[reply.tools.push({ id: ev.id, name: ev.name, args: ev.args }) - 1];
           step.result = ev.result;
+          if(reply.agents)applyAgentAction(reply.agents,{id:'lead',action_id:'lead-'+ev.id,tool:ev.name,status:ev.result?.error?'failed':'complete',detail:ev.result?.error?'Tool reported an error.':'Tool returned; see the normal chat for the result.'});
           closeApproval(ev.id);
           handleToolEvent(ev);
         } else if (ev.type === 'error') {
@@ -2173,6 +2211,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
     if (!reply.thinking) delete reply.thinking;
     if (reply.research) reply.research.secs = Math.round((Date.now() - reply.research.started) / 1000);
     if (reply.agents) finishTeam(reply.agents,abort.signal.aborted);
+    if(reply.agents&&agentMonitorMessage===reply)refreshAgentMonitor();
     if (!reply.tools.length) delete reply.tools;
     const { content } = splitThinking(reply);
     if (!reply.content && !reply.error) {

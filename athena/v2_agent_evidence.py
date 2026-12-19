@@ -18,7 +18,8 @@ _IGNORE = {"data", "backups", "logs", "chats", "node_modules", "vendor", "dist",
 def _eligible(path: Path, root: Path):
     try:
         rel = path.relative_to(root)
-        if path.is_symlink() or not path.resolve().is_relative_to(root):
+        if (not path.is_file() or not path.resolve().is_relative_to(root)
+            or any(p.is_symlink() or getattr(p, "is_junction", lambda: False)() or bool(getattr(p.lstat(), "st_file_attributes", 0) & 0x400) for p in (path, *[parent for parent in path.parents if parent != root and parent.is_relative_to(root)]))):
             return False
         if any(part.startswith(".") or part.lower() in _IGNORE or _PRIVATE.search(part) for part in rel.parts):
             return False
@@ -26,6 +27,9 @@ def _eligible(path: Path, root: Path):
     except (OSError, ValueError):
         return False
 
+
+def redact(text):
+    return re.sub(r"(?im)^.*(?:api[_ -]?key|secret|password|authorization|access[_ -]?token)\s*[:=].*$", "[potential credential omitted]", text)
 
 def collect(path, task):
     root = workspace.open_root(path)
@@ -55,7 +59,7 @@ def collect(path, task):
         except OSError:
             continue
         # Never put likely secret assignments in the model context.
-        text = re.sub(r"(?im)^.*(?:api[_ -]?key|secret|password|authorization|access[_ -]?token)\s*[:=].*$", "[potential credential omitted]", text)
+        text = redact(text)
         snippets.append(f"Excerpt from {rel} (first 1100 characters):\n{text}")
         files.append(rel)
     if not tree:
