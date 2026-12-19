@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="vendor/katex/katex.min.css" />
   <link rel="stylesheet" href="style.css?v=source-icons4" />
   <link rel="stylesheet" href="help_guide_v3.css?v=guide4" />
+  <link rel="stylesheet" href="agent_team.css?v=1" />
 </head>
 <body>
 <div class="app" id="app">
@@ -45,6 +46,7 @@
       <button type="button" class="side-link" data-unified-v2="v2TabEcho"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="6" transform="rotate(-30 12 12)"/></svg><span>Echo</span></button>
       <button type="button" class="side-link" data-unified-v2="v2TabStudio"><svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v5h5M8 12h8M8 16h8"/></svg><span>Studio &amp; files</span></button>
     </nav>
+    <button type="button" class="side-link" id="openAgentTeam"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="6" rx="2"/><path d="M12 8v4M5 12h14M5 12v4m14-4v4"/><rect x="2" y="16" width="6" height="6" rx="2"/><rect x="16" y="16" width="6" height="6" rx="2"/></svg><span>Agent team</span></button>
     <div class="sidebar-bottom">
       <div class="sidebar-performance" id="sidebarPerformance">
         <label for="sidebarPerfMode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 3 14h8l-1 8 11-13h-9z"/></svg> Performance mode</label>
@@ -770,6 +772,26 @@
   </div>
 </div>
 
+<dialog class="settings" id="agentTeamDlg" aria-labelledby="agentTeamTitle">
+  <form method="dialog" class="settings-inner" id="agentTeamForm">
+    <header><h2 id="agentTeamTitle">Agent team</h2><button type="button" class="icon-btn" id="agentTeamClose" aria-label="Close">✕</button></header>
+    <div class="agent-form">
+      <label>Number of specialists<select id="agentTeamCount">
+        <option value="2">2 · Quick review</option>
+        <option value="3">3 · Focused</option>
+        <option value="4" selected>4 · Recommended</option>
+        <option value="6">6 · Extended</option>
+        <option value="8">8 · Detailed</option>
+        <option value="12">12 · Large team</option>
+        <option value="20">20 · Full team (slowest)</option>
+      </select></label>
+      <label>What should Athena's team do?<textarea id="agentTeamTask" maxlength="12000" rows="4" placeholder="Plan, build, research or review a project…" required></textarea></label>
+      <p>Specialists share one local model and run in turn. See their assignments, results and Athena’s tool activity live in the chat. GameGuard stops the team in protected modes.</p>
+      <button type="submit" class="primary">Start team</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog class="settings project-dlg" id="workspaceDlg">
   <form method="dialog" class="settings-inner">
     <header><h2>Open a code project</h2><button class="icon-btn" value="close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
@@ -1017,7 +1039,7 @@
         <button type="button" class="ghost" id="echoSaveConnections">Save connections &amp; watches</button>
         <p class="v2-note">Read-only inbox headers, watched-email notifications, and Outlook calendar. Refreshes every five minutes, pausing while gaming. Ask “Give me my Echo briefing” in chat.</p>
       </section></div>
-      <section class="athena-skill-panel"><h3>Reviewed workflows</h3><p class="muted small">Run four sequential specialist passes with your existing local model. GameGuard can pause the work. No shell commands or parallel agents.</p><button type="button" class="ghost" id="echoReviewedNew">New reviewed workflow</button></section>
+      <section class="athena-skill-panel"><h3>Reviewed workflows</h3><p class="muted small">Run four sequential specialist passes with your existing local model, or open Agent team for a custom live workflow. GameGuard can stop specialist work.</p><button type="button" class="ghost" id="echoReviewedNew">New reviewed workflow</button></section>
       <h3>Your Echoes</h3>
       <p class="v2-note">Persistent agents run one scheduled occurrence at a time, keep their own instructions and optional memory, and wait for GameGuard. Research Echoes search only the exact public query you approve; system Echoes sample CPU and RAM. No general command execution. Pausing or deleting stops future occurrences, not a task already running.</p>
       <div id="v2Profiles"></div>
@@ -1052,7 +1074,7 @@
     </div>
   </form>
 </dialog>
-<script type="module" src="app.js?v=orb7-skills4-perf1-study2-abilities2-research7"></script>
+<script type="module" src="app.js?v=orb7-skills4-perf1-study2-abilities2-research7-agents1"></script>
 <script type="module" src="v2.js?v=diagnostics1"></script>
 </body>
 </html>

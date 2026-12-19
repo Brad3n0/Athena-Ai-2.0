@@ -3,7 +3,8 @@ import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=research6';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js';
-import { installHelp } from './help_guide.mjs?v=11';
+import { startTeam, applyAgentEvent, finishTeam, agentTeamHtml } from './agent_team.mjs?v=1';
+import { installHelp } from './help_guide.mjs?v=12';
 import { installLearningPaths } from './learning_paths.js?v=1';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js?v=violet6';
 import { VoiceOrb } from './orb.js';
@@ -1204,8 +1205,8 @@ messagesEl.addEventListener('click', async (e) => {
 });
 
 function snapshot(m) {
-  const { content, thinking, tools, model, stats, time, savedId, think, research } = m;
-  return { content, thinking, tools, model, stats, time, savedId, think, research };
+  const { content, thinking, tools, model, stats, time, savedId, think, research, agents } = m;
+  return { content, thinking, tools, model, stats, time, savedId, think, research, agents };
 }
 
 function rerenderMessage(idx) {
@@ -1398,7 +1399,9 @@ function updateAssistantEl(el, m, displayParts = null) {
   const { content, thinking, stillThinking } = displayParts || splitThinking(m);
   const openSteps = new Set($$('.step[open]', el).map((d) => d.dataset.id));
   const steps = (m.tools || []).map((t, i) => stepHtml(t, i, openSteps)).join('');
-  let html = steps ? `<div class="activity">${steps}</div>` : '';
+  const openAgents = new Set($$('.agent-worker[open]', el).map(d=>d.dataset.agentId));
+  let html = m.agents ? agentTeamHtml(m.agents, !!m.streaming, openAgents) : '';
+  if (steps) html += `<div class="activity">${steps}</div>`;
   if (m.research) html += researchHtml(m, el);
   const pics = (m.tools || []).filter((t) => t.result?.image).map((t) => `<span class="pic-wrap"><a href="${escapeHtml(t.result.image)}" target="_blank"><img src="${escapeHtml(t.result.image)}" alt="${escapeHtml(t.result.prompt || 'Generated image')}"></a><button type="button" class="pic-edit" data-pic-edit title="Edit this picture">✏️ Edit</button></span>`);
   if (pics.length) html += `<div class="gen-images">${pics.join('')}</div>`;
@@ -1636,6 +1639,31 @@ function fmtDuration(s) {
 
 // ------------------------------------------------------------ sending
 const input = $('#input');
+function openAgentTeam() {
+  if (state.abort) {
+    const current=$('.msg.streaming .agent-team');
+    if(current){current.scrollIntoView({block:'nearest'});if(isNarrow())toggleSidebar(false);}
+    else toast('Wait for the current response or stop it before starting a team.');
+    return;
+  }
+  const dlg=$('#agentTeamDlg');
+  if(!dlg.open)dlg.showModal();
+}
+$('#openAgentTeam').onclick=openAgentTeam;
+$('#agentTeamClose').onclick=()=>$('#agentTeamDlg').close();
+$('#agentTeamForm').onsubmit=e=>{
+  e.preventDefault();
+  const task=$('#agentTeamTask').value.trim();
+  if(!task||state.abort)return;
+  $('#agentTeamDlg').close();
+  $('#agentTeamTask').value='';
+  if(isNarrow())toggleSidebar(false);
+  sendMessage('/agents '+$('#agentTeamCount').value+' '+task);
+};
+messagesEl.addEventListener('click',e=>{
+  if(e.target.closest('[data-agent-stop]'))stopGenerating();
+});
+
 function autosize() {
   input.style.height = 'auto';
   input.style.height = `${Math.min(input.scrollHeight, 240)}px`;
@@ -1682,6 +1710,10 @@ const COMMANDS = [
   { cmd: '/dashboard', desc: 'Build an interactive dashboard', hint: 'monthly expenses', to: (r) => 'Build an interactive HTML dashboard with clearly labeled sample data if real data is unavailable: '+r },
   { cmd: '/humanizer', desc: 'Edit writing for clarity and natural voice', hint: 'paste your text', to: (r) => `/humanizer ${r}` },
   { cmd: '/superpowers', desc: 'Plan, debug and verify code', hint: 'describe a bug or feature', to: (r) => `/superpowers ${r}` },
+  { cmd: '/agents', desc: 'Run and watch a specialist team', hint: '4 review my project', action: r=>r ? sendMessage('/agents '+r) : openAgentTeam() },
+  { cmd: '/ui-design', desc: 'Design an accessible, polished interface', hint: 'design a game dashboard', to: r=>'/ui-design '+r },
+  { cmd: '/api-docs', desc: 'Research official, version-specific documentation', hint: 'FastAPI StreamingResponse', to: r=>'/api-docs '+r },
+  { cmd: '/recall', desc: 'Find real excerpts from your saved chats', hint: 'GPU upgrade', to: r=>'/recall '+r },
   { cmd: '/diagram', desc: 'Create a visual diagram', hint: 'flowchart of a login process', to: (r) => `/diagram ${r}` },
   { cmd: '/teach', desc: 'Learn a topic through examples and practice', hint: 'Python from scratch', to: (r) => `/teach ${r}` },
   { cmd: '/documents', desc: 'Analyze and cite your documents', hint: 'summarize the attached report', to: (r) => `/documents ${r}` },
@@ -1805,6 +1837,9 @@ const SELF_EDIT = new RegExp([
 
 async function sendMessage(text, { voice = false, display = null, research = false } = {}) {
   if (state.abort) return;
+  if (!voice && /^\s*(?:\/agents\b|(?:hey athena[, ]+)?(?:please\s+)?(?:use|deploy|spawn|run|activate)\s+(?:\d+\s+|multiple\s+|a team of\s+(?:\d+\s+)?)?(?:specialist\s+)?agents\b)/i.test(text) && state.compare) {
+    state.compare=null;renderCompareChip();
+  }
   const initialChat=state.chat;
   const otherProject = state.chat?.workspace?.path && state.chat.workspace.path !== state.status.athena_root;
   const wantsSelf = SELF_EDIT.test(text) || (!otherProject && APP_EDIT.test(text));
@@ -2080,6 +2115,12 @@ async function generateReply({ voice = false, model = null, route = null, think 
           if (voice) setVoiceState('thinking', ev.message);
         } else if (ev.type === 'account_setup' && ev.target === 'echo') {
           reply.accountSetup = true;
+        } else if (ev.type === 'agent_team') {
+          reply.agents=startTeam(ev);
+        } else if (ev.type === 'agent_evidence') {
+          if(reply.agents)reply.agents.evidence=Array.isArray(ev.files)?ev.files.slice(0,3):[];
+        } else if (ev.type === 'agent_update') {
+          applyAgentEvent(reply.agents,ev);
         } else if (ev.type === 'research') {
           reply.research ||= { steps: [], started: Date.now() };
           researchEvent(reply.research, ev);
@@ -2131,6 +2172,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
     delete reply.hint;
     if (!reply.thinking) delete reply.thinking;
     if (reply.research) reply.research.secs = Math.round((Date.now() - reply.research.started) / 1000);
+    if (reply.agents) finishTeam(reply.agents,abort.signal.aborted);
     if (!reply.tools.length) delete reply.tools;
     const { content } = splitThinking(reply);
     if (!reply.content && !reply.error) {

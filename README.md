@@ -16,6 +16,7 @@ Designed for privacy, everyday productivity and gaming.
 | **GameGuard** | Reduces background activity and frees unused model memory while gaming. |
 | **Echo** | Scheduled reminders, tasks, connected inbox monitoring and daily briefings. |
 | **Studio** | Creates Word, PowerPoint, Excel and PDF files. |
+| **Agent team** | Run 2–20 local specialists on demand and watch their real assignments, results and Athena’s final work. |
 | **Superpowers** | Helps plan, debug, test and review code. |
 | **Voice assistant** | Talk naturally, use "Hey Athena" and open the voice orb. |
 | **PC control** | Open apps, manage windows, find files and run routines. |
@@ -37,6 +38,9 @@ Designed for privacy, everyday productivity and gaming.
 - "Help me study for my biology exam."
 - "Search Atlas for Python resources."
 - "Build a simple game and test the code."
+- "Use 4 agents to build and review a website."
+- "/api-docs FastAPI StreamingResponse"
+- "/recall GPU upgrade"
 - "Remember that I prefer shorter answers."
 
 ## Installation
@@ -66,6 +70,7 @@ These are approximate targets. AMD and NVIDIA GPUs are supported by the built-in
 
 - **Brain:** View your memories, lessons and Genesis progress.
 - **Atlas:** Open Brain → Vitals → Atlas → Refresh sources to build the local resource index.
+- **Agent team:** Choose Agent team from the sidebar, or type `/agents 4 task`. Specialists run in turn on one installed local model; Athena uses the normal tools and approvals. Click a worker to view its actual returned result. Larger teams take longer; GameGuard protects gaming and idle sessions.
 - **Voice:** Open Settings → Voice to enable "Hey Athena."
 - **Performance:** Choose Auto, Gaming, Productivity or Idle from the sidebar.
 - **Watch in Edge:** In regular chat, type “Research UNO Splash in Edge” or “Let me watch you do the research on Edge” after a factual question. Athena uses a separate visible Microsoft Edge window on the local PC. If the topic is unclear, type it when asked. Explicit watch requests stop with an explanation if visible browsing is unavailable. They do not silently switch to a background search.
@@ -86,6 +91,7 @@ Found a bug or have an idea? Please share it through the repository's available 
 
 - [Detailed features and setup guide](README-DETAILED.md)
 - [Athena 2.0 development roadmap](docs/ATHENA-2.0.md)
+- [Agent architecture and project influences](docs/AGENT-ARCHITECTURE.md)
 - [Changelog](CHANGELOG.md)
 - [License](LICENSE)
 

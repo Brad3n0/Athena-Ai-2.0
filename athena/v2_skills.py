@@ -20,6 +20,22 @@ SKILLS = {
         "Report actual test results, not imagined results; distinguish untested hardware or integration behavior. "
         "For small coding questions answer directly. Never create agents, install dependencies or change files unless authorized."
     ),
+    "design": (
+        "Product design workflow: understand the target user and existing style before making changes. "
+        "Preserve requested layout, colors, branding and working interactions. Define the hierarchy, responsive layout, "
+        "keyboard navigation, focus states, accessible labels and error/empty/loading states. Use existing components "
+        "and theme tokens before adding dependencies. Prefer functional details over decorative cards and animations. "
+        "If implementing a UI, inspect the actual rendered result and test important controls with existing tools; "
+        "report only what was observed."
+    ),
+    "api_docs": (
+        "Documentation workflow: identify the exact framework, library and installed version from the user's input "
+        "or existing workspace files. For APIs, releases or version-sensitive behavior, consult authoritative current "
+        "documentation using web_search/read_webpage or Research when enabled; prioritize official publisher sources, "
+        "read relevant page text, and cite the real link and version. Atlas directory links are leads, not verified facts. "
+        "Do not send private source code, credentials or personal context in searches. When offline or unable to retrieve "
+        "documentation, state the limitation and distinguish examples from verified APIs."
+    ),
     "diagram": (
         "Diagram workflow: identify the entities, relationships and reading order first. Choose a flowchart, "
         "sequence, timeline, hierarchy, or architecture layout appropriate to the content. "
@@ -53,11 +69,14 @@ SKILLS = {
 COMMANDS = {
     "humanizer": "humanizer", "superpowers": "engineering", "diagram": "diagram",
     "teach": "tutor", "documents": "documents", "echo-plan": "echo",
+    "ui-design": "design", "api-docs": "api_docs",
 }
 
 PATTERNS = {
     "humanizer": r"\b(?:humaniz\w*|mortalize|rewrite|polish (?:this|my)|make (?:this|it) sound (?:natural|less robotic))\b",
     "engineering": r"\b(?:debug|refactor|regression test|code review|fix (?:the|this|a|my) bug|implement (?:a|the|this) feature|build (?:a|an|my|the) (?:app|website|program))\b",
+    "design": r"\b(?:design|redesign|modernize|polish|build|create|improve|fix)\b.{0,70}\b(?:user interface|ui|ux|website|web app|dashboard|layout|frontend)\b",
+    "api_docs": r"\b(?:api|sdk|framework|library|package)\b.{0,50}\b(?:documentation|version|release|migration|compatibility|deprecated|breaking change)\b|\b(?:official|latest|current|version-specific)\s+(?:api\s+)?(?:docs|documentation)\b",
     "diagram": r"\b(?:draw|create|make|generate|design|show|visuali[sz]e)\b.{0,100}\b(?:diagram|flowchart|sequence diagram|network topology|architecture diagram|org chart|timeline)\b",
     "tutor": r"\b(?:teach me|tutor me|learning path|study plan|learn (?:how|python|javascript|sql|react|coding)|practice exercises)\b",
     "documents": r"\b(?:summari[sz]e|analy[sz]e|extract|compare|answer|find)\b.{0,100}\b(?:document|documents|pdf|report|paper|file|slides|spreadsheet)\b",
@@ -80,6 +99,9 @@ def select(text, mode="assistant"):
             found.append(name)
     if mode == "code" and "engineering" not in found and len(text.split()) >= 4:
         found.insert(0, "engineering")
+    if "api_docs" in found:
+        found.remove("api_docs")
+        found.insert(0, "api_docs")
     return tuple(found[:2])
 
 

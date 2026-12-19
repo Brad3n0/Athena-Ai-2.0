@@ -2,6 +2,13 @@
 
 What's new in Athena, newest first.
 
+## December 2026 — Athena agent teams
+
+- Opt-in teams of 2–20 specialists with real local model calls, visible assignments, measured stage durations, results, cancellation and one shared inference slot.
+- Athena remains the lead; existing tool permissions and approvals remain in force. Local project excerpts are bounded and sensitive-looking paths are excluded. GameGuard stops protected specialist work.
+- Added explicit local past-chat recall, official API documentation research and scoped UI design guidance.
+- Kept the existing theme, chat layout, voice sphere, Brain and normal chat behavior. No third-party agent framework or new model download required.
+
 ## December 2026 — watch research in Edge from chat
 
 - Explicit watch requests now route straight to visible browsing, even in Reflex. Athena can reuse the previous research question or ask for a topic.
