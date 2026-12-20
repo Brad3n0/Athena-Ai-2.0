@@ -9,6 +9,7 @@ let engineAvailable=true, performanceMode='auto', studySets=[];
 const server=createServer((req,res)=>{
  const path=new URL(req.url,'http://localhost').pathname;
  if(path.startsWith('/api/')){
+   if(path==='/api/settings'&&req.method==='PUT'){let body='';req.on('data',x=>body+=x);req.on('end',()=>{Object.assign(settings,JSON.parse(body));res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(settings));});return;}
    if(path==='/api/study/sets'){res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({sets:studySets}));return;}
    if(path==='/api/study/generate'&&req.method==='POST'){let body='';req.on('data',x=>body+=x);req.on('end',()=>{const q=JSON.parse(body);const set={id:'study1',title:'Cell energy',method:q.method,source:'Provided material',items:[{front:'Energy carrier?',back:'ATP'}]};studySets=[set];res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(set));});return;}
    if(path==='/api/v2/performance'&&req.method==='POST'){let body='';req.on('data',chunk=>body+=chunk);req.on('end',()=>{performanceMode=JSON.parse(body).mode;res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({mode:performanceMode,protected:performanceMode==='gaming',profile:performanceMode==='gaming'?'gaming':'assistant'}));});return;}
@@ -29,6 +30,39 @@ try{
  await page.waitForFunction(()=>document.querySelector('#chatList').textContent.includes('Saved Florida history'));
  assert.equal(await page.locator('html').getAttribute('data-layout'),'unified');
  assert.equal(await page.locator('link[href^="polish.css"]').count(),1);
+ assert.equal(await page.locator('.topbar #sidebarPerfMode').count(),1);
+ assert.equal(await page.locator('.sidebar #sidebarPerfMode').count(),0);
+ assert.equal(await page.locator('#sidebarPerfMode').isVisible(),true);
+ // Apply saved appearance settings through the real UI, not DOM-only overrides.
+ await page.locator('#openSettings').click();
+ await page.locator('[data-tab="appearance"]').click();
+ for (const [theme,skin,base] of [['light','','#ffffff'],['black','black','#000000'],['dark','','#171d28']]) {
+   await page.locator('#setTheme').selectOption(theme);
+   await page.waitForFunction(({theme,skin,base})=>document.documentElement.dataset.theme===(theme==='light'?'light':'dark')&&document.documentElement.dataset.skin===skin&&getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()===base,{theme,skin,base});
+   for (const accent of ['silver','violet','gold']) {
+     const saved=page.waitForResponse(r=>r.url().endsWith('/api/settings')&&r.request().method()==='PUT');
+     await page.locator('#accentPicker [data-accent="'+accent+'"]').click();
+     await saved;
+     assert.equal(await page.locator('html').getAttribute('data-accent'),accent);
+   }
+ }
+ await page.evaluate(()=>document.querySelector('#settings').close());
+ await page.locator('#openAthenaHub').click();
+ assert.ok(await page.locator('#athenaHub[open]').isVisible());
+ assert.equal(await page.locator('#athenaHubGrid .hub-tile').count(),15);
+ await page.locator('#athenaHubSearch').fill('multi agents');
+ assert.equal(await page.locator('#athenaHubGrid .hub-tile').count(),1);
+ await page.locator('[data-hub-pin="agents"]').click();
+ assert.equal(await page.locator('#athenaHubPins [data-hub-route="agents"]').count(),1);
+ assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('athena-hub-pins'))),['agents']);
+ await page.locator('#closeAthenaHub').click();
+ await page.locator('#athenaHubPins [data-hub-route="agents"]').click();
+ await page.locator('#agentTeamDlg[open]').waitFor();
+ await page.evaluate(()=>document.querySelector('#agentTeamDlg').close());
+ await page.locator('#openAthenaHub').click();
+ await page.locator('[data-hub-pin="agents"]').click();
+ assert.equal(await page.locator('#athenaHubPins').isVisible(),false);
+ await page.locator('#closeAthenaHub').click();
  assert.equal(await page.locator('.chat-item .chat-open').first().getAttribute('title'),'Saved Florida history');
  // Real DOM stability, focus and expansion during unrelated stream updates.
  assert.equal(await page.evaluate(async()=>{
@@ -46,6 +80,7 @@ try{
    await page.setViewportSize({width,height:800});
    assert.equal(await page.locator('.composer-row').evaluate(el=>el.scrollWidth<=el.clientWidth+2),true,'composer fits '+width);
    assert.equal(await page.locator('.topbar').evaluate(el=>el.scrollWidth<=el.clientWidth+2),true,'toolbar fits '+width);
+   assert.equal(await page.locator('#sidebarPerfMode').isVisible(),true,'performance selector stays visible '+width);
  }
  await page.setViewportSize({width:1280,height:900});
 

@@ -111,3 +111,350 @@
 }
 
 .app .step.pending svg { color: var(--text-3); }
+
+/* Visible desktop refinement — Athena's palette, controls and layout stay
+   familiar. No changes to the voice orb, Brain, model logic or themes. */
+:root {
+  --polish-panel: color-mix(in srgb, var(--bg-elev) 64%, var(--bg));
+  --polish-selected: color-mix(in srgb, var(--accent) 12%, var(--bg-elev));
+  --polish-rim: color-mix(in srgb, var(--text) 11%, var(--border));
+}
+:root[data-layout="unified"] .app .sidebar {
+  padding: 12px 12px 9px; gap: 4px;
+}
+:root[data-layout="unified"] .app .sidebar-top {
+  padding: 5px 4px 12px; margin-bottom: 5px;
+}
+:root[data-layout="unified"] .app .new-chat {
+  background: var(--polish-selected); color: var(--accent);
+  border: 1px solid rgba(var(--accent-rgb), .29); border-radius: 10px;
+  font-weight: 650; min-height: 41px; margin-bottom: 6px;
+}
+:root[data-layout="unified"] .app .new-chat:hover {
+  background: color-mix(in srgb, var(--accent) 20%, var(--bg-elev));
+  border-color: rgba(var(--accent-rgb), .58);
+}
+:root[data-layout="unified"] .app .unified-navigation { margin: 6px 0 0; gap: 1px; }
+:root[data-layout="unified"] .app :is(.sidebar .side-link, .unified-side-menu>.unified-toggle) {
+  min-height: 37px; padding: 7px 10px; gap: 10px; border-radius: 9px;
+  font-size: 13.5px; line-height: 1.45;
+}
+:root[data-layout="unified"] .app :is(.sidebar .side-link, .unified-side-menu>.unified-toggle)>svg:first-child {
+  width: 18px; height: 18px; color: var(--text-2);
+}
+:root[data-layout="unified"] .app :is(#openAgentTeam,#openBrain)>svg:first-child {
+  color: var(--accent);
+}
+:root[data-layout="unified"] .app .sidebar-bottom {
+  padding-top: 0; padding-bottom: 8px;
+}
+:root[data-layout="unified"] .app .chat-item { min-height: 36px; }
+:root[data-layout="unified"] .app .chat-item.active {
+  background: var(--polish-selected);
+  box-shadow: inset 2px 0 var(--accent);
+}
+:root[data-layout="unified"] .app .chat-item.active .actions { background: var(--polish-selected); }
+:root[data-layout="unified"] .app .status {
+  padding: 9px 8px 3px; border-top: 1px solid var(--polish-line);
+}
+
+/* The selector is now always visible in the toolbar, even with sidebar closed. */
+.app .toolbar-performance {
+  display: flex; align-items: center; flex: 0 0 auto; gap: 8px;
+  padding: 3px 7px 3px 5px; min-width: 0;
+  border-radius: 11px; border: 1px solid var(--polish-rim);
+  background: var(--polish-panel);
+}
+.app .performance-details {
+  display: flex; align-items: center; gap: 5px; padding: 4px 5px;
+  color: var(--text-2); font-size: 12px; border-radius: 6px; white-space: nowrap;
+}
+.app .performance-details svg { width: 16px; height: 16px; color: var(--accent); }
+.app .performance-details:hover { color: var(--text); background: var(--bg-hover); }
+.app .toolbar-performance select {
+  width: auto; min-width: 86px; max-width: 132px; height: 29px;
+  border: 1px solid var(--border); border-radius: 7px;
+  background: var(--bg-input); color: var(--text); padding: 0 6px;
+  font-size: 12px; cursor: pointer;
+}
+.app .toolbar-performance select option { background: var(--bg-elev); color: var(--text); }
+.app .toolbar-performance #sidebarPerfStatus {
+  margin: 0; color: var(--text-2); font-size: 11px; white-space: nowrap;
+}
+.app .toolbar-performance #sidebarPerfStatus::before {
+  content: ''; display: inline-block; width: 6px; height: 6px;
+  border-radius: 50%; background: var(--text-3); margin-right: 5px;
+  vertical-align: 1px;
+}
+.app .toolbar-performance[data-protected="true"] {
+  border-color: rgba(var(--accent-rgb), .38);
+}
+.app .toolbar-performance[data-protected="true"] #sidebarPerfStatus { color: var(--accent); }
+.app .toolbar-performance[data-protected="true"] #sidebarPerfStatus::before { background: var(--accent); }
+:root[data-layout="unified"] .app .topbar {
+  padding: 9px 13px; height: 60px;
+}
+:root[data-layout="unified"] .app :is(.model-btn,#unifiedModeToggle) {
+  min-height: 35px; border-radius: 9px;
+  background: var(--polish-panel); border: 1px solid var(--polish-line);
+  padding: 6px 9px; font-size: 13px;
+}
+:root[data-layout="unified"] .app :is(.model-btn,#unifiedModeToggle):hover {
+  background: var(--bg-hover); border-color: var(--polish-rim);
+}
+
+/* A lightly inset workspace, using the same original theme and logo. */
+@media (min-width: 861px) {
+  :root[data-layout="unified"] body:not(.canvas-on):not(.pdf-on) .app {
+    background: var(--bg-side);
+  }
+  :root[data-layout="unified"] body:not(.canvas-on):not(.pdf-on) .app>.main {
+    margin: 8px 8px 8px 0; border: 1px solid var(--polish-rim); border-radius: 18px;
+    isolation: isolate;
+  }
+  :root[data-layout="unified"] body:not(.canvas-on):not(.pdf-on) .app.side-collapsed>.main { margin-left: 8px; }
+  :root[data-layout="unified"] .main::before { border-radius: inherit; }
+  :root[data-layout="unified"] .app .sidebar { border-inline-end: 0; }
+}
+
+/* Readable, softly layered answers, with clean attribution and a lighter
+   accent-tinted user bubble. Existing streaming and actions remain intact. */
+.assistant-name { display: none; }
+:root[data-layout="unified"] .app .msg.assistant .assistant-name {
+  display: block; font-size: 13px; font-weight: 650; color: var(--text);
+  letter-spacing: .1px; margin: 3px 0 8px;
+}
+:root[data-layout="unified"] .app .messages { padding-top: 23px; }
+:root[data-layout="unified"] .app .msg.user .bubble {
+  border-radius: 18px 18px 5px 18px; padding: 12px 17px;
+  background: color-mix(in srgb, var(--accent) 7%, var(--bubble));
+  border: 1px solid color-mix(in srgb, var(--accent) 19%, var(--border));
+}
+:root[data-layout="unified"] .app .msg.assistant .body>.content {
+  border: 1px solid var(--polish-line); border-radius: 5px 16px 16px 16px;
+  padding: 15px 17px; background: var(--polish-panel);
+}
+:root[data-layout="unified"] .app .msg.assistant .msg-actions { margin-top: 9px; gap: 2px; }
+:root[data-layout="unified"] .app .msg-actions button { border-radius: 8px; }
+:root[data-layout="unified"] .app .composer {
+  background: var(--polish-panel); border-radius: 18px;
+  border: 1px solid var(--polish-rim); padding: 11px 12px 8px 15px;
+}
+:root[data-layout="unified"] .app .composer textarea { padding: 3px 0 7px; font-size: 15px; }
+:root[data-layout="unified"] .app .composer-row { gap: 4px; }
+:root[data-layout="unified"] .app .composer-row>label.icon-btn,
+:root[data-layout="unified"] .app #unifiedToolsToggle {
+  background: var(--bg-input); border: 1px solid var(--polish-line);
+}
+:root[data-layout="unified"] .app #unifiedToolsToggle:hover,
+:root[data-layout="unified"] .app .composer-row>label.icon-btn:hover { background: var(--bg-hover); }
+:root[data-layout="unified"] .app .composer-row>:is(.voice-btn,.send-btn) { border-radius: 11px; }
+:root[data-layout="unified"] .app .composer:focus-within { border-color: var(--polish-focus); }
+:root[data-layout="unified"] .app .welcome h1 { font-size: clamp(25px, 3vw, 36px); font-weight: 600; }
+:root[data-layout="unified"] .app .unified-home-actions button {
+  padding: 8px 14px; border-radius: 10px; background: var(--polish-panel);
+  border-color: var(--polish-rim); font-size: 12.5px;
+}
+:root[data-layout="unified"] .app .unified-home-actions button:hover { background: var(--bg-hover); border-color: var(--polish-focus); }
+
+/* Agent view: stronger hierarchy without new animations or simulated events. */
+.app .agent-team { border-radius: 12px; padding: 12px; background: var(--bg-side); }
+.app .agent-worker { border-radius: 9px; }
+.app .agent-worker[data-agent-status="complete"] { border-color: color-mix(in srgb, var(--ok) 25%, var(--border)); }
+.app .agent-controls .agent-stop { border-color: var(--polish-rim); }
+#agentMonitorDlg .agent-monitor-summary>div { border-radius: 12px; }
+#agentMonitorDlg .agent-roster button[aria-pressed=true] { background: var(--polish-selected); }
+#agentMonitorDlg .agent-action, #agentMonitorDlg .agent-deliverable { border-radius: 11px; }
+
+@media (max-width: 1020px) {
+  :root[data-layout="unified"] .app .topbar { flex-wrap: wrap; height: auto; min-height: 60px; row-gap: 6px; }
+  .app .toolbar-performance { order: 10; flex: 1 0 100%; justify-content: flex-start; }
+  .app .toolbar-performance #sidebarPerfStatus { margin-left: auto; }
+}
+@media (max-width: 1240px) {
+  :root:not([data-layout="unified"]) .app .topbar { flex-wrap: wrap; height: auto; }
+  :root:not([data-layout="unified"]) .app .toolbar-performance { order: 10; flex: 1 0 100%; }
+}
+@media (max-width: 520px) {
+  :root[data-layout="unified"] .app .topbar { padding: 7px 8px; }
+  .app .toolbar-performance { gap: 5px; padding-inline: 4px; }
+  .app .toolbar-performance select { min-width: 74px; max-width: 108px; }
+  .app .toolbar-performance #sidebarPerfStatus { font-size: 10px; white-space: normal; text-align: end; }
+  :root[data-layout="unified"] .app .msg.assistant .body>.content { padding: 12px 11px; }
+  :root[data-layout="unified"] .app .messages { padding-top: 15px; }
+  :root[data-layout="unified"] .app .msg { gap: 8px; }
+}
+:root[data-gameguard="on"] .app .chat-item.active { box-shadow: none; }
+
+/* Match the compact selectors to the surrounding surface rather than the
+   browser's default grey background, while keeping the native option menu. */
+.app .toolbar-performance select,
+:root[data-layout="unified"] .app .composer-row :is(#thinkBtn,#replyLengthBtn) {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+                    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 11px) 52%, calc(100% - 7px) 52%;
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
+  padding-inline-end: 19px;
+}
+.app .toolbar-performance select { background-color: var(--bg-elev); }
+:root[data-layout="unified"] .app .composer-row #thinkBtn { min-width: 93px; }
+:root[data-layout="unified"] .app .composer-row #replyLengthBtn { min-width: 79px; }
+:root[data-layout="unified"] .app .msg.assistant .md li::marker { color: var(--accent); }
+@media (max-width: 520px) {
+  :root[data-layout="unified"] .app .composer-row #thinkBtn { min-width: 88px; }
+  :root[data-layout="unified"] .app .composer-row #replyLengthBtn { min-width: 75px; }
+}
+
+/* Confirmations should not cover the relocated performance control. */
+:root[data-layout="unified"] .toasts { top: 76px; }
+@media (max-width: 1020px) {
+  :root[data-layout="unified"] .toasts { top: 112px; max-width: calc(100vw - 24px); right: 12px; }
+}
+
+/* Athena Hub: a compact desktop feature launcher, not a second home screen.
+   Theme-native icons, a searchable tile layout and user-controlled pins. */
+.app .hub-toggle,.app .hub-quick {
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: 0 0 auto; gap: 6px; height: 35px; padding: 0 9px; border-radius: 9px;
+  border: 1px solid var(--polish-line); background: var(--polish-panel);
+  color: var(--text-2); font-size: 12.5px; white-space: nowrap;
+}
+.app .hub-toggle svg,.app .hub-quick svg { width: 17px; height: 17px; }
+.app .hub-toggle svg { color: var(--accent); }
+.app .hub-toggle:hover,.app .hub-quick:hover { color: var(--text); border-color: var(--polish-focus); background: var(--bg-hover); }
+.app .hub-pins { display: flex; gap: 4px; flex: 0 0 auto; min-width: 0; align-items: center; }
+.app .hub-quick { width: 34px; padding: 0; }
+#athenaHub {
+  width: min(850px, calc(100vw - 28px)); max-height: min(790px, calc(100dvh - 34px));
+  border: 1px solid var(--polish-rim); border-radius: 20px; background: var(--bg-elev);
+  color: var(--text); overflow: hidden;
+}
+#athenaHub .hub-inner { max-height: inherit; min-height: 0; }
+#athenaHub header { padding: 19px 22px 15px; align-items: flex-start; gap: 16px; }
+#athenaHub header h2 { font: 650 23px/1.3 var(--font); letter-spacing: -.4px; margin: 0; }
+#athenaHub header p { font-size: 13px; color: var(--text-2); margin: 4px 0 0; }
+#athenaHub .hub-search-wrap { display: flex; align-items: center; gap: 13px; padding: 13px 22px 10px; }
+#athenaHub .hub-search {
+  display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1;
+  background: var(--bg-input); color: var(--text-2); border-radius: 11px;
+  border: 1px solid var(--polish-line); padding: 8px 11px;
+}
+#athenaHub .hub-search:focus-within { border-color: var(--polish-focus); }
+#athenaHub .hub-search svg { width: 18px; height: 18px; }
+#athenaHub .hub-search input { width: 100%; min-width: 0; background: none; border: 0; outline: none; padding: 0; font-size: 14px; color: var(--text); }
+#athenaHub #athenaHubPinStatus { color: var(--text-2); font-size: 12px; text-align: end; }
+#athenaHub .hub-grid {
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px;
+  padding: 5px 22px 21px; min-height: 0; overflow: auto; overscroll-behavior: contain; align-content: start;
+}
+#athenaHub .hub-tile {
+  min-width: 0; display: flex; gap: 2px; align-items: flex-start; position: relative;
+  background: var(--polish-panel); border: 1px solid var(--polish-line); border-radius: 13px;
+}
+#athenaHub .hub-tile:hover,#athenaHub .hub-tile:focus-within { background: var(--bg-hover); border-color: var(--polish-rim); }
+#athenaHub .hub-launch {
+  display: flex; flex-direction: column; text-align: left; gap: 10px; min-width: 0; flex: 1;
+  min-height: 104px; padding: 14px 10px 13px 14px; border-radius: 12px;
+}
+#athenaHub .hub-glyph {
+  display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px;
+  color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg-input));
+}
+#athenaHub .hub-glyph svg { width: 20px; height: 20px; }
+#athenaHub .hub-tile[data-hub-tone="blue"] .hub-glyph { color: #82c5ff; background: color-mix(in srgb, #82c5ff 12%, var(--bg-input)); }
+#athenaHub .hub-tile[data-hub-tone="violet"] .hub-glyph { color: #c2a4ff; background: color-mix(in srgb, #ae87ff 12%, var(--bg-input)); }
+:root[data-theme="light"] #athenaHub .hub-tile[data-hub-tone="blue"] .hub-glyph { color:#2768a0; }
+:root[data-theme="light"] #athenaHub .hub-tile[data-hub-tone="violet"] .hub-glyph { color:#6339ae; }
+#athenaHub .hub-copy { display: grid; gap: 2px; min-width: 0; }
+#athenaHub .hub-copy strong { font-size: 14px; color: var(--text); font-weight: 620; line-height: 1.3; overflow-wrap: anywhere; }
+#athenaHub .hub-copy small { color: var(--text-2); font-size: 11.5px; line-height: 1.4; overflow-wrap: anywhere; }
+#athenaHub .hub-pin {
+  margin: 8px 7px 0 0; flex: 0 0 30px; width: 30px; height: 30px;
+  display: grid; place-items: center; border-radius: 8px; color: var(--text-3);
+}
+#athenaHub .hub-pin svg { width: 16px; height: 16px; }
+#athenaHub .hub-pin:hover { background: var(--bg-active); color: var(--text); }
+#athenaHub .hub-pin[aria-pressed="true"] { color: var(--accent); background: var(--polish-selected); }
+#athenaHub :is(button,input):focus-visible { outline: 2px solid var(--polish-focus); outline-offset: -2px; }
+#athenaHub .hub-empty { grid-column: 1/-1; color: var(--text-2); margin: 16px 0; text-align: center; }
+@media (max-width: 1200px) {
+  .app .topbar:has(.hub-pins:not([hidden])) { flex-wrap: wrap; height: auto; min-height: 60px; }
+}
+@media (max-width: 1020px) {
+  .app .hub-pins:not([hidden]) { order: 9; flex: 1 0 100%; }
+}
+@media (max-width: 640px) {
+  .app .hub-toggle span { display: none; }
+  .app .hub-toggle { padding: 0 8px; }
+  #athenaHub .hub-grid { grid-template-columns: repeat(2,minmax(0,1fr)); padding: 4px 12px 15px; gap: 8px; }
+  #athenaHub header { padding: 15px 13px 12px; }
+  #athenaHub .hub-search-wrap { flex-wrap: wrap; padding: 10px 13px 8px; gap: 6px; }
+  #athenaHub #athenaHubPinStatus { flex: 1 0 100%; text-align: start; }
+  #athenaHub .hub-launch { padding: 10px 5px 11px 10px; min-height: 102px; }
+  #athenaHub .hub-pin { margin: 5px 4px 0 0; width: 26px; height: 26px; flex-basis: 26px; }
+}
+@media (max-width: 340px) { #athenaHub .hub-grid { grid-template-columns: 1fr; } }
+
+:root:is([data-gameguard="on"],[data-effects="minimal"],[data-motion="reduce"]) #athenaHub { transition: none !important; }
+
+/* Shared theme surfaces keep the layout stable across Night Sky, OLED and
+   Porcelain. Marble keeps its existing textured treatment. */
+:root[data-theme="light"]:not([data-skin="marble"]) {
+  --polish-panel: #fbfcfd;
+  --polish-line: #e0e3e9;
+  --polish-rim: #d2d7df;
+  --polish-selected: color-mix(in srgb, var(--accent) 10%, #ffffff);
+}
+:root[data-skin="black"] {
+  --polish-panel: #111111;
+  --polish-rim: #353538;
+}
+:root[data-skin="black"]:not([data-effects="immersive"]) .main { background: #000; }
+:root[data-theme="light"]:not([data-skin="marble"]) .main { background: var(--bg); }
+:root:not([data-effects="immersive"]):not([data-skin="marble"]) :is(.sidebar,.composer,.drawer) {
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+:root:not([data-effects="immersive"]):not([data-skin="marble"]) .drawer { background: var(--bg-side); }
+:root:not([data-effects="immersive"]):not([data-skin="marble"]) .composer { background: var(--bg-elev); }
+:root[data-theme="light"] .app .new-chat { border-color: rgba(var(--accent-rgb),.28); }
+:root[data-theme="light"] .app .composer { box-shadow: 0 4px 16px rgba(36,48,64,.07); }
+:root[data-theme="light"]:not([data-skin="marble"]) .app .composer { background: var(--bg-elev); }
+:root[data-theme="light"] .settings::backdrop { background: rgba(26,33,47,.36); }
+:root[data-theme="light"] #athenaHub .hub-tile { background: var(--bg-input); }
+:root[data-theme="light"] #athenaHub .hub-tile:is(:hover,:focus-within) { background: var(--bg-hover); }
+:root[data-theme="light"] #athenaHub .hub-tile[data-hub-tone="blue"] .hub-glyph {
+  color: #205f98; background: #e2edf8;
+}
+:root[data-theme="light"] #athenaHub .hub-tile[data-hub-tone="violet"] .hub-glyph {
+  color: #6339ae; background: #eee7f9;
+}
+:root[data-theme="light"] #athenaHub .hub-glyph { background: var(--polish-selected); }
+:root[data-theme="light"] #thinkBtn.reasoning-select.quick,
+:root[data-theme="light"] #replyLengthBtn.reply-length-select:has(option[value="short"]:checked) {
+  --mode-glow: 120,133,150;
+  --length-glow: 120,133,150;
+}
+:root[data-theme="light"]:not([data-effects="minimal"]):not([data-gameguard="on"]) #thinkBtn.reasoning-select {
+  box-shadow: 0 1px 5px rgba(var(--mode-glow),.29);
+}
+:root[data-theme="light"]:not([data-effects="minimal"]):not([data-gameguard="on"]) #replyLengthBtn.reply-length-select {
+  box-shadow: 0 1px 5px rgba(var(--length-glow),.29);
+}
+/* Consistent selection affordances on Settings, including accent swatches. */
+.settings .tabs button.active { background: var(--polish-selected); color: var(--accent); }
+.settings .swatch { border-radius: 9px; padding: 5px; }
+.settings .swatch:hover { background: var(--bg-hover); }
+.settings .swatch.active { color: var(--text); background: var(--polish-selected); }
+.settings .swatch.active span { border-color: var(--accent); }
+:root:not([data-effects="immersive"]):is([data-effects="minimal"],[data-gameguard="on"]) .app .composer { box-shadow: none; }
+:root[data-theme="dark"] .qz-choices button.right .qz-letter,
+:root[data-theme="dark"] .qz-choices button.wrong .qz-letter { color: #101620; }
+/* Search inputs use the same readable placeholder ink as the composer.
+   The outer Hub field carries the focus ring, avoiding nested outlines. */
+.app .search input::placeholder, #athenaHub .hub-search input::placeholder {
+  color: var(--text-3); opacity: 1;
+}
+#athenaHub .hub-search input:focus-visible { outline: none; }

@@ -3,6 +3,7 @@ import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=research6';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js?v=2';
+import { installAthenaHub } from './athena_hub.mjs?v=1';
 import { updateMessageParts, toolOutcome } from './v2_message_parts.mjs?v=1';
 import { startTeam, applyAgentEvent, applyAgentAction, finishTeam, agentTeamHtml, agentWorkspaceHtml } from './agent_team.mjs?v=2';
 import { installHelp } from './help_guide.mjs?v=13';
@@ -169,7 +170,7 @@ function applyTheme() {
   // Marble: the light theme on white-and-gold marble
   // Black: the dark theme on pure black (stars and all)
   document.documentElement.dataset.skin = t === 'marble' ? 'marble' : t === 'black' ? 'black' : '';
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'black' ? '#000000' : t === 'marble' || !dark ? '#f9f9f9' : '#10151f');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'black' ? '#000000' : t === 'marble' ? '#f6f2ea' : !dark ? '#f2f3f5' : '#101620');
   if (t === 'marble') {
     document.documentElement.style.setProperty('--marble', `url(${marbleTexture()})`);
     document.documentElement.style.setProperty('--marble-veins', `url(${marbleVeins()})`);
@@ -1283,7 +1284,7 @@ function messageEl(m, idx) {
       <div class="bubble">${escapeHtml(m.display ?? m.content)}</div>
       <div class="msg-actions">${m.time ? `<span class="time">${fmtTime(m.time)}</span>` : ''}<button data-msg-act="edit" title="Edit">${ICONS.edit}</button><button data-msg-act="copy" title="Copy">${ICONS.copy}</button></div></div>`;
   } else {
-    el.innerHTML = `${logoSvg('avatar')}<div class="body"><div class="answer-source-header" hidden></div><div class="content"></div><div class="msg-actions"></div></div>`;
+    el.innerHTML = `${logoSvg('avatar')}<div class="body"><div class="assistant-name">Athena</div><div class="answer-source-header" hidden></div><div class="content"></div><div class="msg-actions"></div></div>`;
     updateAssistantEl(el, m);
   }
   return el;
@@ -5490,4 +5491,41 @@ document.addEventListener('click', e=>{
   document.getElementById('openV2')?.click();
   document.getElementById('v2TabEcho')?.click();
   requestAnimationFrame(()=>document.getElementById('echoAccountHub')?.scrollIntoView({block:'start'}));
+});
+
+// Hub shortcuts dispatch to the exact existing Athena feature handlers. Opening
+// the launcher itself never runs a model, tool, file operation or scheduled job.
+installAthenaHub({
+  notify: message=>toast(message),
+  openFeature: id=>{
+    closeUnifiedMenus();
+    const workspace=(tab)=>{$('#openV2').click();document.getElementById(tab)?.click();};
+    switch(id){
+      case 'projects': {
+        toggleSidebar(true);
+        const projects=$('#projectList');
+        projects.scrollIntoView({block:'nearest'});
+        projects.querySelector('[data-proj-act], [data-proj]')?.focus({preventScroll:true});
+        break;
+      }
+      case 'studio': workspace('v2TabStudio');break;
+      case 'agents': $('#openAgentTeam').click();break;
+      case 'research': setResearch(true);$('#input').focus();break;
+      case 'echo': workspace('v2TabEcho');break;
+      case 'reminders': {
+        workspace('v2TabStudio');
+        const kind=$('#v2Kind');kind.value='reminder';kind.dispatchEvent(new Event('change',{bubbles:true}));
+        requestAnimationFrame(()=>kind.scrollIntoView({block:'nearest'}));break;
+      }
+      case 'canvas': if(!canvasOpen())openCanvas();break;
+      case 'code': switchMode('code').then(()=>$('#input').focus());break;
+      case 'study': openStudyCenter();break;
+      case 'pdf': if($('#pdfView')?.hidden!==false)togglePdfView();break;
+      case 'saved': openSaved();break;
+      case 'brain': $('#openBrain').click();break;
+      case 'performance': workspace('v2TabPerformance');break;
+      case 'settings': openSettings();break;
+      case 'guide': $('#openGuide').click();break;
+    }
+  }
 });

@@ -2,6 +2,14 @@
 
 What's new in Athena, newest first.
 
+## December 2026 — premium themes and desktop appearance refinements
+
+- Refined Night Sky dark, OLED black and Porcelain light surfaces, with consistent semantic colors, panel layering, native controls and readable accents across all 11 existing color schemes. Preserved Marble, System mode, the original voice sphere and visual-effects preferences.
+- Added Athena Hub, a searchable feature launcher with up to four locally saved toolbar shortcuts. Launches existing features instead of adding duplicate services.
+- Moved the full GameGuard performance selector and live profile status into the top toolbar, including a direct shortcut to performance settings. The sidebar no longer contains the bulky performance card; all navigation stays visible.
+- Refined the familiar unified layout with a rounded desktop workspace, compact navigation, accent-tinted selected states, soft chat bubbles, matching native selectors and a clearer composer. Preserved the existing theme options, voice sphere, Brain, Classic layout and all capabilities.
+- The toolbar wraps on smaller displays without hiding the performance selector. No new background animations or model workloads.
+
 ## December 2026 — desktop polish and smoother live replies
 
 - Refined existing sidebar, search, toolbar, chat controls and focus states without changing Athena's palette, themes, layout choices, Brain or voice sphere.

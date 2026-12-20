@@ -1,52 +1,58 @@
 :root {
-  /* Night Sky & Gold */
-  --bg: #1a1f2b;
-  --bg-side: #10151f;
-  --bg-elev: #252c3b;
-  --bg-hover: #222939;
-  --bg-active: #2b3345;
-  --bg-input: #252c3b;
-  --bg-code: #0b0f18;
-  --bg-code-head: #161c28;
-  --border: #2f384a;
-  --text: #eceff5;
-  --text-2: #b3bacb;
-  --text-3: #8a93a8;
+  /* Night Sky — blue-black graphite, warm metallic accents. */
+  --bg: #171d28;
+  --bg-side: #101620;
+  --bg-elev: #222a38;
+  --bg-hover: #273141;
+  --bg-active: #303b4d;
+  --bg-input: #1c2432;
+  --bg-code: #0c111a;
+  --bg-code-head: #182130;
+  --border: #344052;
+  --text: #f0f3f8;
+  --text-2: #bdc7d6;
+  --text-3: #9da9bc;
   --accent: #f5c542;
   --accent-2: #ffd970;
   --accent-ink: #0b1630;
   --accent-rgb: 245, 197, 66;
   --logo-1: #ffd970;
   --logo-2: #d49b17;
-  --bubble: #2a3244;
-  --danger: #ef5350;
-  --ok: #4caf50;
-  --shadow: 0 8px 30px rgba(0, 0, 0, .45);
+  --bubble: #283244;
+  --danger: #ff7775;
+  --ok: #65d492;
+  --shadow: 0 12px 36px rgba(0, 0, 0, .42);
   --radius: 14px;
   --font: ui-sans-serif, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, Menlo, monospace;
-  --tok-kw: #c792ea; --tok-str: #c3e88d; --tok-num: #f78c6c; --tok-com: #6b7280; --tok-fn: #82aaff;
+  --tok-kw: #c792ea; --tok-str: #c3e88d; --tok-num: #f78c6c; --tok-com: #9da9bc; --tok-fn: #82aaff;
   color-scheme: dark;
 }
 :root[data-theme="light"] {
+  /* Porcelain — clean white workspace, soft silver-gray chrome. */
   --bg: #ffffff;
-  --bg-side: #f9f9f9;
+  --bg-side: #f2f3f5;
   --bg-elev: #ffffff;
-  --bg-hover: #ececec;
-  --bg-active: #e3e3e3;
-  --bg-input: #f4f4f4;
+  --bg-hover: #e9ebef;
+  --bg-active: #e0e4eb;
+  --bg-input: #f4f5f7;
   --bg-code: #f6f8fa;
   --bg-code-head: #eaeef2;
-  --border: #e0e0e0;
-  --text: #0d0d0d;
-  --text-2: #5d5d5d;
-  --text-3: #8f8f8f;
-  --accent: #c28a12;
-  --accent-2: #d49b17;
+  --border: #d6dae1;
+  --text: #1d2430;
+  --text-2: #485464;
+  --text-3: #566170;
+  --accent: #805900;
+  --accent-2: #805900;
   --accent-ink: #ffffff;
-  --bubble: #f1f1f1;
-  --shadow: 0 8px 30px rgba(0, 0, 0, .12);
-  --tok-kw: #8839ef; --tok-str: #40a02b; --tok-num: #d05a1d; --tok-com: #8c8fa1; --tok-fn: #1e66f5;
+  --accent-rgb: 128, 89, 0;
+  --logo-1: #ae7c18;
+  --logo-2: #805900;
+  --bubble: #f2f3f6;
+  --danger: #b92e38;
+  --ok: #197447;
+  --shadow: 0 12px 36px rgba(30, 42, 61, .13);
+  --tok-kw: #702eb3; --tok-str: #296c27; --tok-num: #9b491c; --tok-com: #5e6878; --tok-fn: #1c50ba;
   color-scheme: light;
 }
 
@@ -133,7 +139,7 @@ svg.fill { fill: currentColor; stroke: none; }
 .mode-switch button { display: flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 9px; font-size: 13px; color: var(--text-2); }
 .mode-switch button svg { width: 15px; height: 15px; }
 .mode-switch button.active { background: var(--bg-elev); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.25); }
-:root[data-theme="dark"] .mode-switch button.active { background: #353f55; }
+:root[data-theme="dark"] .mode-switch button.active { background: var(--bg-active); }
 
 .banner {
   margin: 0 auto 6px; max-width: 760px; width: calc(100% - 32px); padding: 10px 14px; border-radius: 12px;
@@ -284,7 +290,7 @@ svg.fill { fill: currentColor; stroke: none; }
   border: 1px solid var(--border); border-radius: 18px; padding: 0; background: var(--bg-elev); color: var(--text);
   width: min(720px, calc(100vw - 32px)); max-height: min(720px, calc(100vh - 40px)); box-shadow: var(--shadow);
 }
-:root[data-theme="dark"] .settings { background: #1f2533; }
+:root[data-theme="dark"] .settings { background: var(--bg-elev); }
 .settings::backdrop { background: rgba(0,0,0,.55); }
 .settings-inner { display: flex; flex-direction: column; max-height: inherit; }
 .settings header { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--border); }
@@ -855,7 +861,7 @@ kbd { font-family: var(--mono); font-size: 12px; background: var(--bg-input); bo
 .canvas-card { display: flex; align-items: center; gap: 12px; margin: 10px 0; padding: 10px 14px; border: 1px solid rgba(var(--accent-rgb), .4); border-radius: 14px; background: rgba(var(--accent-rgb), .06); max-width: 380px; }
 .canvas-card > span { font-size: 22px; }
 .canvas-card div { flex: 1; display: flex; flex-direction: column; }
-.canvas-card button { padding: 6px 14px; border-radius: 99px; background: var(--accent); color: #1a1405; font-weight: 600; font-size: 13px; }
+.canvas-card button { padding: 6px 14px; border-radius: 99px; background: var(--accent); color: var(--accent-ink); font-weight: 600; font-size: 13px; }
 body.canvas-on .composer-wrap, body.canvas-on .thread { max-width: 100%; }
 
 /* ---------------- PDF viewer ---------------- */
@@ -1095,20 +1101,21 @@ a.side-link { color: inherit; text-decoration: none; }
 :root[data-skin="black"] {
   --bg: #000000;
   --bg-side: #050505;
-  --bg-elev: #121212;
-  --bg-hover: #161616;
-  --bg-active: #1e1e1e;
-  --bg-input: #0f0f0f;
+  --bg-elev: #151515;
+  --bg-hover: #202020;
+  --bg-active: #282828;
+  --bg-input: #101010;
   --bg-code: #0a0a0a;
   --bg-code-head: #141414;
-  --border: #242424;
-  --bubble: #171717;
+  --border: #2d2d30;
+  --bubble: #191919;
+  --text: #f2f2f4; --text-2: #c1c1c8; --text-3: #a5a5af;
   --shadow: 0 8px 30px rgba(0, 0, 0, .8);
 }
 :root[data-skin="black"] .sidebar { background: rgba(0, 0, 0, .78); border-right-color: rgba(255, 255, 255, .07); }
 :root[data-skin="black"] .composer { background: rgba(18, 18, 18, .82); }
 :root[data-skin="black"] .drawer { background: rgba(5, 5, 5, .88); }
-:root[data-skin="black"] .settings { background: #0d0d0d; }
+:root[data-skin="black"] .settings { background: var(--bg-elev); }
 :root[data-skin="black"] .mode-switch button.active { background: #262626; }
 :root[data-skin="black"] .drop-zone { background: rgba(0, 0, 0, .85); }
 
@@ -1497,10 +1504,10 @@ dialog::backdrop {transition:background-color 180ms ease,overlay 200ms allow-dis
 
 /* Refined Athena appearance: retain all theme/accent tokens and existing tools. */
 :root[data-effects="subtle"][data-theme="dark"]:not([data-skin="black"]) .main {
-  background:radial-gradient(ellipse at 48% 16%,#202c43 0%,#1a2232 40%,var(--bg) 76%);
+  background:radial-gradient(ellipse at 48% 16%,#202b3e 0%,#192332 44%,var(--bg) 80%);
 }
 :root[data-effects="subtle"][data-theme="dark"]:not([data-skin="black"]) .sidebar {
-  background:linear-gradient(180deg,#141c2a,var(--bg-side) 65%);border-right:1px solid var(--border);
+  background:linear-gradient(180deg,#141d2a,var(--bg-side) 72%);border-right:1px solid var(--border);
 }
 :root[data-effects="subtle"][data-theme="dark"] .main::before {
   content:'';position:absolute;inset:0;pointer-events:none;
@@ -1640,9 +1647,9 @@ dialog::backdrop {transition:background-color 180ms ease,overlay 200ms allow-dis
 .capability-row small,.cap-select small{display:block;font-size:12px;line-height:1.4;color:var(--text-3);margin-top:3px}
 .settings label.capability-row input[type=checkbox]{appearance:none;position:relative;flex:none;width:43px;height:25px;border-radius:999px;border:1px solid var(--border);background:var(--bg-active);margin:0;cursor:pointer;transition:background .16s,border-color .16s}
 .settings label.capability-row input[type=checkbox]::after{content:'';position:absolute;width:19px;height:19px;border-radius:50%;left:2px;top:2px;background:#fff;box-shadow:0 1px 3px #0003;transition:transform .16s}
-.settings label.capability-row input[type=checkbox]:checked{background:#f5c542;border-color:#e6b83b}
+.settings label.capability-row input[type=checkbox]:checked{background:var(--accent);border-color:var(--accent)}
 .settings label.capability-row input[type=checkbox]:checked::after{transform:translateX(18px)}
-.settings label.capability-row input[type=checkbox]:focus-visible{outline:2px solid #f5c542;outline-offset:3px}
+.settings label.capability-row input[type=checkbox]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .settings .cap-select select{width:auto;max-width:50%;margin:0;font-size:12px}
 .settings .cap-advanced{margin-top:16px}
 @media(max-width:550px){.settings label.capability-row,.settings label.cap-select{padding:11px 10px;gap:10px}.settings .cap-select{align-items:flex-start;flex-wrap:wrap}.settings .cap-select select{width:100%;max-width:100%}}
