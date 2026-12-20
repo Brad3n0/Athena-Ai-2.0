@@ -642,9 +642,8 @@ class PerformanceRequest(BaseModel):
 
 @router.post("/performance")
 async def performance(req: PerformanceRequest):
-    # Quick selection never changes custom game names, disk limits or manual protection.
-    # Discord alone is not a gaming workload; the advanced option can be re-enabled.
-    store.update_settings({"custom_v2_mode": req.mode, "custom_v2_discord_guard": False})
+    # Mode selection never changes independent protection preferences.
+    store.update_settings({"custom_v2_mode": req.mode})
     game, discord = await asyncio.to_thread(protection)
     return {"mode": req.mode, "protected": game or discord, **app_context()}
 

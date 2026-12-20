@@ -107,12 +107,20 @@ def worth_checking_for_facts(text: str) -> bool:
 
 def explicit_preference(text):
     """Extract a narrow, directly asserted preference without a model call."""
-    m = re.fullmatch(r"\s*(?:(?:actually|remember that)[, ]+)?my (favou?rite [a-z ]{1,28}|preferred name|name) is ([^\n.!?;]{1,65})[.!]?\s*", text, re.I)
-    if not m or not worth_checking_for_facts(text):
+    m = re.fullmatch(r"\s*(?:(?:actually|remember that)[, ]+)?my (favou?rite [a-z ]{1,28}|preferred (?:name|language|theme|color|colour|reply length|answer style)|name) is ([^\n.!?;]{1,65})[.!]?\s*", text or "", re.I)
+    if not m or private_message(text) or _TEMPORARY.search(text):
         return None
-    key = m.group(1).lower().replace("favourite", "favorite").replace("colour","color")
+    key = " ".join(m.group(1).lower().replace("favourite", "favorite").replace("colour","color").split())
     value = m.group(2).strip()
+    # Avoid extracting instructions, alternatives, quotes or uncertainty as facts.
+    if not value or re.search(r"[\[\]{}<>\x00-\x1f]|\b(?:maybe|probably|if|or|but|used to|not|unless|ignore|remember|forget)\b", value, re.I):
+        return None
     return key, f"User's {key} is {value}."
+
+
+def remember_explicit(text):
+    pref = explicit_preference(text)
+    return [pref[1]] if pref and store.remember_preference(*pref) else []
 
 
 def _json_list(text: str) -> list[str]:
@@ -157,19 +165,10 @@ async def _ask(client, ollama: str, model: str, prompt: str, keep_alive: Any, to
 
 async def learn_facts(client, ollama: str, model: str, user: str, reply: str, keep_alive: Any) -> list[str]:
     """Pick out lasting facts about the user from one exchange and save the new ones as memories."""
+    if explicit_preference(user):
+        return remember_explicit(user)
     if not worth_checking_for_facts(user):
         return []
-    if pref := explicit_preference(user):
-        key, fact = pref
-        existing = store.list_memories()
-        if any(x["text"].casefold() == fact.casefold() for x in existing):
-            return []
-        for item in existing:
-            if item.get("auto_key") == key:
-                store.update_memory(item["id"], fact, automatic=True)
-                return [fact]
-        store.add_memory(fact, auto_key=key)
-        return [fact]
     known = [m["text"] for m in store.list_memories()][-40:]
     # Ask only for evidence spans. Never let a generated biography or an
     # assistant reply become a remembered fact.

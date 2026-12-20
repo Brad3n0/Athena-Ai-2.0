@@ -2,6 +2,15 @@
 
 What's new in Athena, newest first.
 
+## December 2026 — intelligence, live activity and resource refinements
+
+- Explicit, lasting preferences can be updated atomically without extra model inference, including while GameGuard is active. Manual memories remain intact, and learning/memory opt-outs remain authoritative.
+- Research selects bounded, exact, query-relevant page excerpts instead of invoking the local model for each source. Duplicate tracking URLs are filtered, and live access is rechecked between research stages. Snippets remain identified separately from retrieved pages.
+- Live specialist activity now has observed transition timestamps, pending tool results and stricter completion reporting. The monitor refreshes only on meaningful changes; specialist inference still uses one local slot.
+- Targeted Windows typing and shortcuts verify the intended foreground window before sending input. Screen analysis checks permission again and rejects incomplete responses; closing native voice capture discards late transcripts.
+- GameGuard mode switching preserves independent Discord protection. A one-shot resource check in GameGuard measures the server process tree and system resource use; GPU adapter sampling is skipped during protection. It performs no model inference and starts no background sampler.
+- Existing themes, Hub, navigation, chat layout, voice sphere and model settings are retained.
+
 ## December 2026 — premium themes and desktop appearance refinements
 
 - Refined Night Sky dark, OLED black and Porcelain light surfaces, with consistent semantic colors, panel layering, native controls and readable accents across all 11 existing color schemes. Preserved Marble, System mode, the original voice sphere and visual-effects preferences.

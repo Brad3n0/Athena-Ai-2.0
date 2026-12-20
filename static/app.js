@@ -5,7 +5,7 @@ import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js?v=2';
 import { installAthenaHub } from './athena_hub.mjs?v=1';
 import { updateMessageParts, toolOutcome } from './v2_message_parts.mjs?v=1';
-import { startTeam, applyAgentEvent, applyAgentAction, finishTeam, agentTeamHtml, agentWorkspaceHtml } from './agent_team.mjs?v=2';
+import { startTeam, applyAgentEvent, applyAgentAction, finishTeam, agentTeamHtml, agentWorkspaceHtml } from './agent_team.mjs?v=3';
 import { installHelp } from './help_guide.mjs?v=13';
 import { installLearningPaths } from './learning_paths.js?v=1';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js?v=violet6';
@@ -208,7 +208,7 @@ $('#sidebarPerfMode').addEventListener('change',async e=>{
   sidebarPerfSaving=true;select.disabled=true;status.textContent='Applying…';
   try{
     const result=await api('/api/v2/performance',json('POST',{mode}));
-    state.settings.custom_v2_mode=result.mode;state.settings.custom_v2_discord_guard=false;
+    state.settings.custom_v2_mode=result.mode;
     state.status.gameguard={...state.status.gameguard,...result};
     document.documentElement.dataset.gameguard=result.protected?'on':'off';
     document.documentElement.dataset.adaptive=result.profile||'assistant';
@@ -1375,6 +1375,7 @@ function typingHtml(m) {
 // Each phrase stays about 3 seconds; the last one stays until she starts answering.
 const statusWord = (words, start) => words[Math.min(words.length - 1, Math.floor((Date.now() - (start || Date.now())) / 3000))];
 setInterval(() => {
+  if(document.hidden || !state.abort)return;
   for (const el of document.querySelectorAll('.think-status')) {
     const next = `${statusWord(STATUS_WORDS[el.dataset.kind] || STATUS_WORDS.chat, Number(el.dataset.start))}…`;
     if (el.textContent !== next) {
@@ -1674,6 +1675,9 @@ function refreshAgentMonitor(){
   const dlg=$('#agentMonitorDlg');
   if(!dlg?.open||!agentMonitorMessage?.agents)return;
   const body=$('#agentMonitorBody'), m=agentMonitorMessage;
+  const key=[m.agents.revision||0,!!m.streaming,agentMonitorRole].join(':');
+  if(body._agentTeam===m.agents&&body._agentKey===key)return;
+  body._agentTeam=m.agents;body._agentKey=key;
   const html=agentWorkspaceHtml(m.agents,!!m.streaming,agentMonitorRole);
   if(body._agentHtml!==html){
     const scroll=body.scrollTop, detail=body.querySelector('.agent-monitor-detail'), inner=detail?.scrollTop||0;
@@ -2179,7 +2183,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
         } else if (ev.type === 'agent_team') {
           reply.agents=startTeam(ev);
         } else if (ev.type === 'agent_evidence') {
-          if(reply.agents)reply.agents.evidence=Array.isArray(ev.files)?ev.files.slice(0,3):[];
+          if(reply.agents){reply.agents.evidence=Array.isArray(ev.files)?ev.files.slice(0,3):[];reply.agents.revision=(reply.agents.revision||0)+1;}
         } else if (ev.type === 'agent_update') {
           applyAgentEvent(reply.agents,ev);
         } else if (ev.type === 'agent_action') {
@@ -2208,7 +2212,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
           if(reply.agents){
             const result=toolOutcome(ev.result);
             const failed=result==='failed'||result==='denied'||result==='running';
-            applyAgentAction(reply.agents,{id:'lead',action_id:'lead-'+ev.id,tool:ev.name,status:failed?'failed':'complete',detail:({denied:'Action declined; not executed.',failed:'Tool reported a failure.',running:'No tool result received.',pending:'Job accepted; completion is not yet verified.',returned:'Tool returned; see the normal chat for the result.'})[result]});
+            applyAgentAction(reply.agents,{id:'lead',action_id:'lead-'+ev.id,tool:ev.name,status:failed?'failed':result==='pending'?'pending':'complete',detail:({denied:'Action declined; not executed.',failed:'Tool reported a failure.',running:'No tool result received.',pending:'Job accepted; completion is not yet verified.',returned:'Tool returned; see the normal chat for the result.'})[result]});
           }
           closeApproval(ev.id);
           handleToolEvent(ev);
@@ -2269,7 +2273,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
     refreshLoaded();
     if (mode === 'study' && !state.streak?.today) refreshDeckBadge(); // first study of the day extends the streak
     if (!reply.direct && reply.reasoningMode==='deep' && !abort.signal.aborted && !reply.error && !state.status.gameguard?.protected && chat.autoTitle !== false && chat.messages.filter((m) => m.role === 'assistant').length === 1) smartTitle(chat, reply);
-    if (!reply.direct && !reply.error && !abort.signal.aborted && !state.status.gameguard?.protected && reply.content) learnFrom(chat, reply);
+    if (!reply.direct && !reply.error && !abort.signal.aborted && reply.content) learnFrom(chat, reply);
   }
   // She decided the request means changing herself: open her own code and carry on there, with the real tools.
   const selfRequest = state.openSelfAfter;
@@ -2418,7 +2422,7 @@ $('#micTest').onclick = async () => {
   }
 };
 
-let nativeMicBusy=false;
+let nativeMicBusy=false, nativeMicAbort=null;
 async function nativeMicCapture(send=false){
   if(nativeMicBusy || (send && (!state.voice.active||state.abort||state.voice.typedBusy)))return;
   if(!send && state.voice.active){$('#nativeMicNote').textContent='Close voice chat first.';return;}
@@ -2426,6 +2430,7 @@ async function nativeMicCapture(send=false){
     toast('The Windows microphone is only available on the PC running Athena.','error');return;
   }
   nativeMicBusy=true;
+  const captureAbort=new AbortController();nativeMicAbort=captureAbort;
   const btn=send?$('#voiceNative'):$('#nativeMicTest');
   const note=$('#nativeMicNote');
   btn.disabled=true;
@@ -2436,8 +2441,10 @@ async function nativeMicCapture(send=false){
     setVoiceState('listening','Speak now…');
   }else note.textContent='Speak now for 5 seconds…';
   try{
-    const result=await api('/api/voice/native-capture',json('POST',{device:String(state.settings.custom_v2_wake_device??''),auto_finish:send}));
-    const detail=`Input: ${result.device}; peak: ${(result.peak*100).toFixed(3)}%; ${result.channels||1} channel(s); ${result.samples||0} samples.`;
+    const result=await api('/api/voice/native-capture',{...json('POST',{device:String(state.settings.custom_v2_wake_device??''),auto_finish:send}),signal:captureAbort.signal});
+    if(result.cancelled)return;
+    const detail=result.device? `Input: ${result.device}${Number.isFinite(result.peak)?'; peak: '+(result.peak*100).toFixed(3)+'%':''}${Number.isFinite(result.samples)?'; '+result.samples+' samples':''}.`:'';
+    if(result.silent && send && state.voice.active && state.voice.session===session){setVoiceState('muted','No speech detected · click Speak to try again.');return;}
     const text=result.text||'';
     const status=result.error ? result.error+' '+detail : (!text?'No words recognized. '+detail:'Heard: “'+text+'” · '+detail);
     if(send){
@@ -2448,9 +2455,12 @@ async function nativeMicCapture(send=false){
       }else{setVoiceState('muted',status);toast(status,'error',{ms:10000});}
     }else note.textContent=status;
   }catch(e){
-    if(send && state.voice.active){setVoiceState('muted',e.message);toast(e.message,'error',{ms:10000});}
-    else note.textContent=e.message;
+    if(e.name!=='AbortError'){
+      if(send && state.voice.active && state.voice.session===session){setVoiceState('muted',e.message);toast(e.message,'error',{ms:10000});}
+      else if(!send)note.textContent=e.message;
+    }
   }finally{
+    if(nativeMicAbort===captureAbort)nativeMicAbort=null;
     nativeMicBusy=false;btn.disabled=false;
     if(send&&state.voice.active&&state.voice.session===session){
       state.voice.typedBusy=false;mic.muted=true;$('#voiceMute').classList.add('off');
@@ -2524,7 +2534,7 @@ async function learnFrom(chat, reply) {
   const prev = correction ? chat.messages[i - 2] : null;
   try {
     const out = await api('/api/learn', json('POST', {
-      model: reply.model, user: text, reply: splitThinking(reply).content,
+      model: reply.model, user: text, reply: splitThinking(reply).content, explicit_only: !!state.status.gameguard?.protected,
       previous_reply: prev ? splitThinking(prev).content : '', previous_user: prev ? userText(chat.messages[i - 3]) : '',
     }));
     if (out.facts?.length) toast(`🧠 Remembered: ${out.facts.join(' · ')}`, '', { action: { label: 'See all', fn: () => openSettings('about') }, ms: 6000 });
@@ -3056,6 +3066,7 @@ window.addEventListener("pagehide",()=>{
 });
 
 function endVoice() {
+  nativeMicAbort?.abort();
   state.voice.active = false;
   state.voice.typedBusy=false;
   clearInterval(state.voice.heartbeat);

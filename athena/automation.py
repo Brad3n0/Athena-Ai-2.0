@@ -39,6 +39,8 @@ if WIN:
     }.items():
         getattr(user32, _name).argtypes = _args
     user32.GetWindow.restype = H
+    user32.GetForegroundWindow.argtypes = []
+    user32.GetForegroundWindow.restype = H
     try:  # real pixel coordinates on high-DPI screens (so clicks land where the screenshot says)
         ctypes.WinDLL("shcore").SetProcessDpiAwareness(2)
     except Exception:
@@ -119,20 +121,26 @@ def _key(vk: int, up: bool = False) -> INPUT:
     return INPUT(type=INPUT_KEYBOARD, u=_INPUTUNION(ki=KEYBDINPUT(wVk=vk, wScan=0, dwFlags=flags, time=0, dwExtraInfo=0)))
 
 
-def press_keys(keys: str, times: int = 1) -> dict[str, Any]:
+def _require_foreground(hwnd: int | None) -> None:
+    if hwnd is not None and int(user32.GetForegroundWindow() or 0) != hwnd:
+        raise ControlError("The intended window is no longer in front. Stopped before sending input.")
+
+
+def press_keys(keys: str, times: int = 1, *, expected_hwnd=None) -> dict[str, Any]:
     """Press a shortcut like 'ctrl+c', 'alt+tab', 'win+d' or a single key like 'enter'."""
     _need_windows()
     combos = [c for c in re.split(r"\s*,\s*|\s+then\s+", keys.strip()) if c]
     for combo in combos:
         vks = parse_combo(combo)
         for _ in range(max(1, min(int(times or 1), 50))):
+            _require_foreground(expected_hwnd)
             _send([_key(v) for v in vks] + [_key(v, up=True) for v in reversed(vks)])
             time.sleep(0.05)
         time.sleep(0.12)
     return {"pressed": combos}
 
 
-def type_text(text: str, newline: str = "shift+enter") -> dict[str, Any]:
+def type_text(text: str, newline: str = "shift+enter", *, expected_hwnd=None) -> dict[str, Any]:
     """Type any text (emoji and accents included) into whatever has focus."""
     _need_windows()
     text = str(text or "")
@@ -148,10 +156,11 @@ def type_text(text: str, newline: str = "shift+enter") -> dict[str, Any]:
                 batch.append(INPUT(type=INPUT_KEYBOARD, u=_INPUTUNION(ki=KEYBDINPUT(
                     wVk=0, wScan=code, dwFlags=UNICODE | (KEYUP if up else 0), time=0, dwExtraInfo=0))))
         for k in range(0, len(batch), 200):  # chunks keep slow apps from dropping keys
+            _require_foreground(expected_hwnd)
             _send(batch[k:k + 200])
             time.sleep(0.01)
         if i < len(lines) - 1:
-            press_keys(newline)
+            press_keys(newline, expected_hwnd=expected_hwnd)
     return {"typed_characters": len(text)}
 
 
@@ -272,6 +281,8 @@ def monitors() -> list[dict[str, Any]]:
 
 
 def _focus(hwnd: int) -> None:
+    if int(user32.GetForegroundWindow() or 0) == hwnd:
+        return  # no synthetic Alt press if already focused
     if user32.IsIconic(hwnd):
         user32.ShowWindow(hwnd, 9)  # SW_RESTORE
     # Windows only lets the app in front hand over focus; a quick Alt tap makes our request count.
@@ -279,6 +290,11 @@ def _focus(hwnd: int) -> None:
     user32.keybd_event(0x12, 0, 2, 0)
     user32.SetForegroundWindow(hwnd)
     user32.BringWindowToTop(hwnd)
+    for _ in range(6):
+        if int(user32.GetForegroundWindow() or 0) == hwnd:
+            return
+        time.sleep(.05)
+    _require_foreground(hwnd)
 
 
 def focus_app(app: str, wait: float = 0) -> dict[str, Any]:
@@ -294,8 +310,8 @@ def focus_app(app: str, wait: float = 0) -> dict[str, Any]:
                 raise
             time.sleep(0.5)
     _focus(win["hwnd"])
-    time.sleep(0.3)
-    return {"focused": win["title"], "app": win["app"]}
+    _require_foreground(win["hwnd"])
+    return {"focused": win["title"], "app": win["app"], "hwnd": win["hwnd"]}
 
 
 WINDOW_ACTIONS = ("focus", "minimize", "maximize", "restore", "close", "move", "left", "right", "fullscreen")

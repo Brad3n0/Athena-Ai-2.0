@@ -1,4 +1,6 @@
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import patch, AsyncMock
 from athena import research, learning, commands, v2_doc_requests, v2_diagnostics
 
@@ -14,9 +16,15 @@ class StabilityTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(learning.worth_checking_for_facts(text))
 
     async def test_auto_preference_correction(self):
-        with patch.object(learning.store,"list_memories",return_value=[{"id":"a","text":"User's favorite color is red.","auto_key":"favorite color"}]), patch.object(learning.store,"update_memory") as update, patch.object(learning,"_ask",new_callable=AsyncMock) as ask:
+        with tempfile.TemporaryDirectory() as folder, patch.object(learning.store,"MEMORY_FILE",Path(folder)/"memory.json"), patch.object(learning,"_ask",new_callable=AsyncMock) as ask:
+            old=learning.store.add_memory("User's favorite color is red.",automatic=True,auto_key="favorite color")
+            manual=learning.store.add_memory("Keep manual notes.")
             self.assertEqual(await learning.learn_facts(None,"","model","My favorite color is blue.","",0),["User's favorite color is blue."])
-            update.assert_called_once_with("a","User's favorite color is blue.",automatic=True)
+            self.assertEqual(await learning.learn_facts(None,"","model","My favorite color is blue.","",0),[])
+            memories=learning.store.list_memories()
+            self.assertEqual(len(memories),2)
+            self.assertEqual(next(m for m in memories if m["id"]==old["id"])["text"],"User's favorite color is blue.")
+            self.assertIn(manual,memories)
             ask.assert_not_awaited()
 
     def test_research_workflow(self):

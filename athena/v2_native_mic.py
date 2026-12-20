@@ -10,6 +10,8 @@ from . import store, wake, speech
 _lock=threading.Lock()
 
 def capture(device=None, seconds=5, *, until_silence=False, cancel_event=None):
+    if cancel_event is not None and cancel_event.is_set():
+        return {"text": "", "cancelled": True}
     if not _lock.acquire(blocking=False):
         raise RuntimeError("A Windows microphone capture is already running")
     was_paused=wake.paused()
@@ -18,6 +20,8 @@ def capture(device=None, seconds=5, *, until_silence=False, cancel_event=None):
         # Allow the background listener to release its stream.
         deadline=time.monotonic()+2.0
         while wake.state.get("stream_open") and time.monotonic()<deadline:
+            if cancel_event is not None and cancel_event.is_set():
+                return {"text": "", "cancelled": True}
             time.sleep(0.05)
         if wake.state.get("stream_open"):
             raise RuntimeError("Wake listener is still releasing the microphone. Try Speak again.")
@@ -67,12 +71,17 @@ def capture(device=None, seconds=5, *, until_silence=False, cancel_event=None):
             audio=np.interp(np.arange(int(len(audio)*16000/rate))*rate/16000,np.arange(len(audio)),audio).astype(np.float32)
         if not speech.available():
             return {**result,"error":"Microphone works, but offline speech recognition is missing. Run install-voice.bat."}
+        if cancel_event is not None and cancel_event.is_set():
+            return {"text": "", "cancelled": True}
         settings=store.get_settings()
+        started = time.monotonic()
         try:
             out=speech.transcribe_full(audio,settings.get("whisper_model","base.en"),"cpu",settings.get("language") or "en")
         except Exception as exc:
             return {**result,"error":"Windows captured audio, but Whisper failed: "+str(exc)[:250]}
-        return {**result,"text":out["text"]}
+        if cancel_event is not None and cancel_event.is_set():
+            return {"text": "", "cancelled": True}
+        return {**result,"text":out["text"],"transcribe_ms":round((time.monotonic()-started)*1000)}
     finally:
         if not was_paused:
             wake.set_paused(False)

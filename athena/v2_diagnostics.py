@@ -15,8 +15,9 @@ def tool_failure(result):
         return "Action timed out"
     if result.get("exit_code") not in (None, 0):
         return "Command exited with code "+str(result["exit_code"])
-    if result.get("status") in ("failed", "error", "cancelled"):
-        return str(result.get("message") or result["status"])[:300]
+    status = str(result.get("status") or "").lower()
+    if status in ("failed", "error", "cancelled", "canceled", "blocked", "denied", "stopped") or result.get("success") is False or result.get("ok") is False:
+        return str(result.get("message") or status or "Action failed")[:300]
     return ""
 
 def export_checks():

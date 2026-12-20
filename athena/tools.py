@@ -500,16 +500,14 @@ def _window(action="", app="", monitor=None):
 
 def _type(text="", app="", newline="shift+enter"):
     from . import automation
-    if app:
-        automation.focus_app(app, wait=5)
-    return automation.type_text(text, newline or "shift+enter")
+    target = automation.focus_app(app, wait=5)["hwnd"] if app else None
+    return automation.type_text(text, newline or "shift+enter", expected_hwnd=target)
 
 
 def _keys(keys="", app="", times=1):
     from . import automation
-    if app:
-        automation.focus_app(app, wait=5)
-    return automation.press_keys(keys, times)
+    target = automation.focus_app(app, wait=5)["hwnd"] if app else None
+    return automation.press_keys(keys, times, expected_hwnd=target)
 
 
 def _safe(fn):

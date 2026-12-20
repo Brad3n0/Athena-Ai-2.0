@@ -327,3 +327,29 @@ $('runDiagnostics')?.addEventListener('click', async () => {
     output.textContent = 'Diagnostics could not complete: ' + err.message;
   } finally { button.disabled = false; }
 });
+
+// An explicit one-shot resource sample, no persistent polling or model warmup.
+$('v2Benchmark')?.addEventListener('click',async()=>{
+  const button=$('v2Benchmark'),root=$('v2BenchmarkResults');
+  button.disabled=true;root.hidden=false;root.textContent='Measuring current resources…';
+  try{
+    const r=await api('v2/benchmark','POST',{});
+    const read=(value,unit)=>value==null?'Not measured':value+unit;
+    const cards=node('div','');cards.className='v2-benchmark-grid';
+    for(const [label,value] of [
+      ['Athena CPU',read(r.athena_cpu_percent,'%')],
+      ['Athena memory (RSS)',read(r.athena_rss_mib,' MiB')],
+      ['System CPU',read(r.system_cpu_percent,'%')],
+      ['System RAM',read(r.system_ram_percent,'%')],
+      ['GPU load',r.gpu_sample_requested?read(r.gpu?.usage_percent,'%'):'Skipped · protected'],
+      ['GPU memory',r.gpu_sample_requested?read(r.gpu?.memory_used_gb,' GiB'):'Skipped · protected']
+    ]){
+      const card=node('div','');card.append(node('small',label),node('strong',value));cards.append(card);
+    }
+    const info=node('p','Sample: '+r.sample_seconds+' s · '+r.process_count+' server/child process(es) · '+(r.gpu?.name||'GPU adapter not identified'));
+    info.className='v2-note';
+    const scope=node('p',r.scope);scope.className='v2-note';
+    root.replaceChildren(cards,info,scope);
+  }catch(e){root.textContent='Resource check could not complete: '+e.message;}
+  finally{button.disabled=false;}
+});

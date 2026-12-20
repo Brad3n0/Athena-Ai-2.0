@@ -1,34 +1,50 @@
 // View of actual NDJSON agent events. No simulated progress or background polling.
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const captions = {queued:'Queued',running:'Working',complete:'Returned',failed:'Failed',blocked:'Protected',stopped:'Stopped',skipped:'Not run'};
+const captions = {queued:'Queued',running:'Working',complete:'Returned',failed:'Failed',blocked:'Protected',stopped:'Stopped',skipped:'Not run',pending:'Awaiting result'};
 const statuses = new Set(Object.keys(captions));
 export function startTeam(ev) {
   const workers = (Array.isArray(ev.workers) ? ev.workers : []).slice(0,20).map(w => ({
     id:String(w.id), name:String(w.name), assignment:String(w.assignment), status:'queued',
   }));
-  return {workers, lead:{id:'lead',name:'Athena',assignment:'Combine the specialist deliverables and complete the actual request with normal permissions.',status:'queued'}, slots:1,task:String(ev.task||"").slice(0,500),actions:[]};
+  return {workers, lead:{id:'lead',name:'Athena',assignment:'Combine the specialist deliverables and complete the actual request with normal permissions.',status:'queued'}, slots:1,task:String(ev.task||"").slice(0,500),actions:[],timeline:[],revision:0,started:Date.now()};
+}
+function record(team, worker, status, detail='') {
+  team.revision=(team.revision||0)+1;
+  const timeline=team.timeline ||= [];
+  const now=Date.now();
+  timeline.push({id:worker.id,name:worker.name,status,detail:String(detail).slice(0,100),ms:Math.max(0,now-(team.started||now))});
+  if(timeline.length>80)timeline.shift();
 }
 export function applyAgentEvent(team, ev) {
   if (!team || !statuses.has(ev.status)) return;
   const worker = ev.id === 'lead' ? team.lead : team.workers.find(w => w.id === String(ev.id));
   if (!worker) return;
+  const previous=worker.status;
+  if (['complete','failed','blocked','stopped','skipped'].includes(previous) && ['queued','running'].includes(ev.status))return;
   worker.status = ev.status;
+  if(previous!==ev.status)record(team,worker,ev.status);
+  else if(typeof ev.note==='string'&&ev.note!==worker.note)team.revision=(team.revision||0)+1;
   if (typeof ev.note === 'string') worker.note = ev.note.slice(0,2000);
   if(Number.isFinite(ev.elapsed_ms)&&ev.elapsed_ms>=0)worker.elapsed_ms=ev.elapsed_ms;
 }
 export function applyAgentAction(team, ev) {
-  if(!team || !['running','complete','failed','blocked','stopped'].includes(ev.status))return;
+  if(!team || !['running','complete','failed','blocked','stopped','pending'].includes(ev.status))return;
   const id=String(ev.id), actionId=String(ev.action_id||'').slice(0,100);
   if(!actionId || ![...team.workers,team.lead].some(w=>w.id===id))return;
   team.actions ||= [];
   let a=team.actions.find(a=>a.id===id&&a.action_id===actionId);
   if(!a){if(team.actions.length>=60)return; a={id,action_id:actionId,tool:String(ev.tool||'Action').slice(0,80)};team.actions.push(a);}
+  const worker=[...team.workers,team.lead].find(w=>w.id===id);
+  if(['complete','failed','blocked','stopped'].includes(a.status)&&['running','pending'].includes(ev.status))return;
+  if(a.status!==ev.status)record(team,worker,ev.status,a.tool.replaceAll('_',' '));
+  else team.revision=(team.revision||0)+1;
   a.status=ev.status;
   a.detail=String(ev.detail||'').slice(0,500);
   if(typeof ev.result==='string')a.result=ev.result.slice(0,1600);
 }
 export function finishTeam(team, stopped=false) {
   if (!team) return;
+  team.revision=(team.revision||0)+1;
   for(const a of team.actions||[])if(a.status==="running"){a.status=stopped?"stopped":"failed";a.detail="Action ended without a result."; }
   for (const w of [...team.workers,team.lead]) {
     if (w.status === 'running') w.status = stopped ? 'stopped' : 'failed';
@@ -38,11 +54,11 @@ export function finishTeam(team, stopped=false) {
 export function agentTeamHtml(team, streaming, expanded = new Set()) {
   if (!team || !Array.isArray(team.workers) || !team.lead) return '';
   const count = team.workers.length, complete = team.workers.filter(w=>w.status==='complete').length;
-  const handled = team.workers.filter(w=>!['queued','running'].includes(w.status)).length;
+  const handled = team.workers.filter(w=>!['queued','running','pending'].includes(w.status)).length;
   const active = [...team.workers, team.lead].filter(w=>w.status==='running').map(w=>w.name);
   const current=[...team.workers,team.lead].find(w=>w.status==='running');
   const last=[...team.workers].reverse().find(w=>w.status==='complete');
-  const state = streaming ? (active.length ? active.join(', ') + ' working' : 'Preparing team') :
+  const state = streaming ? (active.length ? active.join(', ') + ' working' : team.lead.status==='pending' ? 'Awaiting action result' : 'Preparing team') :
     team.lead.status==='complete' ? 'Athena returned' : 'Team ended';
   const recentAction=(team.actions||[]).at(-1);
   const card = w => {
@@ -60,15 +76,17 @@ export function agentWorkspaceHtml(team, streaming, selected='all') {
   const returned=team.workers.filter(w=>w.status==='complete').length;
   const actionList=Array.isArray(team.actions)?team.actions:[];
   const complete=actionList.filter(a=>a.status==='complete').length;
+  const pending=actionList.filter(a=>a.status==='pending').length;
+  const timeline=(Array.isArray(team.timeline)?team.timeline:[]).filter(e=>selected==='all'||e.id===selected).slice(-12).reverse();
   const visible=selected==='all'?roster:roster.filter(w=>w.id===selected);
   const actionHtml=a=>{
     const w=roster.find(w=>w.id===a.id);
     return '<article class="agent-action" data-agent-status="'+(statuses.has(a.status)?a.status:'queued')+'"><span class="agent-dot"></span><div><div class="agent-action-head"><strong>'+esc(w?.name||'Agent')+' · '+esc(a.tool.replaceAll('_',' '))+'</strong><small>'+esc(a.status==='complete'?'Result received':captions[a.status]||'Unknown')+'</small></div><div>'+esc(a.detail)+'</div>'+(a.result?'<pre>'+esc(a.result)+'</pre>':'')+'</div></article>';
   };
-  return '<div class="agent-monitor-summary"><div><span>Specialists returned</span><strong>'+returned+' / '+team.workers.length+'</strong></div><div><span>Tool results</span><strong>'+complete+'</strong></div><div><span>Model slots</span><strong>1</strong></div></div>'
+  return '<div class="agent-monitor-summary"><div><span>Specialists returned</span><strong>'+returned+' / '+team.workers.length+'</strong></div><div><span>Tool results</span><strong>'+complete+(pending?' <small>· '+pending+' pending</small>':'')+'</strong></div><div><span>Model slots</span><strong>1</strong></div></div>'
     +'<div class="agent-monitor-task"><strong>'+esc(streaming?(active.length?active.map(w=>w.name).join(', ')+' working':'Preparing next stage'):'Team ended')+'</strong><div>'+esc(team.task||'Agent team task')+'</div></div>'
     +'<div class="agent-monitor-grid"><nav class="agent-roster" aria-label="Filter agents"><button type="button" data-monitor-role="all" aria-pressed="'+(selected==='all')+'">All agents <small>'+roster.length+'</small></button>'
     +roster.map(w=>'<button type="button" data-monitor-role="'+esc(w.id)+'" data-agent-status="'+(statuses.has(w.status)?w.status:'queued')+'" aria-pressed="'+(selected===w.id)+'"><span class="agent-dot"></span><strong>'+esc(w.name)+'</strong><small>'+esc(captions[w.status]||'Queued')+'</small></button>').join('')
-    +'</nav><div class="agent-monitor-detail"><h3>Activity</h3><div class="agent-monitor-actions">'+(actionList.filter(a=>selected==='all'||a.id===selected).map(actionHtml).join('')||'<p class="agent-quiet">No tool actions reported yet. Model-only assignments are shown below.</p>')+'</div><h3>Assignments &amp; results</h3>'
+    +'</nav><div class="agent-monitor-detail"><h3>Activity</h3><div class="agent-monitor-actions">'+(actionList.filter(a=>selected==='all'||a.id===selected).map(actionHtml).join('')||'<p class="agent-quiet">No tool actions reported yet. Model-only assignments are shown below.</p>')+'</div>'+(timeline.length?'<h3>Recent transitions</h3><div class="agent-timeline" aria-label="Observed agent transitions">'+timeline.map(e=>'<div><span class="agent-timeline-time">'+(e.ms/1000).toFixed(1)+'s</span><span><strong>'+esc(e.name)+'</strong>'+ (e.detail?' · '+esc(e.detail):'')+'</span><span>'+esc(captions[e.status]||e.status)+'</span></div>').join('')+'</div>':'')+'<h3>Assignments &amp; results</h3>'
     +visible.map(w=>'<article class="agent-deliverable" data-agent-status="'+(statuses.has(w.status)?w.status:'queued')+'"><div class="agent-action-head"><strong><span class="agent-dot"></span> '+esc(w.name)+'</strong><small>'+esc(captions[w.status]||'Queued')+(Number.isFinite(w.elapsed_ms)?' · '+(w.elapsed_ms/1000).toFixed(1)+'s':'')+'</small></div><div>'+esc(w.assignment)+'</div>'+(w.note?'<pre>'+esc(w.note)+'</pre>':'')+'</article>').join('')+'</div></div>';
 }

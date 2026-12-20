@@ -416,6 +416,33 @@ def add_memory(text: str, *, automatic=False, auto_key=None) -> dict[str, Any]:
     return memory
 
 
+def remember_preference(key: str, text: str) -> bool:
+    """Atomically replace a previously auto-learned preference, without
+    duplicating it or overriding manually edited memories."""
+    text = text.strip()[:500]
+    if not key or not text:
+        return False
+    with _lock:
+        memories = list_memories()
+        matches = [m for m in memories if m.get("auto_key") == key]
+        if matches:
+            newest = max(matches, key=lambda m: m.get("updated", m.get("created", 0)))
+            changed = newest["text"].casefold() != text.casefold() or len(matches) > 1
+            if not changed:
+                return False
+            newest["text"] = text
+            newest["updated"] = time.time()
+            memories = [m for m in memories if m.get("auto_key") != key or m is newest]
+            _write(MEMORY_FILE, memories)
+            return True
+        if any(m["text"].casefold() == text.casefold() for m in memories):
+            return False
+        memories.append({"id": new_id()[:8], "text": text, "created": time.time(),
+                         "source": "auto", "auto_key": key})
+        _write(MEMORY_FILE, memories[-200:])
+        return True
+
+
 def update_memory(memory_id: str, text: str, *, automatic=False) -> bool:
     text = text.strip()[:500]
     with _lock:

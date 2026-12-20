@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="vendor/katex/katex.min.css" />
   <link rel="stylesheet" href="style.css?v=themes1" />
   <link rel="stylesheet" href="help_guide_v3.css?v=guide4" />
-  <link rel="stylesheet" href="agent_team.css?v=2" />
+  <link rel="stylesheet" href="agent_team.css?v=3" />
   <link rel="stylesheet" href="polish.css?v=4" />
 </head>
 <body>
@@ -960,7 +960,7 @@
 </dialog>
 <dialog class="settings" id="v2Workspace">
   <div class="settings-inner">
-    <header><h2>Athena Echo &amp; Studio</h2><button class="icon-btn" id="v2Close" aria-label="Close">✕</button></header>
+    <header><h2>Athena workspace</h2><button class="icon-btn" id="v2Close" aria-label="Close">✕</button></header>
     <div class="v2-summary">
       <p id="v2Status" role="status">Checking resources…</p>
       <p class="v2-note" id="v2Counts"></p>
@@ -974,6 +974,10 @@
     </nav>
     <p id="v2Message" role="status" class="v2-message"></p>
     <section class="v2-panel" id="v2Performance" role="tabpanel" aria-labelledby="v2TabPerformance">
+      <h3>Resource check</h3>
+      <p class="v2-note">Measure Athena’s current CPU and memory footprint. This runs once, without loading a model; GPU sampling is skipped when protected.</p>
+      <button class="ghost" type="button" id="v2Benchmark">Measure resources</button>
+      <div id="v2BenchmarkResults" class="v2-benchmark" role="status" aria-live="polite" hidden></div>
       <h3>GameGuard</h3>
       <label>Performance policy<select id="v2Mode"><option value="auto">Auto · adapt to active apps</option><option value="gaming">Gaming · defer demanding background work</option><option value="balanced">Productivity · respect model keep-alive</option><option value="idle">Idle · release unused models quickly</option></select></label>
       <label>Protect these running game executables (one per line)<textarea id="v2Games" rows="3" placeholder="Game.exe"></textarea></label>
@@ -1070,7 +1074,7 @@
     <div id="helpResults" class="help-results"></div>
   </div>
 </dialog>
-<link rel="stylesheet" href="v2.css">
+<link rel="stylesheet" href="v2.css?v=2">
 <dialog class="settings" id="unknownPinDialog">
   <form class="settings-inner" id="unknownPinForm">
     <header><h2>Unknown</h2><button type="button" class="ghost" id="unknownPinCancel" aria-label="Cancel">×</button></header>
@@ -1090,7 +1094,7 @@
     <div id="athenaHubGrid" class="hub-grid"></div>
   </div>
 </dialog>
-<script type="module" src="app.js?v=orb7-skills4-perf1-study2-abilities2-research7-agents2-polish4"></script>
-<script type="module" src="v2.js?v=diagnostics1"></script>
+<script type="module" src="app.js?v=orb7-skills4-perf1-study2-abilities2-research7-agents3-polish4"></script>
+<script type="module" src="v2.js?v=resources2"></script>
 </body>
 </html>

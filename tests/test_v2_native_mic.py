@@ -49,3 +49,22 @@ class NativeCaptureTests(unittest.TestCase):
                 out=native.capture("1",seconds=.01,until_silence=True,cancel_event=cancel)
                 self.assertTrue(out["cancelled"])
                 stt.assert_not_called()
+
+
+    def test_cancel_during_transcription_discards_late_result(self):
+        from threading import Event
+        cancel=Event()
+        class Stream:
+            def __init__(self,**kw): self.cb=kw["callback"]
+            def __enter__(self):
+                self.cb(np.full((800,1),.02,dtype=np.float32),800,None,None)
+                return self
+            def __exit__(self,*args): pass
+        def transcribe(*args):
+            cancel.set()
+            return {"text":"Do not send this late transcript"}
+        sd=SimpleNamespace(InputStream=Stream,query_devices=lambda *a:{"name":"Test headset"})
+        with patch.dict(sys.modules,{"sounddevice":sd}),patch.object(native.wake,"input_config_channels",return_value=(1,16000,1)),patch.object(native.wake,"paused",return_value=False),patch.object(native.wake,"set_paused"),patch.object(native.speech,"available",return_value=True),patch.object(native.speech,"transcribe_full",side_effect=transcribe):
+            result=native.capture("1",seconds=.01,cancel_event=cancel)
+            self.assertTrue(result["cancelled"])
+            self.assertEqual(result["text"],"")

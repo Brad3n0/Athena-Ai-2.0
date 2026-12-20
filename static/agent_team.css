@@ -76,3 +76,12 @@
 #agentMonitorDlg [data-agent-status=complete] .agent-dot{background:var(--ok)}
 #agentMonitorDlg [data-agent-status=failed] .agent-dot,#agentMonitorDlg [data-agent-status=blocked] .agent-dot{background:var(--danger)}
 @media(max-width:650px){#agentMonitorBody{padding:11px}.agent-monitor-grid{grid-template-columns:1fr}.agent-roster{grid-template-columns:repeat(2,minmax(0,1fr))}.agent-monitor-summary>div{padding:8px}.agent-monitor-summary span{font-size:10px}.agent-monitor-summary strong{font-size:20px}}
+
+/* Actual stage transitions, not generated progress; no ticking timer. */
+.agent-timeline {display:grid;gap:0;border:1px solid var(--border);border-radius:10px;background:var(--bg-input);overflow:hidden}
+.agent-timeline>div {display:grid;grid-template-columns:52px minmax(0,1fr) auto;align-items:start;gap:8px;padding:7px 10px;font-size:12px;line-height:1.45;color:var(--text-2);overflow-wrap:anywhere}
+.agent-timeline>div+div {border-top:1px solid var(--border)}
+.agent-timeline strong {color:var(--text)}
+.agent-timeline-time {font-variant-numeric:tabular-nums;color:var(--text-3)}
+[data-agent-status="pending"] .agent-dot {background:var(--accent)}
+.agent-monitor-summary strong small {font-size:11px;font-weight:500;color:var(--text-2)}
