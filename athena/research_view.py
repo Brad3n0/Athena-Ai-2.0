@@ -120,6 +120,14 @@ class ResearchView:
     MAX_RESULTS_TABS = 3
     MAX_SOURCE_TABS = 3
     SEARCH_HOSTS = {"www.google.com", "www.bing.com", "duckduckgo.com"}
+    # DuckDuckGo repeatedly presents automation challenges on watched lanes.
+    # Use ordinary Google/Bing result pages, and stop requesting a provider
+    # temporarily when it explicitly refuses automated traffic.
+    SEARCH_ENGINES = (("Google", "https://www.google.com/search"),
+                      ("Bing", "https://www.bing.com/search"))
+    _search_cooldowns = {}
+    _search_cooldown_lock = threading.Lock()
+    SEARCH_COOLDOWN_SECONDS = 300
     RESULT_LINKS = "#search a:has(h3), li.b_algo h2 a, a[data-testid='result-title-a'], #search_resultsRows a.search_result_row"
 
     def __init__(self, *, headless=False, executable=None, edge=False, watched=False, lane=0):
@@ -471,7 +479,7 @@ class ResearchView:
                     if guard:
                         guard()
                     raise RuntimeError("NOCA navigation could not be verified.")
-        page.goto(url, wait_until="domcontentloaded")
+        return page.goto(url, wait_until="domcontentloaded")
 
     def _settle(self, page, milliseconds, guard=None):
         """Keep visible frames flowing during brief settling; stay cancellable."""
@@ -707,6 +715,39 @@ class ResearchView:
         hosts, pattern = patterns[site]
         return host in hosts and bool(re.match(pattern, path))
 
+    def _search_available(self, url):
+        host = urlparse(url).hostname
+        with self._search_cooldown_lock:
+            return time.monotonic() >= self._search_cooldowns.get(host, 0)
+
+    def _search_refused(self, page, requested_url, response=None):
+        """Treat a provider's visible verification or refusal as a stop, never solve it."""
+        host = urlparse(requested_url).hostname
+        if host not in {urlparse(base).hostname for _, base in self.SEARCH_ENGINES}:
+            return False
+        blocked = getattr(response, "status", None) in (403, 429)
+        try:
+            path = urlparse(page.url).path
+            blocked = blocked or path.startswith(("/sorry/", "/turing/"))
+            title = page.title()
+            if isinstance(title, str):
+                blocked = blocked or bool(re.search(
+                    r"unusual traffic|verify (?:that )?you are human|"
+                    r"are you a robot|just a moment|access denied|too many requests",
+                    title, re.I))
+            if not blocked:
+                blocked = page.locator(
+                    "form#captcha-form, form[action*='/sorry/'], #b_captcha, "
+                    "iframe[src*='recaptcha'], iframe[src*='hcaptcha']"
+                ).first.is_visible() is True
+        except Exception:
+            pass
+        if blocked:
+            with self._search_cooldown_lock:
+                self._search_cooldowns[host] = time.monotonic() + self.SEARCH_COOLDOWN_SECONDS
+            self._record("search", f"{host} requested verification or refused access; pausing that provider")
+        return blocked
+
     def _explore_step(self, site, query, agent_id, guard):
         """Each actor gets a real focused tab, searches, scrolls and clicks one
         previously unseen result. Only observed URL/title data is returned.
@@ -729,9 +770,9 @@ class ResearchView:
             selector = "a#video-title, a#video-title-link"
         else:
             q = query if site == "public" else "site:" + domains[site] + " " + query
-            engines = ("https://www.google.com/search", "https://www.bing.com/search", "https://duckduckgo.com/")
+            engines = tuple(base for _, base in self.SEARCH_ENGINES)
             if assignment:
-                offset = assignment.engine_offset
+                offset = assignment.engine_offset % len(engines)
                 engines = engines[offset:] + engines[:offset]
             searches = [base + "?" + urlencode({"q": q}) for base in engines]
             selector = self.RESULT_LINKS
@@ -742,16 +783,24 @@ class ResearchView:
                 searches.insert(0,"https://store.steampowered.com/search/?" + urlencode({"term":query}))
         for url in searches:
             guard()
+            if not self._search_available(url):
+                continue
             self._record("navigate", url)
             try:
-                self._navigate(page, url, guard=guard)
+                response = self._navigate(page, url, guard=guard)
+                if self._search_refused(page, url, response):
+                    self._preview(page, force=True)
+                    continue
                 self._watch_page(page, guard)
                 visible_selector = ", ".join(part.strip()+":visible" for part in selector.split(","))
                 page.locator(visible_selector).first.wait_for(state="visible", timeout=6500)
             except Exception:
                 guard()
+                self._search_refused(page, url)
                 continue
             guard()
+            if self._search_refused(page, url):
+                continue
             self._record("search", query)
             self._preview(page)
             before = page.evaluate("window.scrollY")
@@ -905,7 +954,7 @@ class ResearchView:
                 if assignment:
                     v2_agent_browser.EXPLORATION_MEMORY.remember(site,identity)
                 return {"title":title,"url":target,"query":query,"scrolled":scrolled,"clicked":False}
-        raise RuntimeError("No usable public results appeared in the browser.")
+        raise RuntimeError("No usable public results appeared. A search provider may be unavailable or requesting verification; try again later.")
 
     async def explore_step(self, site, query, agent_id, guard):
         return await self._call(self._explore_step, site, query, agent_id, guard)
@@ -950,23 +999,27 @@ class ResearchView:
         if self.steam:
             # Follow-up queries stay scoped to the requested public store.
             query = "site:store.steampowered.com/app " + query[:160]
-        for engine, base in (("Google", "https://www.google.com/search"),
-                             ("Bing", "https://www.bing.com/search"),
-                             ("DuckDuckGo", "https://duckduckgo.com/")):
+        for engine, base in self.SEARCH_ENGINES:
             if self.closed:
                 return []
+            if not self._search_available(base):
+                continue
             page = self._new_search_tab()
             page.bring_to_front()
             url = base + "?" + urlencode({"q": query})
             self._record("navigate", url)
+            response = None
             try:
-                self._navigate(page, url)
+                response = self._navigate(page, url)
             except Exception:
                 if page.url == "about:blank":
                     continue
             self._record("search", engine + ": " + query)
             page.wait_for_timeout(650)
-            # Show the actual results, including an empty or blocked search page.
+            if self._search_refused(page, url, response):
+                self._preview(page, force=True)
+                continue
+            # Show actual results; never interact with a verification challenge.
             try:
                 self._scroll(page, 2)
             except Exception:

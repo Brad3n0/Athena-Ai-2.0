@@ -87,7 +87,9 @@ assert.equal(new Set(layers.map(layer=>layer._athenaPath.attributes.fill)).size,
 assert.equal(new Set(layers.map(layer=>layer._athenaPath.attributes.transform)).size,4);
 assert.ok(layers.every(layer=>layer.style.visibility==='visible'));
 assert.deepEqual(layers.map(layer=>layer._athenaText.textContent),['Agent 1','Agent 2','Agent 3','Agent 4']);
-assert.equal(new Set(layers.map(layer=>layer._athenaPill.attributes.fill)).size,4);
+assert.ok(layers.every(layer=>layer._athenaText.attributes.fill===layer._athenaPath.attributes.fill));
+assert.ok(layers.every(layer=>layer._athenaText.attributes['font-size']==='9'));
+assert.ok(layers.every(layer=>layer._athenaTag.children.length===1&&layer._athenaTag.children[0].tag==='text'));
 assert.equal(tile1.name.textContent,'Agent 1 · Focused scan');
 assert.equal(tile2.name.textContent,'Agent 2 · Deep discovery');
 assert.equal(tile2.element.attributes.role,'button');

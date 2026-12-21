@@ -305,6 +305,57 @@ class InteractionTests(unittest.TestCase):
         finally:
             view.executor.shutdown()
 
+    def test_agent_switches_away_from_refused_search_and_pauses_provider(self):
+        view = ResearchView(headless=True)
+        other = ResearchView(headless=True)
+        page = MagicMock(url="https://www.google.com/search")
+        page.title.return_value = "Search results"
+        page.locator.return_value.all.return_value = []
+        page.evaluate.return_value = 0
+        def navigate(page, url, **kwargs):
+            page.url = url
+            return MagicMock(status=429 if "google.com" in url else 200)
+        try:
+            with patch.object(ResearchView, "_search_cooldowns", {}), patch.object(view, "_start"), \
+                    patch.object(view, "_new_search_tab", return_value=page), \
+                    patch.object(view, "_navigate", side_effect=navigate) as nav, \
+                    patch.object(view, "_scroll") as scroll, patch.object(view, "_preview"):
+                with self.assertRaisesRegex(RuntimeError, "No usable public results"):
+                    view._explore_step("public", "Florida history", "1", lambda: None)
+                destinations = [call.args[1] for call in nav.call_args_list]
+                self.assertEqual(len(destinations), 2)
+                self.assertIn("google.com/search", destinations[0])
+                self.assertIn("bing.com/search", destinations[1])
+                self.assertNotIn("duckduckgo", " ".join(destinations))
+                scroll.assert_called_once()  # Only the normal Bing page is scrolled.
+                self.assertFalse(other._search_available(destinations[0]))
+                self.assertTrue(other._search_available(destinations[1]))
+                self.assertTrue(any("pausing that provider" in a["detail"] for a in view.actions))
+        finally:
+            view.executor.shutdown()
+            other.executor.shutdown()
+
+    def test_single_search_leaves_verification_page_without_interaction(self):
+        view = ResearchView(headless=True)
+        blocked = MagicMock(url="https://www.google.com/sorry/index")
+        blocked.title.return_value = "Unusual traffic"
+        normal = MagicMock(url="https://www.bing.com/search")
+        normal.title.return_value = "Search results"
+        normal.locator.return_value.all.return_value = []
+        try:
+            with patch.object(ResearchView, "_search_cooldowns", {}), patch.object(view, "_start"), \
+                    patch.object(view, "_new_search_tab", side_effect=[blocked, normal]), \
+                    patch.object(view, "_navigate", return_value=None) as nav, \
+                    patch.object(view, "_scroll") as scroll, patch.object(view, "_preview"):
+                self.assertEqual(view._search("Florida history"), [])
+                scroll.assert_called_once_with(normal, 2)
+                self.assertEqual(len(nav.call_args_list), 2)
+                self.assertFalse(view._search_available("https://www.google.com/search"))
+                self.assertTrue(view._search_available("https://www.bing.com/search"))
+                blocked.mouse.click.assert_not_called()
+        finally:
+            view.executor.shutdown()
+
     def test_google_redirect_is_resolved(self):
         self.assertEqual(result_url("https://www.google.com/url?q=https%3A%2F%2Fexample.com%2Farticle"),
                          "https://example.com/article")

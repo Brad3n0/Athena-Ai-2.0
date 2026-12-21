@@ -28,13 +28,12 @@ function paintBrowserCursor(root){
     path.setAttribute('d','M1 1 L1 24 L7.4 18.1 L12.3 28.5 L16.7 26.3 L11.6 15.8 L20.5 15.8 Z');
     path.setAttribute('stroke','#18202c');path.setAttribute('stroke-width','1.5');
     path.setAttribute('stroke-linejoin','round');
-    const tag=doc.createElementNS(ns,'g'),pill=doc.createElementNS(ns,'rect'),text=doc.createElementNS(ns,'text');
-    pill.setAttribute('width','66');pill.setAttribute('height','21');pill.setAttribute('rx','6');
-    text.setAttribute('x','33');text.setAttribute('y','14.5');text.setAttribute('text-anchor','middle');
-    text.setAttribute('font-family','Segoe UI, Arial, sans-serif');text.setAttribute('font-size','13');
-    text.setAttribute('font-weight','600');text.setAttribute('fill','#17202b');
-    tag.append(pill,text);overlay.append(path,tag);
-    overlay._athenaPath=path;overlay._athenaTag=tag;overlay._athenaPill=pill;overlay._athenaText=text;
+    const tag=doc.createElementNS(ns,'g'),text=doc.createElementNS(ns,'text');
+    text.setAttribute('x','0');text.setAttribute('y','9');
+    text.setAttribute('font-family','Segoe UI, Arial, sans-serif');text.setAttribute('font-size','9');
+    text.setAttribute('font-weight','500');
+    tag.append(text);overlay.append(path,tag);
+    overlay._athenaPath=path;overlay._athenaTag=tag;overlay._athenaText=text;
     viewport.append(overlay);viewport._athenaCursorLayer=overlay;
   }
   overlay.style.visibility=visible?'visible':'hidden';
@@ -44,13 +43,13 @@ function paintBrowserCursor(root){
     const fitted=Math.min(viewport.clientWidth/960,viewport.clientHeight/640);
     const scale=Number.isFinite(fitted)&&fitted>0?Math.max(.55,Math.min(3,.85/fitted)):1.25;
     const x=pointer.x*960,y=pointer.y*640;
-    const badgeW=66*scale,badgeH=21*scale;
-    const right=x+26*scale;
-    const tagX=Math.max(2,Math.min(960-badgeW-2,right+badgeW<=960?right:x-badgeW-6*scale));
-    const tagY=Math.max(2,Math.min(640-badgeH-2,y+10*scale));
+    const labelW=40*scale,labelH=11*scale;
+    const right=x+22*scale;
+    const tagX=Math.max(2,Math.min(960-labelW-2,right+labelW<=960?right:x-labelW-4*scale));
+    const tagY=Math.max(2,Math.min(640-labelH-2,y+5*scale));
     overlay._athenaPath.setAttribute('fill',pointer.color);
     overlay._athenaPath.setAttribute('transform','translate('+x+' '+y+') scale('+scale+')');
-    overlay._athenaPill.setAttribute('fill',pointer.color);
+    overlay._athenaText.setAttribute('fill',pointer.color);
     const agentLabel='Agent '+(pointer.lane+1);
     if(overlay._athenaText.textContent!==agentLabel)overlay._athenaText.textContent=agentLabel;
     overlay._athenaTag.setAttribute('transform','translate('+tagX+' '+tagY+') scale('+scale+')');

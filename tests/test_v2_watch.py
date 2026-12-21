@@ -304,7 +304,7 @@ class WatchChat(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({x.site for x in mixed},{"youtube","roblox","steam","web"})
         focused=memory.assignments(b.parse("browse the web for graphics card reviews",team=True),4,random.Random(1))
         self.assertTrue(all(x.query=="graphics card reviews" for x in focused))
-        self.assertEqual({x.engine_offset for x in focused},{0,1,2})
+        self.assertEqual({x.engine_offset for x in focused},{0,1})
         for i in range(140):
             memory.remember("youtube","video:"+str(i))
         self.assertEqual(len(memory.recent("youtube")),128)

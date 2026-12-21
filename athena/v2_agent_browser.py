@@ -205,7 +205,7 @@ class ExplorationMemory:
             self.queries.move_to_end(key)
             while len(self.queries) > 24:
                 self.queries.popitem(last=False)
-        return [BrowserAssignment(site, query, STRATEGIES[i % len(STRATEGIES)], i % 3, rng.randrange(2**32))
+        return [BrowserAssignment(site, query, STRATEGIES[i % len(STRATEGIES)], i % 2, rng.randrange(2**32))
                 for i, (site, query) in enumerate(selected)]
 
     def recent(self, site):
