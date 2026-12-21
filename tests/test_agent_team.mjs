@@ -48,3 +48,12 @@ applyAgentEvent(monitored,{id:'1',status:'running'});
 assert.equal(monitored.workers[0].status,'complete');
 applyAgentEvent(monitored,{id:'lead',status:'pending'});
 assert.match(agentTeamHtml(monitored,true),/Awaiting action result/);
+
+const {applyAgentBrowserEvent}=await import('../static/agent_team.mjs');
+applyAgentBrowserEvent(monitored,{step:'browser',message:'Opening browser'});
+applyAgentBrowserEvent(monitored,{step:'browser_action',action:{seq:1,action:'scroll',detail:'<img src=x>'}});
+applyAgentBrowserEvent(monitored,{step:'browser_action',action:{seq:1,action:'scroll',detail:'duplicate'}});
+assert.equal(monitored.browser.actions.length,1);
+assert.match(agentWorkspaceHtml(monitored,true,'lead'),/Scrolled page/);
+assert.doesNotMatch(agentWorkspaceHtml(monitored,true,'lead'),/<img src=x>/);
+assert.doesNotMatch(agentWorkspaceHtml(monitored,true,'1'),/Scrolled page/);

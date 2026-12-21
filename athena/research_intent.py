@@ -25,9 +25,19 @@ _GENERIC = {"", "this", "that", "it", "that again", "it again", "again", "the sa
 _CANCEL = re.compile(r"^(?:no|nope|stop|cancel|never ?mind|nvm|forget it|thanks|thank you|don't|do not|instead|open|close|send|delete|save|create|make|write|run|launch|hey|hello|hi|yes|ok|okay)\b", re.I)
 
 
+def steam_game_browse(text):
+    if not isinstance(text, str) or not _safe_topic(text):
+        return False
+    return bool(re.match(
+        _PREFIX + r"(?:scroll(?: through)?|browse|explore|look through|check out) (?:the )?(?:steam(?: store)?)(?:[ .,!]|$)",
+        text.strip(), re.I) and re.search(r"\b(?:game|games|gaming)\b", text, re.I))
+
+
 def parse(text):
     if not isinstance(text,str) or not text or len(text)>400 or "\n" in text:
         return None
+    if steam_game_browse(text):
+        return Watch(text.strip())
     value = re.sub(_PREFIX,""," ".join(text.split()),flags=re.I).strip(" .?!")
     # Accept common misspellings in the command without rewriting the search subject.
     value = re.sub(r"\bre(?:a?se+a?r|a?ser|saer|serar)ch\b", "research", value, flags=re.I,count=1)

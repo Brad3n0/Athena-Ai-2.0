@@ -95,3 +95,24 @@ class DesktopVoicePopupTests(unittest.TestCase):
             self.assertEqual(seen,["open Discord"])
             self.assertEqual(wake.take_pending(),"open Discord")
             self.assertIsNone(wake.take_pending())
+
+    def test_voice_window_uses_independent_profile_and_fallback(self):
+        from athena import desktop, wake
+        from unittest.mock import patch, MagicMock
+        from pathlib import Path
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            profile=Path(directory)/"voice-profile"
+            with patch.object(desktop,"WIN",True),patch.object(desktop,"VOICE_PROFILE_DIR",profile),patch.object(desktop,"find_browser",return_value="edge.exe"),patch.object(desktop,"_voice_windows",return_value=[]),patch.object(desktop.ctypes,"windll",MagicMock(),create=True),patch.object(desktop.subprocess,"Popen") as popen,patch.object(desktop.threading,"Thread"),patch.object(desktop.store,"get_settings",return_value={}),patch.dict(desktop.running,{"active":True,"voice_popup":True}),patch.dict(wake.state,{}):
+                desktop.ctypes.windll.user32.GetSystemMetrics.return_value=1920
+                app=desktop.DesktopApp("http://localhost:8765/")
+                app.show_wake()
+                args=popen.call_args.args[0]
+                self.assertIn(f"--user-data-dir={profile}",args)
+                self.assertTrue(any("voice_popup=1" in arg for arg in args))
+                app.show_wake()
+                popen.assert_called_once()
+                with patch.object(app,"show") as show:
+                    app._fallback_voice()
+                    self.assertFalse(desktop.running["voice_popup"])
+                    show.assert_called_once_with(voice=True,wake_request=True)

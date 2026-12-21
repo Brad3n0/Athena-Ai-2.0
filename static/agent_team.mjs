@@ -42,6 +42,30 @@ export function applyAgentAction(team, ev) {
   a.detail=String(ev.detail||'').slice(0,500);
   if(typeof ev.result==='string')a.result=ev.result.slice(0,1600);
 }
+const browserLabels={open_browser:'Browser opened',open_tab:'Tab opened',navigate:'Navigating',search:'Searching',move_pointer:'Moving gold cursor',click_link:'Link clicked',scroll:'Scrolled page',read_page:'Reading page',close_browser:'Browser closed'};
+export function applyAgentBrowserEvent(team,ev){
+  if(!team||(!team.browser&&!['browser','browser_action'].includes(ev.step)))return;
+  const activity=team.browser ||= {actions:[],message:'',stopped:false};
+  if(ev.step==='browser'){
+    activity.message=String(ev.message||'').slice(0,350);
+    activity.stopped=!!ev.stopped;
+    if(Array.isArray(ev.actions))activity.actions=ev.actions.slice(-40);
+  }else if(ev.step==='browser_action'&&ev.action){
+    if(!activity.actions.some(a=>a.seq===ev.action.seq))activity.actions.push(ev.action);
+    activity.actions=activity.actions.slice(-40);
+  }else if(ev.step==='search'||ev.step==='read'){
+    activity.message=ev.step==='search'?'Searching · '+String(ev.query||'').slice(0,160):'Source · '+String(ev.title||ev.url||'').slice(0,160);
+  }else if(ev.step==='write')activity.message='Writing from retrieved sources';
+  else return;
+  team.revision=(team.revision||0)+1;
+}
+function browserActivityHtml(team,streaming,selected){
+  if(selected!=='all'&&selected!=='lead')return '';
+  const b=team.browser;
+  if(!b)return '';
+  const rows=(b.actions||[]).slice(-12).reverse();
+  return '<div class="agent-browser"><div class="agent-browser-head"><span class="agent-browser-icon" aria-hidden="true">↗</span><div><strong>'+(rows.length?'Live browser activity · Athena':'Research activity · Athena')+'</strong><div>'+esc(b.message||'Opening research browser')+'</div></div></div><div class="agent-browser-log">'+rows.map(a=>'<div><span>'+esc(browserLabels[a.action]||a.action)+'</span><small>'+esc(a.detail)+'</small></div>').join('')+'</div></div>';
+}
 export function finishTeam(team, stopped=false) {
   if (!team) return;
   team.revision=(team.revision||0)+1;
@@ -85,8 +109,8 @@ export function agentWorkspaceHtml(team, streaming, selected='all') {
   };
   return '<div class="agent-monitor-summary"><div><span>Specialists returned</span><strong>'+returned+' / '+team.workers.length+'</strong></div><div><span>Tool results</span><strong>'+complete+(pending?' <small>· '+pending+' pending</small>':'')+'</strong></div><div><span>Model slots</span><strong>1</strong></div></div>'
     +'<div class="agent-monitor-task"><strong>'+esc(streaming?(active.length?active.map(w=>w.name).join(', ')+' working':'Preparing next stage'):'Team ended')+'</strong><div>'+esc(team.task||'Agent team task')+'</div></div>'
-    +'<div class="agent-monitor-grid"><nav class="agent-roster" aria-label="Filter agents"><button type="button" data-monitor-role="all" aria-pressed="'+(selected==='all')+'">All agents <small>'+roster.length+'</small></button>'
+    +browserActivityHtml(team,streaming,selected)+'<div class="agent-monitor-grid"><nav class="agent-roster" aria-label="Filter agents"><button type="button" data-monitor-role="all" aria-pressed="'+(selected==='all')+'">All agents <small>'+roster.length+'</small></button>'
     +roster.map(w=>'<button type="button" data-monitor-role="'+esc(w.id)+'" data-agent-status="'+(statuses.has(w.status)?w.status:'queued')+'" aria-pressed="'+(selected===w.id)+'"><span class="agent-dot"></span><strong>'+esc(w.name)+'</strong><small>'+esc(captions[w.status]||'Queued')+'</small></button>').join('')
-    +'</nav><div class="agent-monitor-detail"><h3>Activity</h3><div class="agent-monitor-actions">'+(actionList.filter(a=>selected==='all'||a.id===selected).map(actionHtml).join('')||'<p class="agent-quiet">No tool actions reported yet. Model-only assignments are shown below.</p>')+'</div>'+(timeline.length?'<h3>Recent transitions</h3><div class="agent-timeline" aria-label="Observed agent transitions">'+timeline.map(e=>'<div><span class="agent-timeline-time">'+(e.ms/1000).toFixed(1)+'s</span><span><strong>'+esc(e.name)+'</strong>'+ (e.detail?' · '+esc(e.detail):'')+'</span><span>'+esc(captions[e.status]||e.status)+'</span></div>').join('')+'</div>':'')+'<h3>Assignments &amp; results</h3>'
+    +'</nav><div class="agent-monitor-detail"><h3>Activity</h3><div class="agent-monitor-actions">'+(actionList.filter(a=>selected==='all'||a.id===selected).slice().reverse().map(actionHtml).join('')||'<p class="agent-quiet">No tool actions reported yet. Model-only assignments are shown below.</p>')+'</div>'+(timeline.length?'<h3>Recent transitions</h3><div class="agent-timeline" aria-label="Observed agent transitions">'+timeline.map(e=>'<div><span class="agent-timeline-time">'+(e.ms/1000).toFixed(1)+'s</span><span><strong>'+esc(e.name)+'</strong>'+ (e.detail?' · '+esc(e.detail):'')+'</span><span>'+esc(captions[e.status]||e.status)+'</span></div>').join('')+'</div>':'')+'<h3>Assignments &amp; results</h3>'
     +visible.map(w=>'<article class="agent-deliverable" data-agent-status="'+(statuses.has(w.status)?w.status:'queued')+'"><div class="agent-action-head"><strong><span class="agent-dot"></span> '+esc(w.name)+'</strong><small>'+esc(captions[w.status]||'Queued')+(Number.isFinite(w.elapsed_ms)?' · '+(w.elapsed_ms/1000).toFixed(1)+'s':'')+'</small></div><div>'+esc(w.assignment)+'</div>'+(w.note?'<pre>'+esc(w.note)+'</pre>':'')+'</article>').join('')+'</div></div>';
 }

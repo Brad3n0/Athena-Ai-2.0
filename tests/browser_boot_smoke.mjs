@@ -33,6 +33,38 @@ try{
  assert.equal(await page.locator('.topbar #sidebarPerfMode').count(),1);
  assert.equal(await page.locator('.sidebar #sidebarPerfMode').count(),0);
  assert.equal(await page.locator('#sidebarPerfMode').isVisible(),true);
+ // Sidebar default pins, real More navigation, user customization and persistent choice.
+ assert.deepEqual(await page.locator('#sidebarPinned > button').evaluateAll(nodes=>nodes.map(n=>n.id)),['openAgentTeam','openV2','openSaved','openGuide','openSettings']);
+ assert.equal(await page.locator('.topbar #canvasBtn,.topbar #pdfBtn').count(),0);
+ await page.locator('#unifiedWorkspaceToggle').click();
+ assert.equal(await page.locator('#unifiedWorkspace #canvasBtn').isVisible(),true);
+ assert.equal(await page.locator('#unifiedWorkspace #pdfBtn').isVisible(),true);
+ await page.locator('#sidebarCustomize').click();
+ await page.locator('#sidebarPinOptions input[value="openBrain"]').check();
+ await page.locator('#sidebarCustomizeDlg button[value="save"]').click();
+ assert.equal(await page.locator('#sidebarPinned #openBrain').isVisible(),true);
+ await page.reload();
+ await page.waitForFunction(()=>document.documentElement.dataset.bootReady==='true');
+ assert.equal(await page.locator('#sidebarPinned #openBrain').isVisible(),true);
+ await page.locator('#unifiedWorkspaceToggle').click();
+ await page.locator('#sidebarCustomize').click();
+ await page.locator('#sidebarResetPins').click();
+ await page.locator('#sidebarCustomizeDlg button[value="save"]').click();
+ assert.equal(await page.locator('#sidebarPinned #openBrain').count(),0);
+ await page.locator('#unifiedWorkspaceToggle').click();
+ await page.locator('#unifiedWorkspace #pdfBtn').click();
+ assert.equal(await page.locator('#pdfView').isVisible(),true);
+ await page.locator('#pdfView [data-pv="close"]').click();
+ await page.locator('#unifiedWorkspaceToggle').click();
+ await page.locator('#unifiedWorkspace #canvasBtn').click();
+ assert.equal(await page.locator('#canvas').isVisible(),true);
+ await page.locator('#canvasHead [data-cv="close"]').click();
+ await page.locator('#modeSwitch [data-mode="code"]').click();
+ await page.waitForFunction(()=>document.querySelector('#modeSwitch [data-mode="code"]').classList.contains('active'));
+ await page.locator('#modeSwitch [data-mode="study"]').click();
+ await page.waitForFunction(()=>document.querySelector('#modeSwitch [data-mode="study"]').classList.contains('active'));
+ await page.locator('#modeSwitch [data-mode="assistant"]').click();
+ await page.waitForFunction(()=>document.querySelector('#modeSwitch [data-mode="assistant"]').classList.contains('active'));
  // Apply saved appearance settings through the real UI, not DOM-only overrides.
  await page.locator('#openSettings').click();
  await page.locator('[data-tab="appearance"]').click();
@@ -115,7 +147,7 @@ try{
  }
  await page.locator('#helpSearch').fill('voice sphere');
  await page.locator('#helpGuide summary').filter({hasText:'Voice sphere troubleshooting'}).click();
- assert.ok(await page.locator('#helpGuide .help-note').filter({hasText:'Voice Sphere 7'}).isVisible());
+ assert.ok(await page.locator('#helpGuide .help-note').filter({hasText:'Voice Sphere 8'}).isVisible());
  await page.locator('#helpClose').click();
  assert.equal(await page.locator('#helpGuide').isVisible(),false);
  await page.setViewportSize({width:1280,height:900});
@@ -129,7 +161,7 @@ try{
  await page.locator('#sidebarPerfMode').selectOption('auto');
  await page.waitForFunction(()=>document.querySelector('#sidebarPerfStatus').textContent==='Ready for chat');
  await page.locator('#unifiedWorkspaceToggle').click();
- await page.locator('#unifiedWorkspace [data-unified-target="openDecks"]').click();
+ await page.locator('#unifiedWorkspace #openDecks').click();
  await page.locator('#studyPathsPanel > summary').click();
  await page.locator('#studyPaths summary').filter({hasText:'Python basics'}).waitFor();
  assert.match(await page.locator('#studyPaths summary').textContent(),/1\/2/);

@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {normalizePins,DEFAULT_PINS,SHORTCUTS} from '../static/sidebar_pins.mjs';
+import {readFileSync} from 'node:fs';
+assert.deepEqual(normalizePins(null),['openAgentTeam','openV2','openSaved','openGuide','openSettings']);
+assert.deepEqual(normalizePins(['canvasBtn','pdfBtn','canvasBtn','invalid']),['canvasBtn','pdfBtn']);
+assert.deepEqual(normalizePins([]),[]);
+assert.equal(DEFAULT_PINS.length,5);
+const html=readFileSync(new URL('../static/index.html',import.meta.url),'utf-8');
+for(const [id] of SHORTCUTS)assert.equal(html.split('id="'+id+'"').length-1,1);
+assert.match(html,/id="unifiedWorkspace"[^>]+popover="auto"/);
+assert.match(html,/id="sidebarCustomizeDlg"/);
+console.log('Sidebar defaults, valid persisted choices, and unique real action targets passed.');

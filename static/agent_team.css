@@ -85,3 +85,13 @@
 .agent-timeline-time {font-variant-numeric:tabular-nums;color:var(--text-3)}
 [data-agent-status="pending"] .agent-dot {background:var(--accent)}
 .agent-monitor-summary strong small {font-size:11px;font-weight:500;color:var(--text-2)}
+
+/* Observable browser input, shared with the research workflow. */
+.agent-browser{margin:0 0 14px;border:1px solid rgba(245,197,66,.38);border-radius:13px;background:color-mix(in srgb,var(--bg-elev) 95%,#f5c542 5%);overflow:hidden}
+.agent-browser-head{display:flex;align-items:center;gap:10px;padding:11px 12px;color:var(--text);font-size:13px}
+.agent-browser-head strong{color:#dbad3e;font-size:13px}
+.agent-browser-head div div{color:var(--text-2);font-size:12px;margin-top:3px;overflow-wrap:anywhere}
+.agent-browser-icon{display:grid;place-items:center;width:31px;height:31px;border:1px solid rgba(245,197,66,.45);color:#d9ae47;border-radius:9px;font-size:20px;flex:none}
+.agent-browser-log{max-height:188px;overflow:auto;padding:0 12px 8px}
+.agent-browser-log>div{display:grid;grid-template-columns:minmax(95px, .65fr) minmax(0,2fr);gap:8px;padding:6px 0;border-top:1px solid var(--border);font-size:12px;color:var(--text)}
+.agent-browser-log small{font-size:11px;color:var(--text-2);overflow-wrap:anywhere}

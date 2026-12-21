@@ -71,6 +71,25 @@ class WatchChat(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Some previous answer",json.dumps(self.requests))
         self.web.assert_not_awaited()
 
+    async def test_agent_steam_request_uses_real_watch_route_and_streams_actions(self):
+        question="scroll through steam and find a good game to check out"
+        view=self.browser.return_value
+        async def search(query):
+            self.assertEqual(query,question)
+            row={"seq":1,"action":"scroll","detail":"https://store.steampowered.com/search/"}
+            view.actions.append(row)
+            view.on_action(row)
+            return [{"url":"https://example.org/article","title":"Game"}]
+        view.search.side_effect=search
+        with patch.object(server,"_agent_protected",new=AsyncMock(return_value=False)),patch.object(server,"make_room",new=AsyncMock()):
+            answer=await self.chat([user("/agents 3 "+question)])
+        self.assertIn("Summary [1]",answer)
+        self.assertTrue(any(e.get("type")=="agent_update" and e.get("id")=="lead" for e in self.events))
+        self.assertTrue(any(e.get("step")=="browser_action" and e.get("action",{}).get("action")=="scroll" for e in self.events))
+        view.visit.assert_awaited_once()
+        view.close.assert_awaited_once()
+        self.web.assert_not_awaited()
+
     async def test_topic_prompt_and_next_reply(self):
         history=[user("My password is secret"),assistant("OK"),user(SCREENSHOT)]
         prompt=await self.chat(history)

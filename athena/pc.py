@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import base64
 import ctypes
-import difflib
 import io
 import os
 import re
@@ -65,16 +64,7 @@ def open_app(name: str) -> dict[str, Any]:
         key = (name or "").strip().lower().removesuffix(".com")
         if key in SITES:  # "open YouTube": it's a website, not an app
             return open_website(name)
-        # "pull up MrBeast": not an app or a site, but maybe a YouTuber
-        from . import store, youtube
-
-        try:
-            channel = youtube.find_channel(name) if 0 < len(key.split()) <= 4 and not store.get_settings().get("offline_mode") else None
-        except Exception:  # offline, YouTube changed its page... just say the app wasn't found
-            channel = None
-        if channel:
-            webbrowser.open(channel["url"])
-            return {"opened": channel["url"], "youtube_channel": channel["title"]}
+        # Do not silently launch an unrelated application or channel.
         raise
 
 
@@ -85,11 +75,6 @@ def _open_app(name: str) -> dict[str, Any]:
     if WIN:
         shortcuts = _start_menu_shortcuts()
         target: str | Path | None = shortcuts.get(query) or BUILTIN_APPS.get(query)
-        if not target:
-            contains = [k for k in shortcuts if query in k]
-            close = contains or difflib.get_close_matches(query, list(shortcuts), n=1, cutoff=0.6)
-            if close:
-                target = shortcuts[sorted(close, key=len)[0]]
         if not target:
             key = query.removesuffix(".com")
             if key in SITES or "." in query:  # "open YouTube": it's a website, not an app
@@ -464,6 +449,7 @@ SITES = {
     "facebook": ("https://www.facebook.com", "https://www.facebook.com/search/top?q={q}"),
     "ebay": ("https://www.ebay.com", "https://www.ebay.com/sch/i.html?_nkw={q}"),
     "github": ("https://github.com", "https://github.com/search?q={q}"),
+    "steam": ("https://store.steampowered.com", "https://store.steampowered.com/search/?term={q}"),
     "roblox": ("https://www.roblox.com", "https://www.roblox.com/discover/?Keyword={q}"),
     "pinterest": ("https://www.pinterest.com", "https://www.pinterest.com/search/pins/?q={q}"),
     "soundcloud": ("https://soundcloud.com", "https://soundcloud.com/search?q={q}"),
@@ -490,7 +476,7 @@ def open_website(site: str, search: str = "") -> dict[str, Any]:
     elif "." in raw and " " not in raw:
         url = "https://" + raw
     else:
-        url = f"https://www.{re.sub(r'[^a-z0-9-]', '', key)}.com"
+        raise PCError(f"Website {raw!r} is not a known shortcut. Provide the complete website address.")
     if search and not (home and search_url) and not raw.startswith("http"):
         url = f"https://www.google.com/search?q={quote_plus(search + ' ' + raw)}"
     webbrowser.open(url)

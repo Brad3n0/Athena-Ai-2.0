@@ -163,6 +163,11 @@ def match(text: str) -> list[Call] | None:
         if address.startswith(("http://","https://")):
             return [("open_website",{"site":address})]
 
+    # A website navigation phrase must not launch a fuzzy-matched desktop app.
+    site = re.fullmatch(LEAD + r"(?:go to|visit)\s+(?P<site>[a-z0-9][a-z0-9 .-]{0,60}?)" + TAIL, low)
+    if site and not NOT_A_TARGET.search(site.group("site")):
+        return [("open_website", {"site": site.group("site").strip(" .!?")})]
+
     # ---- open an app or site: "open youtube", "launch spotify", "pull up netflix", "open discord and spotify"
     m = re.match(LEAD + r"(?:open|launch|start|run|load|go to|pull up|bring up|fire up|boot up)\s+(?:up\s+)?(?P<what>.+?)" + TAIL, low)
     if m:

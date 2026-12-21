@@ -5,6 +5,7 @@ import asyncio
 import base64
 import concurrent.futures
 import ipaddress
+import re
 import socket
 import subprocess
 import sys
@@ -73,6 +74,37 @@ def browser_executable(driver):
     return str(bundled) if bundled.is_file() else None
 
 
+# A gold cursor in the isolated research browser, not the user's desktop cursor.
+# It follows real Playwright pointer events; no animation is shown until input occurs.
+CURSOR_SCRIPT = r"""(() => {
+  if (window.top !== window) return;
+  let cursor, ring;
+  function install() {
+    if (cursor || !document.documentElement) return;
+    const host = document.createElement('div');
+    host.setAttribute('data-athena-research-pointer', '');
+    host.style.cssText = 'position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:none!important;overflow:hidden!important';
+    const shadow = host.attachShadow({mode:'closed'});
+    // DOM methods rather than innerHTML also work on Trusted Types sites.
+    ring = document.createElement('div');
+    ring.style.cssText = 'position:absolute;width:34px;height:34px;border:2px solid #f5c542;border-radius:50%;opacity:0;pointer-events:none';
+    cursor = document.createElementNS('http://www.w3.org/2000/svg','svg');
+    cursor.setAttribute('viewBox','0 0 22 28');
+    cursor.style.cssText = 'position:absolute;width:22px;height:28px;opacity:0;filter:drop-shadow(0 2px 4px #000);pointer-events:none';
+    const path = document.createElementNS('http://www.w3.org/2000/svg','path');
+    path.setAttribute('d','M2 2 L2 23 L8 17 L12 26 L16 24 L12 15 L21 14 Z');
+    path.setAttribute('fill','#f5c542'); path.setAttribute('stroke','#302000');
+    path.setAttribute('stroke-width','1.5'); path.setAttribute('stroke-linejoin','round');
+    cursor.append(path); shadow.append(ring,cursor);
+    document.documentElement.append(host);
+  }
+  const move = e => { install(); if(!cursor)return; cursor.style.transform = 'translate('+e.clientX+'px,'+e.clientY+'px)'; cursor.style.opacity = '1'; };
+  document.addEventListener('pointermove', move, true);
+  document.addEventListener('pointerdown', e => { move(e); if(!ring)return; ring.style.transform='translate('+(e.clientX-17)+'px,'+(e.clientY-17)+'px)'; ring.animate([{opacity:1,scale:.5},{opacity:0,scale:1.4}],{duration:380,easing:'ease-out'}); }, true);
+  document.addEventListener('pointerout', e => { if(cursor && !e.relatedTarget)cursor.style.opacity='0'; }, true);
+})();"""
+
+
 class ResearchView:
     """One browser window, Google results tabs and bounded public source tabs.
 
@@ -81,7 +113,7 @@ class ResearchView:
     """
     MAX_RESULTS_TABS = 3
     MAX_SOURCE_TABS = 3
-    RESULT_LINKS = "#search a:has(h3), li.b_algo h2 a, a[data-testid='result-title-a']"
+    RESULT_LINKS = "#search a:has(h3), li.b_algo h2 a, a[data-testid='result-title-a'], #search_resultsRows a.search_result_row"
 
     def __init__(self, *, headless=False, executable=None, edge=False):
         self.edge = edge
@@ -96,6 +128,9 @@ class ResearchView:
         self.links = {}
         self.host_cache = {}
         self.actions = []
+        self.on_action = None
+        self.sequence = 0
+        self.steam = False
         self.closed = False
 
     async def _call(self, func, *args):
@@ -104,12 +139,22 @@ class ResearchView:
         return await asyncio.get_running_loop().run_in_executor(self.executor, func, *args)
 
     def _record(self, action, detail=""):
-        self.actions.append({"action": action, "detail": str(detail)[:250]})
+        self.sequence += 1
+        row = {"action": action, "detail": str(detail)[:250], "seq": self.sequence}
+        self.actions.append(row)
         self.actions = self.actions[-40:]
+        if self.on_action:
+            try:
+                self.on_action(row)
+            except RuntimeError:
+                pass  # request loop has already closed
 
     def _route(self, route):
         """Block unsafe schemes, local network destinations and non-public navigations."""
         try:
+            if self.closed:
+                route.abort()
+                return
             parsed = urlparse(route.request.url)
             if parsed.scheme not in ("http", "https") or parsed.username or parsed.password:
                 route.abort()
@@ -157,6 +202,8 @@ class ResearchView:
         self.context.set_default_timeout(4500)
         self.context.set_default_navigation_timeout(12000)
         self.context.route("**/*", self._route)
+        if not self.headless:
+            self.context.add_init_script(CURSOR_SCRIPT)
         page = self.context.pages[0] if self.context.pages else self.context.new_page()
         self.search_tabs.append(page)
         page.bring_to_front()
@@ -179,20 +226,71 @@ class ResearchView:
 
     def _scroll(self, page, count=2):
         size = page.evaluate("({w:innerWidth,h:innerHeight})")
-        page.mouse.move(max(10, size["w"]//2), max(10, size["h"]//2))
+        page.mouse.move(max(10, size["w"]//2), max(10, size["h"]//2), steps=18)
         for _ in range(count):
-            page.mouse.wheel(0, max(350, int(size["h"]*.65)))
-            page.wait_for_timeout(750)
+            if self.closed:
+                return
+            # The marker moves with actual input; three smaller wheels give a
+            # readable scroll instead of jumping straight to the bottom.
+            distance = max(350, int(size["h"]*.65))
+            if self.headless:
+                page.mouse.wheel(0, distance)
+            else:
+                for part in (distance//3, distance//3, distance-2*(distance//3)):
+                    page.mouse.wheel(0, part)
+                    page.wait_for_timeout(90)
             self._record("scroll", page.url)
+            page.wait_for_timeout(420 if self.headless else 540)
+
+    def _steam_search(self):
+        """Read actual public Steam store listings; no account, purchases or downloads."""
+        page = self._new_search_tab()
+        page.bring_to_front()
+        url = "https://store.steampowered.com/search/?filter=topsellers"
+        self._record("navigate", url)
+        page.goto(url, wait_until="domcontentloaded")
+        self._record("search", "Steam Store · top sellers")
+        page.wait_for_timeout(450)
+        self._scroll(page, 3)
+        rows = []
+        for link in page.locator("#search_resultsRows a.search_result_row").all()[:18]:
+            try:
+                href = link.get_attribute("href") or ""
+                parsed = urlparse(href)
+                if parsed.hostname != "store.steampowered.com" or not re.match(r"^/app/\d+(?:/|$)", parsed.path):
+                    continue
+                if not _public_url(href):
+                    continue
+                target = parsed._replace(fragment="").geturl()
+                title = link.locator(".title").inner_text().strip()
+                if not title or any(r["url"] == target for r in rows):
+                    continue
+                self.links[target] = (page, href)
+                rows.append({"url": target, "title": title[:180], "snippet": link.inner_text()[:800], "provider": "Steam"})
+                if len(rows) >= 6:
+                    break
+            except Exception:
+                continue
+        return rows
 
     def _search(self, query):
         self._start()
+        from .research_intent import steam_game_browse
+        if steam_game_browse(query):
+            self.steam = True
+            return self._steam_search()
+        if self.steam:
+            # Follow-up queries stay scoped to the requested public store.
+            query = "site:store.steampowered.com/app " + query[:160]
         for engine, base in (("Google", "https://www.google.com/search"),
                              ("Bing", "https://www.bing.com/search"),
                              ("DuckDuckGo", "https://duckduckgo.com/")):
+            if self.closed:
+                return []
             page = self._new_search_tab()
             page.bring_to_front()
             url = base + "?" + urlencode({"q": query})
+            self._record("navigate", url)
             try:
                 page.goto(url, wait_until="domcontentloaded")
             except Exception:
@@ -246,7 +344,12 @@ class ResearchView:
                         if actual != href or result_url(actual) != target:
                             continue
                         a.scroll_into_view_if_needed(timeout=3000)
-                        results.wait_for_timeout(400)
+                        if not self.headless:
+                            box = a.bounding_box()
+                            if box:
+                                results.mouse.move(box["x"]+box["width"]/2, box["y"]+box["height"]/2, steps=20)
+                                self._record("move_pointer", target)
+                        results.wait_for_timeout(300)
                         with self.context.expect_page(timeout=5500) as popup:
                             a.click(modifiers=["ControlOrMeta"], timeout=3500)
                         page = popup.value
@@ -285,6 +388,7 @@ class ResearchView:
         if not _public_url(page.url):
             page.close()
             return None
+        self._record("read_page", page.url)
         self._scroll(page, 3)
         result = page.evaluate("""() => ({url:location.href,title:document.title,
            content:(document.querySelector('article,main')||document.body)?.innerText.slice(0,12000)||''})""")
@@ -297,6 +401,7 @@ class ResearchView:
         try:
             if self.context:
                 self.context.close()
+                self._record("close_browser", "Research browser closed")
         finally:
             self.context = None
             try:

@@ -25,6 +25,7 @@ TITLE = "Athena AI"
 VOICE_TITLE = "Athena Voice"
 VOICE_WIDTH, VOICE_HEIGHT = 224, 196
 PROFILE_DIR = store.DATA_DIR / "browser-profile"
+VOICE_PROFILE_DIR = store.DATA_DIR / "voice-browser-profile"
 ICON_FILE = store.DATA_DIR / "athena.ico"
 running = {"active": False}
 
@@ -166,7 +167,7 @@ def _voice_windows() -> list[int]:
     user32 = ctypes.windll.user32
     user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
     result = []
-    profile = os.path.normcase(str(PROFILE_DIR.resolve()))
+    profiles = {os.path.normcase(str(p.resolve())) for p in (PROFILE_DIR, VOICE_PROFILE_DIR)}
     for hwnd in _windows_with_title(VOICE_TITLE):
         pid = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
@@ -179,7 +180,7 @@ def _voice_windows() -> list[int]:
             for candidate in [proc, *proc.parents()]:
                 if candidate.name().lower() not in ("msedge.exe","chrome.exe","chromium.exe"):
                     continue
-                if any(a.startswith("--user-data-dir=") and os.path.normcase(str(Path(a.split("=",1)[1].strip('"')).resolve())) == profile for a in candidate.cmdline()):
+                if any(a.startswith("--user-data-dir=") and os.path.normcase(str(Path(a.split("=",1)[1].strip('"')).resolve())) in profiles for a in candidate.cmdline()):
                     result.append(hwnd)
                     break
         except (psutil.Error, OSError):
@@ -274,13 +275,22 @@ class DesktopApp:
         if WIN:
             threading.Thread(target=_apply_titlebar_when_open,daemon=True,name="athena-titlebar").start()
 
+    def request_voice(self) -> None:
+        from . import wake
+        wake._fire("")
+
     def show_wake(self, command: str = "") -> None:
         """Open a tiny independent topmost window; leave Discord/the main chat alone."""
         if not WIN or not self.browser:
+            running["voice_popup"] = False
             self.show(voice=True, wake_request=True)
             return
         with self._voice_lock:
-            existing = _voice_windows()
+            running["voice_popup"] = True
+            try:
+                existing = _voice_windows()
+            except Exception:
+                existing = []
             if existing:
                 # Restore a minimized/stale popup and let it receive the wake.
                 from ctypes import wintypes
@@ -289,6 +299,7 @@ class DesktopApp:
                 user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
                 user32.ShowWindow(existing[0], 4)  # SW_SHOWNOACTIVATE
                 wake.state["popup_visible"] = True
+                wake.state["popup_error"] = ""
                 events.publish("wake")
                 return
             if time.monotonic()-self._voice_launch_at<3:
@@ -302,11 +313,13 @@ class DesktopApp:
             user32.GetForegroundWindow.restype = wintypes.HWND
             previous = user32.GetForegroundWindow()
             x, y = voice_popup_position(user32.GetSystemMetrics(0))
-            PROFILE_DIR.mkdir(parents=True, exist_ok=True)
             try:
+                # PIN-protected installs retain their authenticated app profile.
+                profile = PROFILE_DIR if store.get_settings().get("pin_hash") else VOICE_PROFILE_DIR
+                profile.mkdir(parents=True, exist_ok=True)
                 subprocess.Popen([
-                    self.browser, f"--app={self.url}?voice=1&voice_popup=1&v=orb7", "--new-window",
-                    f"--user-data-dir={PROFILE_DIR}", f"--window-size={VOICE_WIDTH},{VOICE_HEIGHT}",
+                    self.browser, f"--app={self.url}?voice=1&voice_popup=1&v=orb8", "--new-window",
+                    f"--user-data-dir={profile}", f"--window-size={VOICE_WIDTH},{VOICE_HEIGHT}",
                     f"--window-position={x},{y}", "--autoplay-policy=no-user-gesture-required",
                     "--no-first-run", "--no-default-browser-check", "--disable-features=Translate",
                 ])
@@ -314,10 +327,33 @@ class DesktopApp:
             except OSError as exc:
                 self._voice_launch_at = -100.0
                 wake.state["popup_error"] = "Voice window launch failed: " + str(exc)[:160]
-                self.notify(wake.state["popup_error"])
+                self._fallback_voice()
                 return
-            threading.Thread(target=self._position_voice_popup,args=(previous,),daemon=True,
+            threading.Thread(target=self._position_voice_safely,args=(previous,),daemon=True,
                              name="athena-voice-popup").start()
+
+    def _fallback_voice(self) -> None:
+        """Don't strand a spoken command if the separate Chromium window fails."""
+        from . import wake
+        running["voice_popup"] = False
+        wake.state["popup_visible"] = False
+        self.notify(wake.state.get("popup_error") or "Using Athena's main voice window.")
+        self.show(voice=True, wake_request=True)
+
+    def _position_voice_safely(self, previous) -> None:
+        from . import wake
+        try:
+            self._position_voice_popup(previous)
+        except Exception as exc:
+            wake.state["popup_error"] = "Voice placement failed: " + str(exc)[:140]
+            # A real window can still be usable without topmost/cutout styling.
+            try:
+                if _voice_windows():
+                    wake.state["popup_visible"] = True
+                    return
+            except Exception:
+                pass
+            self._fallback_voice()
 
     def _position_voice_popup(self, previous) -> None:
         from ctypes import wintypes
@@ -349,7 +385,7 @@ class DesktopApp:
                     # Clip the native window itself, not only its HTML: the desktop
                     # outside the circle and status pill remains visible/clickable.
                     try:
-                        shaped = _shape_voice_window(hwnd)
+                        shaped = _shape_voice_window(hwnd) if not store.get_settings().get("pin_hash") else False
                     except Exception as exc:
                         shaped = False
                         wake.state["popup_error"] = "Voice cutout failed: " + str(exc)[:120]
@@ -358,7 +394,7 @@ class DesktopApp:
                         # cutout. Clear any partially applied region.
                         user32.SetWindowRgn.argtypes = [wintypes.HWND, wintypes.HRGN, wintypes.BOOL]
                         user32.SetWindowRgn(hwnd, None, True)
-                        if not wake.state["popup_error"]:
+                        if not wake.state["popup_error"] and not store.get_settings().get("pin_hash"):
                             wake.state["popup_error"] = "Voice sphere opened without the optional cutout."
                 else:
                     wake.state["popup_error"] = "Windows could not position the voice sphere."
@@ -368,7 +404,7 @@ class DesktopApp:
             time.sleep(.1)
         wake.state["popup_error"] = "The wake phrase was heard, but the browser did not create the voice window."
         self._voice_launch_at = -100.0
-        self.notify(wake.state["popup_error"])
+        self._fallback_voice()
 
     def notify(self, text: str, title: str = TITLE) -> None:
         try:
@@ -584,7 +620,7 @@ def _hotkey_listener(app: DesktopApp):
     if s.get("hotkey"):
         mapping[s["hotkey"]] = _guarded(s["hotkey"], lambda: app.show())
     if s.get("voice_hotkey"):
-        mapping[s["voice_hotkey"]] = _guarded(s["voice_hotkey"], lambda: app.show_wake())
+        mapping[s["voice_hotkey"]] = _guarded(s["voice_hotkey"], lambda: app.request_voice())
     try:
         listener = keyboard.GlobalHotKeys(mapping)
         listener.start()
@@ -670,7 +706,7 @@ def main(host: str = "127.0.0.1", port: int = 8765, hidden: bool = False) -> Non
     hotkey = (store.get_settings().get("hotkey") or "").replace("<", "").replace(">", "").title()
     menu = pystray.Menu(
         pystray.MenuItem(f"Open Athena   {hotkey}", lambda: app.show(), default=True),
-        pystray.MenuItem("Talk to Athena", lambda: app.show_wake()),
+        pystray.MenuItem("Talk to Athena", lambda: app.request_voice()),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Start with Windows", toggle_autostart, checked=lambda _i: autostart_enabled(), visible=WIN),
         pystray.MenuItem("Quit Athena", quit_app),

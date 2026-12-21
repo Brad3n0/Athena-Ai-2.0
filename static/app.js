@@ -3,10 +3,11 @@ import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=research6';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js?v=2';
+import { installSidebarPins } from './sidebar_pins.mjs?v=1';
 import { installAthenaHub } from './athena_hub.mjs?v=1';
 import { updateMessageParts, toolOutcome } from './v2_message_parts.mjs?v=1';
-import { startTeam, applyAgentEvent, applyAgentAction, finishTeam, agentTeamHtml, agentWorkspaceHtml } from './agent_team.mjs?v=3';
-import { installHelp } from './help_guide.mjs?v=13';
+import { startTeam, applyAgentEvent, applyAgentAction, finishTeam, agentTeamHtml, agentWorkspaceHtml, applyAgentBrowserEvent } from './agent_team.mjs?v=4';
+import { installHelp } from './help_guide.mjs?v=14';
 import { installLearningPaths } from './learning_paths.js?v=1';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js?v=violet6';
 import { VoiceOrb } from './orb.js';
@@ -21,7 +22,7 @@ import { initCanvas, openCanvas, closeCanvas, syncCanvas, canvasOpen, canvasForC
 import { initPdfView, openPdf, togglePdfView, pdfViewHit, pdfFiles, isPdf } from './pdfview.js';
 
 const nativeVoicePopup = new URLSearchParams(location.search).get('voice_popup') === '1';
-const WAKE_BUILD = 'orb7';
+const WAKE_BUILD = 'orb8';
 if (nativeVoicePopup) {
   document.title = 'Athena Voice';
   document.documentElement.dataset.nativeVoicePopup = 'true';
@@ -498,7 +499,8 @@ document.addEventListener('click', (e) => { if (!e.target.closest('.model-picker
 function setMode(mode, { keepModel = false } = {}) {
   state.mode = mode;
   $('#unifiedModeLabel').textContent=({assistant:'Assistant',code:'Code',study:'Study'})[mode]||'Assistant';
-  $$('#modeSwitch button').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+  $('#modeSwitch').style.setProperty('--mode-index', String(Math.max(0,['assistant','code','study'].indexOf(mode))));
+  $$('#modeSwitch button').forEach((b) => {b.classList.toggle('active', b.dataset.mode === mode);b.setAttribute('aria-selected',String(b.dataset.mode===mode));});
   if (state.chat) {
     state.chat.mode = mode;
     if (!keepModel) state.chat.model = pickDefaultModel(mode);
@@ -542,7 +544,6 @@ async function switchMode(mode) {
   if (mode === state.mode) return;
   if (state.abort) { toast('She\'s still answering. Wait a moment or press stop first.'); return; }
   const dir = MODE_ORDER.indexOf(mode) > MODE_ORDER.indexOf(state.mode) ? 'right' : 'left';
-  queueMicrotask(() => animateSwap(dir));
   rememberModeChat();
   // Brand-new chats may not be in the sidebar list yet, so only forget chats you actually deleted.
   const exists = (c) => c && !deletedChats.has(c.id) && (!state.project || c.project_id === state.project);
@@ -554,15 +555,18 @@ async function switchMode(mode) {
     renderSidebar();
     syncCanvas();
     renderWorkspaceChip();
+    animateSwap(dir);
     return;
   }
   const id = modeChatIds[mode];
   if (id && state.chats.some((x) => x.id === id && (!state.project || x.project_id === state.project))) {
     await openChat(id); // switches the mode to the chat's own mode
+    if(state.mode===mode)animateSwap(dir);
     return;
   }
   state.mode = mode;
   newChat();
+  animateSwap(dir);
 }
 
 function modePlaceholder(mode) {
@@ -2182,6 +2186,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
           reply.accountSetup = true;
         } else if (ev.type === 'agent_team') {
           reply.agents=startTeam(ev);
+          if (!voice && chat===state.chat && state.settings.research_browser_mode!=='background') showAgentMonitor(reply);
         } else if (ev.type === 'agent_evidence') {
           if(reply.agents){reply.agents.evidence=Array.isArray(ev.files)?ev.files.slice(0,3):[];reply.agents.revision=(reply.agents.revision||0)+1;}
         } else if (ev.type === 'agent_update') {
@@ -2191,6 +2196,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
         } else if (ev.type === 'research') {
           reply.research ||= { steps: [], started: Date.now() };
           researchEvent(reply.research, ev);
+          if(reply.agents)applyAgentBrowserEvent(reply.agents,ev);
         } else if (ev.type === 'thinking') {
           if (!thinkStart) thinkStart = Date.now();
           reply.thinking += ev.content;
@@ -2301,6 +2307,11 @@ function researchEvent(r, ev) {
   if (!r) return;
   if (ev.step === 'mode') { r.mode=ev.mode; r.reason=ev.reason||''; r.quick=!!ev.quick; }
   else if (ev.step === 'browser') {r.browser=ev.message; r.stopped=!!ev.stopped; if(Array.isArray(ev.actions))r.browserActions=ev.actions;}
+  else if (ev.step === 'browser_action' && ev.action) {
+    r.browserActions ||= [];
+    if(!r.browserActions.some(a=>a.seq===ev.action.seq))r.browserActions.push(ev.action);
+    r.browserActions=r.browserActions.slice(-40);
+  }
   else if (ev.step === 'plan' || ev.step === 'gaps') r.steps.push({ kind: ev.step, queries: ev.queries });
   else if (ev.step === 'search') {
     const row = r.steps.find((x) => x.kind === 'search' && x.query === ev.query && x.status === 'running');
@@ -2339,7 +2350,7 @@ function researchHtml(m, el) {
   }).join('');
   const pct = live ? Math.min(92, 8 + reads.filter((x) => x.status !== 'reading').length * 8) : 100;
   const localRows = r.mode==='offline' ? (r.reason ? `<li class="plan">${escapeHtml(r.reason)}</li>` : '') + (r.sources||[]).map(s=>`<li><span class="ok">✓</span><span>[${s.n}] ${escapeHtml(s.title)} <span class="muted small">· ${s.kind==='document'?'Indexed document':'Saved research'}${s.date?' · '+escapeHtml(s.date):''}</span></span></li>`).join('') : '';
-  return `<details class="research-box"${open ? ' open' : ''}${m.streaming ? '' : ' data-done="1"'}><summary>🔭 ${label}</summary>${m.streaming ? `<div class="rbar"><i style="width:${pct}%"></i></div>` : ''}<ol class="rsteps">${r.browser?'<li class="plan">'+escapeHtml(r.browser)+(r.browserActions?.length?'<div class="muted small">'+r.browserActions.slice(-8).map(a=>escapeHtml(({open_browser:'Opened browser',open_tab:'Opened tab',search:'Searched',click_link:'Clicked link',scroll:'Scrolled'})[a.action]||a.action)+': '+escapeHtml(a.detail)).join('<div></div>')+'</div>':'')+'</li>':''}${rows}${localRows}</ol></details>`;
+  return `<details class="research-box"${open ? ' open' : ''}${m.streaming ? '' : ' data-done="1"'}><summary>🔭 ${label}</summary>${m.streaming ? `<div class="rbar"><i style="width:${pct}%"></i></div>` : ''}<ol class="rsteps">${r.browser?'<li class="plan">'+escapeHtml(r.browser)+(r.browserActions?.length?'<div class="muted small">'+r.browserActions.slice(-8).map(a=>escapeHtml(({open_browser:'Opened browser',open_tab:'Opened tab',navigate:'Navigating',move_pointer:'Moved gold cursor',search:'Searched',click_link:'Clicked link',read_page:'Reading',scroll:'Scrolled',close_browser:'Closed browser'})[a.action]||a.action)+': '+escapeHtml(a.detail)).join('<div></div>')+'</div>':'')+'</li>':''}${rows}${localRows}</ol></details>`;
 }
 
 function setResearch(on) {
@@ -4247,7 +4258,7 @@ function connectEvents() {
 
 async function handleWake(openWithoutCommand=false){
   // A minimized page must not consume the command before the native window is restored.
-  if(document.hidden&&!openWithoutCommand)return;
+  if(document.hidden&&!openWithoutCommand&&!nativeVoicePopup)return;
   if(state.voice.starting||state.voice.active&&!state.voice.sleeping)return;
   const data=await api('/api/wake/claim'+(nativeVoicePopup?'?popup=true':''),json('POST',{})).catch(()=>({command:null}));
   if(data.command===null&&!openWithoutCommand)return;
@@ -4510,7 +4521,7 @@ async function refreshWake() {
     if(saved && !(native.devices||[]).some(d=>String(d.index)===saved))sel.add(new Option('Previously selected input unavailable',saved));
     sel.value=saved;
   }
-  const buildNote = w.build===WAKE_BUILD ? ' · Build Voice Sphere 7' : ' · Backend is older than the interface; quit Athena in the tray and restart';
+  const buildNote = w.build===WAKE_BUILD ? ' · Build Voice Sphere 8' : ' · Backend is older than the interface; quit Athena in the tray and restart';
   $('#wakeStatus').innerHTML = (!w.available ? 'Needs the voice add-on — run install-voice.bat, then restart Athena.'
     : w.error ? `<span class="status-bad">${escapeHtml(w.error)}</span>`
      : w.guard_paused ? 'GameGuard paused the wake listener. Enable the hands-free option below to use it while gaming or Discord is running.'
@@ -5347,8 +5358,9 @@ $('#updApply').onclick = applyUpdate;
 
 async function init() {
   $$('[data-logo]').forEach((el) => { el.outerHTML = logoSvg(); });
+  if(nativeVoicePopup){overlay.hidden=false;setVoiceState('listening','Connecting…');}
   const lock = await fetch('/api/lock').then((r) => r.json()).catch(() => ({}));
-  if (lock.pin_set && !lock.unlocked) { showLock(); await new Promise((resolve) => unlockWaiters.push(resolve)); }
+  if (lock.pin_set && !lock.unlocked) { overlay.hidden=true; showLock(); await new Promise((resolve) => unlockWaiters.push(resolve)); }
   state.settings = await api('/api/settings').catch(() => ({}));
   applyTheme();
   renderThinkBtn();
@@ -5361,10 +5373,19 @@ async function init() {
     document.documentElement.classList.add('intro');
     setTimeout(() => document.documentElement.classList.remove('intro'), 2900);
   }
+  if (!nativeVoicePopup) installSidebarPins({onSelect:()=>{if(isNarrow())toggleSidebar(false);}});
   if (isNarrow()) toggleSidebar(false);
   if(nativeVoicePopup){overlay.hidden=false;showAvatar();setVoiceState('listening','Connecting…');}
   await refreshStatus();
   await refreshModels();
+  if(nativeVoicePopup){
+    state.chat={id:null,title:'',mode:state.mode,model:pickDefaultModel('voice'),messages:[]};
+    voicesReady();
+    connectEvents();
+    await handleWake(false);
+    if(!state.voice.active&&!state.voice.starting){setVoiceState('muted','Wake expired · say Hey Athena again');setTimeout(()=>{if(!state.voice.active&&!state.voice.starting)endVoice();},2500);}
+    return;
+  }
   refreshLoaded().then(preloadCurrentModel);
   initPdfView({ openCanvas, toast });
   initCanvas({ state, model: () => currentModel(), save: () => saveChat(), toast,

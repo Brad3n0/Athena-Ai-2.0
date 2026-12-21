@@ -15,8 +15,9 @@ class InteractionTests(unittest.TestCase):
         page.url="https://example.com/"
         page.evaluate.return_value={"w":1200,"h":800}
         view._scroll(page,3)
-        self.assertEqual(page.mouse.wheel.call_count,3)
-        page.mouse.wheel.assert_called_with(0,520)
+        self.assertEqual(page.mouse.wheel.call_count,9)
+        self.assertEqual(sum(call.args[1] for call in page.mouse.wheel.call_args_list),1560)
+        self.assertGreater(page.mouse.move.call_args.kwargs["steps"],1)
         self.assertEqual([a["action"] for a in view.actions],["scroll"]*3)
         view.executor.shutdown()
 
@@ -27,6 +28,7 @@ class InteractionTests(unittest.TestCase):
         results.is_closed.return_value=False
         anchor=MagicMock()
         anchor.get_attribute.return_value=target
+        anchor.bounding_box.return_value={"x":50,"y":100,"width":200,"height":40}
         results.evaluate.return_value=target
         results.locator.return_value.all.return_value=[anchor]
         view.links[target]=(results,target)
@@ -36,11 +38,33 @@ class InteractionTests(unittest.TestCase):
         view.context.expect_page.return_value.__enter__.return_value=popup
         popup.value=tab
         self.assertEqual(view._open_result(target),tab)
+        results.mouse.move.assert_called_once_with(150,120,steps=20)
         anchor.click.assert_called_once_with(modifiers=["ControlOrMeta"],timeout=3500)
         tab.bring_to_front.assert_called_once()
         view.context.new_page.assert_not_called()
         self.assertEqual(view.actions[-1]["action"],"click_link")
         view.executor.shutdown()
+
+    def test_steam_store_reads_only_actual_game_links(self):
+        view=ResearchView(headless=True)
+        page=MagicMock()
+        target="https://store.steampowered.com/app/12345/Example_Game/"
+        valid=MagicMock()
+        valid.get_attribute.return_value=target
+        valid.locator.return_value.inner_text.return_value="Example Game"
+        valid.inner_text.return_value="Example Game · positive reviews"
+        bad=MagicMock()
+        bad.get_attribute.return_value="https://example.com/app/99"
+        page.locator.return_value.all.return_value=[bad,valid]
+        page.evaluate.return_value={"w":1200,"h":800}
+        try:
+            with patch.object(view,"_start"),patch.object(view,"_new_search_tab",return_value=page),patch("athena.research_view._public_url",return_value=True):
+                rows=view._search("scroll through Steam and find a good game to check out")
+                self.assertEqual(rows,[{"url":target,"title":"Example Game","snippet":"Example Game · positive reviews","provider":"Steam"}])
+                page.goto.assert_called_once_with("https://store.steampowered.com/search/?filter=topsellers",wait_until="domcontentloaded")
+                self.assertIn(target,view.links)
+        finally:
+            view.executor.shutdown()
 
     def test_google_redirect_is_resolved(self):
         self.assertEqual(result_url("https://www.google.com/url?q=https%3A%2F%2Fexample.com%2Farticle"),

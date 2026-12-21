@@ -396,7 +396,7 @@ def build_system_prompt(mode: str, settings: dict[str, Any], tools_on: bool, sel
     parts = [intro, CREATOR_IDENTITY, "The current local date and time are in a note just before the user's latest message (only mention "
              "them when it's relevant, like when asked).",
              "Talk like a real, warm person having a conversation: natural, relaxed wording, no stiff or robotic phrasing, "
-             "and no filler about yourself or how you work."]
+             "and no filler about yourself or how you work. When a tool can complete a permitted request, use it instead of claiming you cannot; report actual tool failures plainly. Do not invent a restriction or a success."]
     if mode != "code":
         parts.append("Echo is your real email connection feature: the user connects their own existing mailboxes in Echo → Inbox & connected accounts. "
                      "You do not own an email address or inbox; never ask users to forward email to an invented assistant address, and never claim a saved contact is a connected mailbox. "
@@ -919,7 +919,7 @@ async def _chat_body(request: Request, body: dict, agent_notes: str = ""):
             media_type="application/x-ndjson")
     # Route explicit watch requests before the language model, direct app launch
     # commands, or background lookups. Only the topic is sent to search.
-    if mode=="assistant" and not no_tools and not last_raw.get("images") and not body.get("workspace") and not body.get("canvas"):
+    if mode=="assistant" and not no_tools and not last_raw.get("images"):
         from . import research_intent
         watch_request = research_intent.resolve(request_text, raw_history)
         if watch_request and not v2_doc_requests.research_document(request_text):
@@ -1991,8 +1991,59 @@ async def _quick_stream(calls: list[tuple[str, dict[str, Any]]], settings: dict[
     yield _event("done", stats={}, direct=True)
 
 
-async def _research_stream(model: str, mode: str, settings: dict[str, Any], history: list[dict[str, Any]],
-                           extra_prompt: str, think: Any, *, quick: bool = False, visible: bool = False, collect=None, watch_request=None) -> AsyncIterator[bytes]:
+async def _research_stream(*args, **kwargs) -> AsyncIterator[bytes]:
+    """Multiplex actual Playwright actions with research events as they happen."""
+    if not kwargs.get("visible"):
+        async for event in _research_stream_impl(*args, **kwargs):
+            yield event
+        return
+    queue = asyncio.Queue(maxsize=128)
+    loop = asyncio.get_running_loop()
+    done = object()
+    active = True
+
+    def enqueue(row):
+        if active and not queue.full():
+            queue.put_nowait(_event("research", step="browser_action", action=row))
+
+    def activity(row):
+        if not active:
+            return
+        try:
+            current = asyncio.get_running_loop()
+        except RuntimeError:
+            current = None
+        if current is loop:
+            enqueue(row)
+        else:
+            loop.call_soon_threadsafe(enqueue, row)
+
+    async def produce():
+        try:
+            async for event in _research_stream_impl(*args, **kwargs, activity=activity):
+                await queue.put(event)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            await queue.put(_event("error", message="Research was interrupted. Check the browser and try again."))
+        await queue.put(done)
+
+    producer = asyncio.create_task(produce())
+    try:
+        while True:
+            event = await queue.get()
+            if event is done:
+                break
+            yield event
+    finally:
+        active = False
+        if not producer.done():
+            producer.cancel()
+        await asyncio.gather(producer, return_exceptions=True)
+
+
+async def _research_stream_impl(model: str, mode: str, settings: dict[str, Any], history: list[dict[str, Any]],
+                           extra_prompt: str, think: Any, *, quick: bool = False, visible: bool = False, collect=None, watch_request=None, activity=None) -> AsyncIterator[bytes]:
     """Live research when permitted; local evidence or model knowledge otherwise. Streams every step."""
     question = history[-1]["content"]
     context = "\n".join(f"{m['role']}: {m['content'][:400]}" for m in history[-5:-1])
@@ -2113,6 +2164,8 @@ async def _research_stream(model: str, mode: str, settings: dict[str, Any], hist
             else:
                 from .research_view import ResearchView
                 view = ResearchView(edge=True) if edge else ResearchView()
+                if activity:
+                    view.on_action = activity
                 browser_status = f"Opening {browser_name}…"
             if strict_watch and view is None:
                 raise WatchStopped(browser_status)
@@ -4075,7 +4128,7 @@ settings_hooks.append(_wake_settings_hook)
 async def wake_status():
     from . import wake, desktop
 
-    return {"available": wake.available(), **{k: v for k, v in wake.state.items() if k != "last_wake"}, "paused":wake.paused(), "desktop_running":bool(desktop.running["active"]), "voice_popup":bool(desktop.running.get("voice_popup")), "build":"orb7"}
+    return {"available": wake.available(), **{k: v for k, v in wake.state.items() if k != "last_wake"}, "paused":wake.paused(), "desktop_running":bool(desktop.running["active"]), "voice_popup":bool(desktop.running.get("voice_popup")), "build":"orb8"}
 
 @app.post("/api/wake/test-popup")
 async def wake_test_popup(request: Request):
