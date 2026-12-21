@@ -2004,7 +2004,11 @@ async def _research_stream(*args, **kwargs) -> AsyncIterator[bytes]:
 
     def enqueue(row):
         if active and not queue.full():
-            queue.put_nowait(_event("research", step="browser_action", action=row))
+            if "image" in row:
+                if queue.qsize() < 4:
+                    queue.put_nowait(_event("research", step="browser_frame", image=row["image"], url=row.get("url", "")))
+            else:
+                queue.put_nowait(_event("research", step="browser_action", action=row))
 
     def activity(row):
         if not active:
@@ -2166,6 +2170,7 @@ async def _research_stream_impl(model: str, mode: str, settings: dict[str, Any],
                 view = ResearchView(edge=True) if edge else ResearchView()
                 if activity:
                     view.on_action = activity
+                    view.on_frame = activity
                 browser_status = f"Opening {browser_name}…"
             if strict_watch and view is None:
                 raise WatchStopped(browser_status)

@@ -1,10 +1,10 @@
 // Keep the original action buttons and handlers. Only their placement changes.
 export const DEFAULT_PINS=['openAgentTeam','openV2','openSaved','openGuide','openSettings'];
 export const SHORTCUTS=[
- ['openAgentTeam','Agent team'],['openV2','Echo & Studio'],['openSaved','Saved'],
+ ['openAgentTeam','Agent team'],['openV2',"Athena's Echo"],['openSaved','Saved'],
  ['openGuide','Help & guide'],['openSettings','Settings'],['openBrain',"Athena's Brain"],
  ['openDecks','Study & decks'],['sideStudyCenter','Study Center'],['sideDiagram','Diagram Studio'],
- ['canvasBtn','Write'],['pdfBtn','PDF'],['sideCodeFolder','Open code folder']
+ ['sideSpace','Space'],['canvasBtn','Write'],['pdfBtn','PDF'],['sideCodeFolder','Open code folder']
 ];
 export function normalizePins(value){
   if(!Array.isArray(value))return [...DEFAULT_PINS];

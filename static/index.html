@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="vendor/katex/katex.min.css" />
   <link rel="stylesheet" href="style.css?v=themes2" />
   <link rel="stylesheet" href="help_guide_v3.css?v=guide4" />
-  <link rel="stylesheet" href="agent_team.css?v=4" />
+  <link rel="stylesheet" href="agent_team.css?v=5" />
   <link rel="stylesheet" href="polish.css?v=5" />
 </head>
 <body>
@@ -55,7 +55,7 @@
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/><path d="M12 4v5.5M12 14.5V20M4 12h5.5M14.5 12H20"/></svg>
         Athena's Brain
       </button>
-      <button class="side-link" id="openV2"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="6" transform="rotate(-30 12 12)"/></svg> Echo &amp; Studio</button>
+      <button class="side-link" id="openV2"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="6" transform="rotate(-30 12 12)"/></svg> Athena's Echo</button>
       <button class="side-link" id="openSaved">
         <svg viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>
         Saved
@@ -69,6 +69,7 @@
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
         Settings
       </button>
+      <button type="button" class="side-link" id="sideSpace" data-unified-v2="v2TabSpace"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M3 9h18M9 9v12M12 6h5"/></svg>Space</button>
       <button type="button" class="side-link" id="sideStudyCenter" data-study-center><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 7 9-4 9 4-9 4-9-4M7 10v6l5 3 5-3v-6"/></svg>Study Center</button>
       <button type="button" class="side-link" id="sideDiagram" data-unified-v2="v2TabStudio" data-unified-focus="diagramStudio"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="5" rx="1"/><path d="M12 8v5M6 13h12M6 13v3m12-3v3"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/></svg>Diagram Studio</button>
       <button type="button" class="side-link" id="sideCodeFolder" data-unified-target="folderBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10H3zM10 11l-2 2 2 2m4-4 2 2-2 2"/></svg>Open code folder</button>
@@ -811,6 +812,7 @@
 <dialog class="settings" id="agentMonitorDlg" aria-labelledby="agentMonitorTitle">
   <div class="settings-inner">
     <header><h2 id="agentMonitorTitle">Agent workspace</h2><div class="agent-controls"><button type="button" class="ghost" id="agentMonitorStop" hidden>Stop team</button><button type="button" class="icon-btn" id="agentMonitorClose" aria-label="Close workspace">✕</button></div></header>
+    <figure class="research-browser-preview agent-browser-preview" id="agentBrowserPreview" hidden><figcaption><span>Live browser preview</span><small data-preview-label></small></figcaption><img alt="Current Athena research browser viewport"><p class="muted small">Read-only viewport snapshots. Watch the separate research window for continuous movement. Stop team to end automation.</p></figure>
     <div id="agentMonitorBody"></div>
   </div>
 </dialog>
@@ -974,17 +976,18 @@
 </dialog>
 <dialog class="settings" id="v2Workspace">
   <div class="settings-inner">
-    <header><h2>Athena workspace</h2><button class="icon-btn" id="v2Close" aria-label="Close">✕</button></header>
+    <header><h2 id="v2WorkspaceTitle">Athena’s Echo</h2><button class="icon-btn" id="v2Close" aria-label="Close">✕</button></header>
     <div class="v2-summary">
       <p id="v2Status" role="status">Checking resources…</p>
       <p class="v2-note" id="v2Counts"></p>
       <p id="v2Adaptive" class="v2-note">Checking application context…</p>
     </div>
     <nav class="v2-tabs" role="tablist" aria-label="Athena workbench">
+      <button type="button" role="tab" id="v2TabEcho" aria-controls="v2EchoPanel" aria-selected="false" tabindex="-1" data-v2-tab="v2EchoPanel">Echo</button>
+      <button type="button" role="tab" id="v2TabSpace" aria-controls="v2SpacePanel" aria-selected="false" tabindex="-1" data-v2-tab="v2SpacePanel">Space</button>
       <button type="button" role="tab" id="v2TabPerformance" aria-controls="v2Performance" aria-selected="true" data-v2-tab="v2Performance">GameGuard</button>
       <button type="button" role="tab" id="v2TabStorage" aria-controls="v2StoragePanel" aria-selected="false" tabindex="-1" data-v2-tab="v2StoragePanel">Storage</button>
       <button type="button" role="tab" id="v2TabStudio" aria-controls="v2StudioPanel" aria-selected="false" tabindex="-1" data-v2-tab="v2StudioPanel">Studio</button>
-      <button type="button" role="tab" id="v2TabEcho" aria-controls="v2EchoPanel" aria-selected="false" tabindex="-1" data-v2-tab="v2EchoPanel">Echoes</button>
     </nav>
     <p id="v2Message" role="status" class="v2-message"></p>
     <section class="v2-panel" id="v2Performance" role="tabpanel" aria-labelledby="v2TabPerformance">
@@ -1042,10 +1045,55 @@
         <button class="primary" type="submit" id="v2Submit">Queue task</button>
       </form>
     </section>
+    <section class="v2-panel" id="v2SpacePanel" role="tabpanel" aria-labelledby="v2TabSpace" hidden>
+      <div class="space-heading"><div><h3>Your Space</h3><p class="v2-note">Your local Studio documents and chat projects, together.</p></div><button type="button" class="primary" id="spaceCreate">New document</button></div>
+      <div class="space-templates" aria-label="Create from a template">
+        <button type="button" data-space-template="todo"><span class="space-template-icon">✓</span><strong>To-do list</strong><small>Word</small></button>
+        <button type="button" data-space-template="study"><span class="space-template-icon">Aa</span><strong>Study notes</strong><small>Word</small></button>
+        <button type="button" data-space-template="tracker"><span class="space-template-icon">▦</span><strong>Weekly tracker</strong><small>Excel</small></button>
+        <button type="button" data-space-template="slides"><span class="space-template-icon">▤</span><strong>Presentation</strong><small>PowerPoint</small></button>
+      </div>
+      <div class="space-toolbar"><input type="search" id="spaceSearch" placeholder="Search files and projects" aria-label="Search Space"><select id="spaceFilter" aria-label="Filter Space"><option value="all">All</option><option value="docx">Word</option><option value="pptx">PowerPoint</option><option value="xlsx">Excel</option><option value="pdf">PDF</option><option value="projects">Projects</option></select></div>
+      <p class="v2-note" id="spaceCounts" role="status"></p>
+      <section id="spaceDocuments"><h3>Documents</h3><div id="spaceFiles"></div></section>
+      <section id="spaceProjectsSection"><div class="space-heading"><h3>Projects</h3><button type="button" class="ghost" id="spaceNewProject">New project</button></div><div id="spaceProjects"></div></section>
+    </section>
     <section class="v2-panel" id="v2EchoPanel" role="tabpanel" aria-labelledby="v2TabEcho" hidden>
-      <div class="echo-heading"><div><h3>Echo · your day</h3><p class="v2-note">Your ongoing assistant · school, inbox, reminders and scheduled work.</p></div><button type="button" class="ghost" id="echoRefresh">Refresh</button></div>
+      <div class="echo-hero" id="echoHero" data-echo-style="gold" data-echo-state="idle">
+        <div class="echo-avatar" aria-hidden="true"><span class="echo-orbit"></span><span class="echo-core"><i></i><i></i></span></div>
+        <div class="echo-identity"><h3>Athena’s Echo</h3><p id="echoHeroStatus" role="status">Checking task activity…</p><p class="v2-note">Your local task companion</p></div>
+        <button type="button" class="ghost" id="echoRefresh">Refresh</button>
+      </div>
+      <nav class="echo-nav" aria-label="Echo sections">
+        <button type="button" data-echo-view="activity" aria-pressed="true">Activity</button>
+        <button type="button" data-echo-view="files" aria-pressed="false">Files</button>
+        <button type="button" data-echo-view="customize" aria-pressed="false">Customize</button>
+      </nav>
+      <section id="echoActivity" data-echo-section="activity">
+        <div class="space-heading"><h3>Give Echo a task</h3><button type="button" class="ghost" id="echoOpenAgents">Agent team</button></div>
+        <form id="echoAskForm" class="echo-ask"><label for="echoAsk">Ask Echo now</label><textarea id="echoAsk" rows="2" maxlength="4000" required placeholder="What would you like help with?"></textarea><div><label class="check"><input id="echoAskWatch" type="checkbox">Research in browser</label><button type="submit" class="primary">Ask in chat</button></div></form>
+        <div class="echo-task-grid">
+          <button type="button" data-echo-kind="research"><strong>Research</strong><small>Check public sources</small></button>
+          <button type="button" data-echo-kind="draft"><strong>Create a draft</strong><small>Use your local AI</small></button>
+          <button type="button" data-echo-kind="reminder"><strong>Reminder</strong><small>One-time or recurring</small></button>
+          <button type="button" data-echo-kind="system"><strong>PC check</strong><small>CPU &amp; RAM report</small></button>
+        </div>
+        <div class="echo-day-note v2-note">Scheduled work runs while Athena is running on this PC and GameGuard permits it. It does not run while the PC is off.</div>
+        <div class="space-heading"><h3>Recent activity</h3><button class="ghost" type="button" id="v2Refresh">Refresh</button></div>
+        <div id="v2Jobs"></div>
+        <h3>Recurring Echoes</h3><div id="v2Profiles"></div>
+        <section class="athena-skill-panel"><h3>Reviewed workflows</h3><p class="muted small">Run four sequential specialist passes with your existing local model.</p><button type="button" class="ghost" id="echoReviewedNew">New reviewed workflow</button></section>
+      </section>
+      <section id="echoFiles" data-echo-section="files" hidden>
+        <div class="space-heading"><h3>Generated files</h3><button type="button" class="ghost" id="echoOpenSpace">Open Space</button></div>
+        <div id="echoFileList"></div>
+      </section>
+      <section id="echoCustomize" data-echo-section="customize" hidden>
+        <h3>Appearance</h3><label>Echo character color<select id="echoStyle"><option value="gold">Athena gold</option><option value="blue">Sapphire</option><option value="silver">Moonlight</option></select></label>
+        <div id="echoPauseActions"></div>
+        <h3>Reminders &amp; connections</h3>
       <div class="echo-dashboard"><section><h4>School &amp; calendar</h4><div id="echoAgenda">Loading…</div><form id="echoReminderForm"><input id="echoReminderText" aria-label="Reminder" placeholder="Assignment, exam or event" maxlength="300" required><input id="echoReminderAt" aria-label="Reminder date and time" type="datetime-local" required><button type="submit" class="ghost">Add reminder</button></form></section>
-      <section id="echoAccountHub"><h4>Connected email accounts</h4><div id="echoMail" aria-live="polite">Not connected</div>
+      <section id="echoAccountHub"><h4>Connected email accounts</h4><button type="button" class="ghost" id="echoInboxRefresh">Refresh inbox</button><div id="echoMail" aria-live="polite">Not connected</div>
         <div class="echo-connect-card">
           <strong>Connect your own inboxes</strong>
           <button type="button" class="ghost" id="echoConnectOutlook">Connect signed-in Outlook accounts</button>
@@ -1066,13 +1114,7 @@
         <button type="button" class="ghost" id="echoSaveConnections">Save connections &amp; watches</button>
         <p class="v2-note">Read-only inbox headers, watched-email notifications, and Outlook calendar. Refreshes every five minutes, pausing while gaming. Ask “Give me my Echo briefing” in chat.</p>
       </section></div>
-      <section class="athena-skill-panel"><h3>Reviewed workflows</h3><p class="muted small">Run four sequential specialist passes with your existing local model, or open Agent team for a custom live workflow. GameGuard can stop specialist work.</p><button type="button" class="ghost" id="echoReviewedNew">New reviewed workflow</button></section>
-      <h3>Your Echoes</h3>
-      <p class="v2-note">Persistent agents run one scheduled occurrence at a time, keep their own instructions and optional memory, and wait for GameGuard. Research Echoes search only the exact public query you approve; system Echoes sample CPU and RAM. No general command execution. Pausing or deleting stops future occurrences, not a task already running.</p>
-      <div id="v2Profiles"></div>
-      <h3>Echo history</h3>
-      <button class="side-link" id="v2Refresh">Refresh</button>
-      <div id="v2Jobs"></div>
+      </section>
     </section>
   </div>
 </dialog>
@@ -1088,7 +1130,7 @@
     <div id="helpResults" class="help-results"></div>
   </div>
 </dialog>
-<link rel="stylesheet" href="v2.css?v=2">
+<link rel="stylesheet" href="v2.css?v=echo3">
 <dialog class="settings" id="unknownPinDialog">
   <form class="settings-inner" id="unknownPinForm">
     <header><h2>Unknown</h2><button type="button" class="ghost" id="unknownPinCancel" aria-label="Cancel">×</button></header>
@@ -1108,7 +1150,7 @@
     <div id="athenaHubGrid" class="hub-grid"></div>
   </div>
 </dialog>
-<script type="module" src="app.js?v=orb8-research8-agents4-sidebar1"></script>
-<script type="module" src="v2.js?v=resources2"></script>
+<script type="module" src="app.js?v=orb8-research9-agents5-sidebar2"></script>
+<script type="module" src="v2.js?v=echo3"></script>
 </body>
 </html>

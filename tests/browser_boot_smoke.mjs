@@ -6,6 +6,9 @@ const settings={setup_done:true,theme:'dark',accent:'gold',custom_v2_layout:'uni
 const model={name:'athena',size:6000000000,details:{family:'qwen3vl'}};
 const saved={id:'test-chat',title:'Saved Florida history',mode:'assistant',model:'athena',messages:[{role:'user',content:'Hello'},{role:'assistant',content:'Hello!'}],updated:Date.now()/1000};
 let engineAvailable=true, performanceMode='auto', studySets=[];
+const fileId='a'.repeat(32);
+const fakeFile={id:fileId,status:'done',payload:{kind:'studio',title:'Physics study notes',format:'docx'},download:'/api/v2/files/'+fileId,file_path:'C:/Athena/notes.docx',result:{format:'docx',message:'Created'},due:Date.now()/1000};
+const project={id:'proj1',name:'School project',icon:'📁',chats:2};
 const server=createServer((req,res)=>{
  const path=new URL(req.url,'http://localhost').pathname;
  if(path.startsWith('/api/')){
@@ -14,7 +17,7 @@ const server=createServer((req,res)=>{
    if(path==='/api/study/generate'&&req.method==='POST'){let body='';req.on('data',x=>body+=x);req.on('end',()=>{const q=JSON.parse(body);const set={id:'study1',title:'Cell energy',method:q.method,source:'Provided material',items:[{front:'Energy carrier?',back:'ATP'}]};studySets=[set];res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(set));});return;}
    if(path==='/api/v2/performance'&&req.method==='POST'){let body='';req.on('data',chunk=>body+=chunk);req.on('end',()=>{performanceMode=JSON.parse(body).mode;res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({mode:performanceMode,protected:performanceMode==='gaming',profile:performanceMode==='gaming'?'gaming':'assistant'}));});return;}
    if(path==='/api/events'){res.writeHead(200,{'Content-Type':'text/event-stream'});res.end(': connected\n\n');return;}
-   const data={'/api/lock':{},'/api/settings':settings,'/api/status':{ollama:engineAvailable,ollama_url:'http://127.0.0.1:11435',engine:{mode:'builtin',in_use:true,state:engineAvailable?'ready':'off',brain_name:'ATH-X Lite'},gameguard:{protected:performanceMode==='gaming',mode:performanceMode,profile:performanceMode==='gaming'?'gaming':'assistant'}},'/api/models':{models:engineAvailable?[model]:[]},'/api/models/loaded':{models:['athena']},'/api/conversations':[saved],'/api/conversations/test-chat':saved,'/api/projects':[],'/api/decks':{due:0,decks:[]},'/api/study/paths':{paths:[{id:'testpath',title:'Python basics',lessons:[{title:'Variables',done:false},{title:'Functions',done:true}]}]},'/api/wake':{available:true},'/api/wake/inputs':{devices:[]},'/api/desktop':{platform:'win32',autostart:false}}[path];
+   const data={'/api/lock':{},'/api/settings':settings,'/api/status':{ollama:engineAvailable,ollama_url:'http://127.0.0.1:11435',engine:{mode:'builtin',in_use:true,state:engineAvailable?'ready':'off',brain_name:'ATH-X Lite'},gameguard:{protected:performanceMode==='gaming',mode:performanceMode,profile:performanceMode==='gaming'?'gaming':'assistant'}},'/api/models':{models:engineAvailable?[model]:[]},'/api/models/loaded':{models:['athena']},'/api/conversations':[saved],'/api/conversations/test-chat':saved,'/api/projects':[project],'/api/v2/jobs':{jobs:[fakeFile],studio_folder:'C:/Athena'},'/api/v2/profiles':{profiles:[]},'/api/v2/status':{resources:{cpu_percent:4,ram_percent:12},counts:{done:1},mode:'auto'},'/api/v2/echo/day':{reminders:[],outlook:{agenda:[],mail:[],status:'Not connected',accounts:[]}}, '/api/decks':{due:0,decks:[]},'/api/study/paths':{paths:[{id:'testpath',title:'Python basics',lessons:[{title:'Variables',done:false},{title:'Functions',done:true}]}]},'/api/wake':{available:true},'/api/wake/inputs':{devices:[]},'/api/desktop':{platform:'win32',autostart:false}}[path];
    if(data===undefined){res.writeHead(404,{'Content-Type':'application/json'});res.end('{}');return;}
    res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(data));return;
  }
@@ -194,6 +197,30 @@ try{
  assert.equal(await page.locator('#v2Kind').inputValue(),'draft');
  assert.equal(await page.locator('#v2Reviewed').isChecked(),true);
  await page.locator('#v2Close').click();
+ await page.locator('#openV2').click();
+ assert.equal(await page.locator('#v2EchoPanel').isVisible(),true);
+ await page.waitForFunction(()=>document.querySelector('#echoHeroStatus').textContent==='Ready for your next task');
+ await page.locator('[data-echo-view="files"]').click();
+ await page.locator('#echoFileList').getByText('Physics study notes').waitFor();
+ await page.locator('[data-echo-view="customize"]').click();
+ await page.locator('#echoStyle').selectOption('blue');
+ assert.equal(await page.locator('#echoHero').getAttribute('data-echo-style'),'blue');
+ assert.equal(await page.evaluate(()=>localStorage.getItem('athena-echo-style')),'blue');
+ await page.locator('#v2Close').click();
+ await page.locator('#unifiedWorkspaceToggle').click();
+ await page.locator('#sideSpace').click();
+ await page.locator('#spaceFiles').getByText('Physics study notes').waitFor();
+ await page.locator('#spaceProjects').getByText('School project').waitFor();
+ await page.locator('#spaceSearch').fill('physics');
+ assert.equal(await page.locator('#spaceProjects').getByText('School project').count(),0);
+ await page.locator('#spaceFilter').selectOption('pdf');
+ assert.equal(await page.locator('#spaceFiles').getByText('Physics study notes').count(),0);
+ await page.locator('[data-space-template="tracker"]').click();
+ assert.equal(await page.locator('#v2Format').inputValue(),'xlsx');
+ assert.equal(await page.locator('#v2Title').inputValue(),'Weekly tracker');
+ assert.match(await page.locator('#v2Text').inputValue(),/Monday/);
+ await page.locator('#v2Close').click();
+ console.log('Echo activity, character preference, real file/project filters and editable template navigation passed.');
  console.log('Study paths, diagram preview and reviewed Echo navigation passed.');
  engineAvailable=false;
  await page.reload();

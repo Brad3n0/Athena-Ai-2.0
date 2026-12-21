@@ -66,6 +66,32 @@ class InteractionTests(unittest.TestCase):
         finally:
             view.executor.shutdown()
 
+    def test_preview_uses_real_viewport_and_is_throttled(self):
+        view=ResearchView()
+        page=MagicMock()
+        page.url="https://example.com/"
+        page.screenshot.return_value=b"\xff\xd8\xfffixture"
+        frames=[]
+        view.on_frame=frames.append
+        try:
+            view._preview(page)
+            view._preview(page)
+            page.screenshot.assert_called_once_with(type="jpeg", quality=35, scale="css", timeout=2500)
+            self.assertEqual(len(frames),1)
+            self.assertEqual(frames[0]["url"],page.url)
+            self.assertTrue(frames[0]["image"].startswith("/9j/"))
+            self.assertEqual(view.actions,[])
+            view.last_frame=0
+            page.screenshot.return_value=b"x"*150001
+            view._preview(page)
+            self.assertEqual(len(frames),1)
+            view.last_frame=0
+            page.screenshot.side_effect=RuntimeError("capture unavailable")
+            view._preview(page)
+            self.assertEqual(len(frames),1)
+        finally:
+            view.executor.shutdown()
+
     def test_google_redirect_is_resolved(self):
         self.assertEqual(result_url("https://www.google.com/url?q=https%3A%2F%2Fexample.com%2Farticle"),
                          "https://example.com/article")

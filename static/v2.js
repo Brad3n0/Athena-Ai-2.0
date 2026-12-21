@@ -1,10 +1,12 @@
 // Athena 2.0 workbench. Uses the original theme and same-origin authenticated API.
 import {saveStudioFile} from './v2_download.mjs';
+import {SPACE_TEMPLATES,studioFiles,spaceProjects,echoStyle,echoStatus} from './workspace_hub.mjs?v=1';
 import {installDiagramStudio} from './diagram_studio.mjs?v=2';
 installDiagramStudio();
 const $ = id => document.getElementById(id);
 const dialog = $('v2Workspace');
 let timer = null, refreshing = false, submitting = false, setting = false, guardDirty=false, echoDirty=false;
+let cachedJobs=[], cachedProjects=null, projectFetch=0;
 async function api(path, method = 'GET', data) {
   const response = await fetch('/api/' + path, {
     method, credentials: 'same-origin',
@@ -28,10 +30,14 @@ function selectTab(tab, focus=false){
     t.tabIndex=active?0:-1;
     $(t.dataset.v2Tab).hidden=!active;
   }
+  const titles={v2TabEcho:'Athena’s Echo',v2TabSpace:'Athena Space',v2TabStudio:'Studio',v2TabPerformance:'GameGuard',v2TabStorage:'Storage'};
+  $('v2WorkspaceTitle').textContent=titles[tab.id]||'Athena workspace';
+  dialog.dataset.workspaceTab=tab.id;
+  if(tab.id==='v2TabSpace'){renderSpace();void loadSpaceProjects();}
   if(focus)tab.focus({preventScroll:true});
 }
 tabs.forEach((tab,i)=>{
-  tab.onclick=()=>selectTab(tab);
+  tab.onclick=()=>{if(tab.id==='v2TabEcho')selectEchoView('activity');selectTab(tab);};
   tab.onkeydown=e=>{
     const next=e.key==='ArrowRight'?(i+1)%tabs.length:e.key==='ArrowLeft'?(i+tabs.length-1)%tabs.length:e.key==='Home'?0:e.key==='End'?tabs.length-1:null;
     if(next!==null){e.preventDefault();selectTab(tabs[next],true);}
@@ -48,10 +54,12 @@ function changed(root, data){
 function node(tag, text) {const el=document.createElement(tag);el.textContent=text;return el;}
 function renderJobs(jobs, root=$('v2Jobs')) {
   if(!changed(root,jobs))return;root.replaceChildren();
-  if (!jobs.length) root.append(node('p',root.id==='v2StudioFiles'?'No documents yet. Ask Athena in chat to make one.':'No Echo tasks yet.'));
+  if (!jobs.length) root.append(node('p',['v2StudioFiles','echoFileList','spaceFiles'].includes(root.id)?'No matching generated documents. Create one in Studio or ask Athena in chat.':'No Echo tasks yet.'));
   for (const job of [...jobs].reverse()) {
     const el=document.createElement('article');el.className='v2-job';
     el.append(node('strong',job.payload.title),node('p',({queued:'Waiting',running:'Creating',done:'Completed',review:'Needs attention',cancelled:'Cancelled'})[job.status]||job.status));
+    const date=job.due;
+    if(Number.isFinite(date)&&date>0)el.append(node('p','Scheduled: '+new Date(date*1000).toLocaleString()));
     if(job.reason)el.append(node('p',job.reason));
     if(job.stage)el.append(node('p',job.stage));
     else if(job.payload.reviewed)el.append(node('p',job.status==='done'?'Reviewed workflow complete · four passes':'Reviewed workflow · four passes'));
@@ -105,7 +113,7 @@ function renderProfiles(profiles) {
 const pauseBackground=node('button','Pause new Echo jobs');
 pauseBackground.type='button';pauseBackground.className='ghost';
 pauseBackground.setAttribute('aria-pressed','false');
-$('v2Counts').after(pauseBackground);
+$('echoPauseActions').append(pauseBackground);
 pauseBackground.onclick=async()=>{
   pauseBackground.disabled=true;
   try {
@@ -138,8 +146,8 @@ async function refresh() {
   if (refreshing || !dialog.open || document.hidden) return;
   refreshing=true;
   try {
-    const [s,j,p,day]=await Promise.all([api('v2/status'),api('v2/jobs'),api('v2/profiles'),api('v2/echo/day')]);
-    renderDay(day);
+    const [s,j,p,day]=await Promise.all([api('v2/status'),api('v2/jobs'),api('v2/profiles'),api('v2/echo/day').catch(()=>null)]);
+    if(day)renderDay(day);
     if(!dialog.open)return;
     if (!setting && !guardDirty && !['v2Games','v2Mode','v2Reserve','v2Cap','v2Protect','v2Discord'].includes(document.activeElement?.id)) {$('v2Protect').checked=s.protect;$('v2Discord').checked=s.discord_guard;$('v2Mode').value=s.mode||'auto';$('v2Games').value=(s.games||[]).join('\n');$('v2Reserve').value=s.storage?.reserve_gib||20;$('v2Cap').value=s.storage?.model_cap_gib||35;}
     $('v2Adaptive').textContent=(s.adaptive?.profile||'assistant')+(s.adaptive?.foreground?' · '+s.adaptive.foreground:'');
@@ -154,7 +162,12 @@ async function refresh() {
       (s.active?' · Echo working':' · Echo idle');
     $('v2StudioFolder').textContent='Files are saved in: '+j.studio_folder;
     renderJobs(j.jobs.filter(x=>['studio','draft'].includes(x.payload.kind)&&x.payload.format!=='text'),$('v2StudioFiles'));
+    cachedJobs=j.jobs;
     renderJobs(j.jobs);renderProfiles(p.profiles);
+    const [echoState,echoLabel]=echoStatus(s);
+    $('echoHero').dataset.echoState=echoState;$('echoHeroStatus').textContent=echoLabel;
+    if(dialog.dataset.workspaceTab==='v2TabSpace')renderSpace();
+    if(!$('echoFiles').hidden)renderJobs(studioFiles(cachedJobs),$('echoFileList'));
   } catch(e) {message(e.message);}
   finally {refreshing=false;}
 }
@@ -185,15 +198,89 @@ function fields() {
     'Paste paragraphs; use # headings if desired. Output is a basic editable document.';
   if(kind==='draft' && !$('v2Model').options.length) models().catch(e=>message(e.message));
 }
-$('openV2').onclick=()=>{if(dialog.open)return;guardDirty=false;$('v2Model').replaceChildren();dialog.showModal();fields();refresh();timer=setInterval(()=>{if(!document.hidden)refresh();},10000);};
+$('openV2').onclick=()=>{
+  if(dialog.open)return;
+  guardDirty=false;cachedProjects=null;projectFetch++;
+  $('v2Model').replaceChildren();
+  dialog.showModal();selectEchoView('activity');selectTab($('v2TabEcho'));
+  fields();refresh();timer=setInterval(()=>{if(!document.hidden)refresh();},10000);
+};
 $('v2Close').onclick=()=>dialog.close();
-dialog.addEventListener('close',()=>{clearInterval(timer);timer=null;});
+dialog.addEventListener('close',()=>{clearInterval(timer);timer=null;projectFetch++;});
 $('v2Reviewed').onchange=fields;$('v2Kind').onchange=fields;$('v2Format').onchange=fields;$('v2Repeat').onchange=fields;$('v2Delay').oninput=fields;
 $('v2Refresh').onclick=refresh;
-$('echoReviewedNew').onclick=()=>{
-  selectTab($('v2TabStudio'));$('v2Kind').value='draft';$('v2Format').value='text';$('v2Reviewed').checked=true;
+function startTask(kind,template=null,reviewed=false){
+  selectTab($('v2TabStudio'));
+  $('v2Kind').value=kind;
+  $('v2Format').value=template?.format||(kind==='studio'?'docx':'text');
+  $('v2Title').value=template?.title||'';
+  $('v2Text').value=template?.text||'';
+  $('v2Repeat').value='0';$('v2Delay').value='0';$('v2Memory').value='';
+  $('v2Reviewed').checked=reviewed;
   fields();$('v2Title').focus();$('v2Form').scrollIntoView({block:'start'});
+}
+function selectEchoView(view){
+  for(const button of dialog.querySelectorAll('[data-echo-view]'))button.setAttribute('aria-pressed',String(button.dataset.echoView===view));
+  for(const section of dialog.querySelectorAll('[data-echo-section]'))section.hidden=section.dataset.echoSection!==view;
+  if(view==='files')renderJobs(studioFiles(cachedJobs),$('echoFileList'));
+}
+for(const button of dialog.querySelectorAll('[data-echo-view]'))button.onclick=()=>selectEchoView(button.dataset.echoView);
+for(const button of dialog.querySelectorAll('[data-echo-kind]'))button.onclick=()=>startTask(button.dataset.echoKind);
+$('echoReviewedNew').onclick=()=>startTask('draft',null,true);
+$('echoOpenSpace').onclick=()=>selectTab($('v2TabSpace'));
+$('echoOpenAgents').onclick=()=>{dialog.close();$('openAgentTeam').click();};
+$('echoAskForm').onsubmit=e=>{
+  e.preventDefault();
+  const text=$('echoAsk').value.trim();if(!text)return;
+  const event=new CustomEvent('athena-echo-ask',{cancelable:true,detail:{text,research:$('echoAskWatch').checked}});
+  if(window.dispatchEvent(event)){$('echoAsk').value='';dialog.close();}
 };
+let character='gold';
+try{character=echoStyle(localStorage.getItem('athena-echo-style'));}catch{}
+$('echoStyle').value=character;$('echoHero').dataset.echoStyle=character;
+$('echoStyle').onchange=()=>{
+  const style=echoStyle($('echoStyle').value);
+  $('echoHero').dataset.echoStyle=style;
+  try{localStorage.setItem('athena-echo-style',style);}catch{}
+};
+function renderSpace(){
+  const query=$('spaceSearch').value,filter=$('spaceFilter').value;
+  const files=studioFiles(cachedJobs,query,filter),projects=spaceProjects(cachedProjects,query);
+  const showDocs=filter!=='projects',showProjects=['all','projects'].includes(filter);
+  $('spaceDocuments').hidden=!showDocs;$('spaceProjectsSection').hidden=!showProjects;
+  $('spaceCounts').textContent=(showDocs?files.length+' document'+(files.length===1?'':'s'):'')+(showDocs&&showProjects?' · ':'')+
+    (showProjects?(cachedProjects===null?'Loading projects…':projects.length+' project'+(projects.length===1?'':'s')):'');
+  if(showDocs)renderJobs(files,$('spaceFiles'));
+  if(showProjects){
+    const root=$('spaceProjects');
+    if(changed(root,[cachedProjects===null,projects])){
+      root.replaceChildren();
+      if(!projects.length)root.append(node('p',cachedProjects===null?'Loading projects…':'No matching projects.'));
+      for(const p of projects){
+        const row=node('button','');row.type='button';row.className='space-project';
+        row.append(node('span',p.icon||'▣'),node('strong',p.name),node('small',Number(p.chats||0)+' chats'));
+        row.onclick=()=>{dialog.close();window.dispatchEvent(new CustomEvent('athena-space-project',{detail:{id:p.id}}));};
+        root.append(row);
+      }
+    }
+  }
+}
+async function loadSpaceProjects(){
+  const request=++projectFetch;
+  try{
+    const data=await api('projects');
+    if(request!==projectFetch||!dialog.open)return;
+    cachedProjects=Array.isArray(data)?data:[];
+    if(dialog.dataset.workspaceTab==='v2TabSpace')renderSpace();
+  }catch(e){
+    if(request!==projectFetch||!dialog.open)return;
+    cachedProjects=[];renderSpace();message('Projects: '+e.message);
+  }
+}
+$('spaceSearch').oninput=renderSpace;$('spaceFilter').onchange=renderSpace;
+$('spaceCreate').onclick=()=>startTask('studio');
+for(const button of dialog.querySelectorAll('[data-space-template]'))button.onclick=()=>startTask('studio',SPACE_TEMPLATES[button.dataset.spaceTemplate]);
+$('spaceNewProject').onclick=()=>{dialog.close();window.dispatchEvent(new CustomEvent('athena-space-project',{detail:{id:null}}));};
 async function setGuard(){
   setting=true;
   try{await api('v2/guard','POST',{protect:$('v2Protect').checked,discord_guard:$('v2Discord').checked,mode:$('v2Mode').value,games:$('v2Games').value.split('\n').map(x=>x.trim()).filter(Boolean),disk_reserve:Number($('v2Reserve').value),model_cap:Number($('v2Cap').value)});guardDirty=false;message('GameGuard preference saved.');}
@@ -212,7 +299,7 @@ $('v2Form').onsubmit=async e=>{
       memory:$('v2Repeat').value==='0'?'':$('v2Memory').value,reviewed:kind==='draft'&&$('v2Reviewed').checked});
     const job=result.job;
     message(result.profile?'Persistent Echo created. GameGuard controls its runs.':job?.download?'Document created. Download it below.':job?.reason||job?.result?.message||'Task saved; check its status.');
-    $('v2Text').value='';selectTab($(!result.profile&&['studio','draft'].includes(kind)?'v2TabStudio':'v2TabEcho'));await refresh();
+    $('v2Text').value='';selectEchoView('activity');selectTab($(!result.profile&&['studio','draft'].includes(kind)?'v2TabStudio':'v2TabEcho'));await refresh();
   }catch(e){message(e.message);}
   finally{submitting=false;$('v2Submit').disabled=false;}
 };
@@ -282,7 +369,8 @@ function renderDay(day){
     $('echoWatch').value=o.watch||'';
   }
 }
-$('echoRefresh').onclick=async()=>{try{await api('v2/echo/refresh','POST',{});message('Inbox refresh requested.');await refresh();}catch(e){message(e.message);}};
+$('echoRefresh').onclick=refresh;
+$('echoInboxRefresh').onclick=async()=>{try{await api('v2/echo/refresh','POST',{});message('Inbox refresh requested.');await refresh();}catch(e){message(e.message);}};
 for(const id of ['echoOutlook','echoAllAccounts','echoWatch'])$(id).oninput=()=>{echoDirty=true;};
 $('echoSaveConnections').onclick=async()=>{try{await api('v2/echo/outlook','POST',{enabled:$('echoOutlook').checked,all_accounts:$('echoAllAccounts').checked,watch:$('echoWatch').value});echoDirty=false;message('Echo connection preferences saved.');await refresh();}catch(e){message(e.message);}};
 $('echoReminderForm').onsubmit=async e=>{e.preventDefault();try{await api('v2/echo/reminder','POST',{text:$('echoReminderText').value,at:$('echoReminderAt').value});$('echoReminderText').value='';message('Reminder saved.');await refresh();}catch(e){message(e.message);}};

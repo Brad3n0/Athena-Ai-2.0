@@ -9,6 +9,7 @@ const thinking=app.slice(app.indexOf('function splitThinking('),app.indexOf('// 
 // Exercise the real reply function with a deterministic clock, mock DOM and mocked network.
 const harness=new Function('scenario',`return (async()=>{${motion}\n${thinking}\n${source}
 const chat={messages:[{role:"user",content:"hello"}],autoTitle:false};
+const activeBrowserFrames=new WeakMap(), updateResearchPreviews=()=>{}, validBrowserFrame=e=>e.step==='browser_frame';
 const state={chat,mode:"assistant",settings:{},status:{gameguard:{protected:!!scenario.protected}},voice:{},abort:null};
 let clock=1,seq=0;const timers=new Map(),paints=[],saves=[];
 const performance={now:()=>clock},document={hidden:false};
@@ -32,12 +33,13 @@ const speaker={reset(){},feed(){},say(){}},closeApproval=()=>{},sfx=()=>{},brain
 let idx=0;
 const fetch=async url=>url==="/api/models/loaded"?{json:async()=>({unknown:true})}:{ok:true,body:{getReader:()=>({read:async()=>idx<scenario.chunks.length?{value:new TextEncoder().encode(scenario.chunks[idx++]),done:false}:{done:true},cancel:async()=>{},releaseLock(){}})}};
 const reply=await generateReply();
-return {paints,saved:saves[0]===chat,reply:reply.content,error:reply.error||null,cleaned:state.abort===null};
+return {paints,saved:saves[0]===chat,reply:reply.content,error:reply.error||null,cleaned:state.abort===null,frameCleared:!activeBrowserFrames.has(reply),persisted:JSON.stringify(saves)};
 })();`);
 const str="This is a complete response that should appear gradually, not all at once. 😀";
 const token=x=>JSON.stringify({type:"token",content:x});
 const done=JSON.stringify({type:"done",stats:{}});
 const cases=[
+  {name:"browser preview not saved",chunks:[JSON.stringify({type:'research',step:'browser_frame',image:'/9j/SECRETFRAME',url:'https://example.com'})+'\n'+token(str)+'\n'+done],expected:str},
   {name:"single burst",chunks:[token(str)+"\n"+done+"\n"],expected:str},
   {name:"fragmented events / final line",chunks:[token("Hello ").slice(0,8),token("Hello ").slice(8)+"\n"+token("world").slice(0,7),token("world").slice(7)+"\n"+done],expected:"Hello world"},
   {name:"GameGuard",chunks:[token(str)+"\n"+done],protected:true,expected:str},
@@ -53,7 +55,7 @@ for(const c of cases)test(c.name,async()=>{
   const r=await harness(c);
   const unique=new Set(r.paints.filter(x=>x.streaming&&x.text).map(x=>x.text));
   assert.equal(r.reply,c.expected);
-  assert.ok(r.saved&&r.cleaned);
+  assert.ok(r.saved&&r.cleaned&&r.frameCleared);assert.ok(!r.persisted.includes('SECRETFRAME'));
   if(c.name==="empty reply")assert.ok(r.error);else if(c.interrupted)assert.match(r.error,/Connection ended/);else assert.equal(r.error,null);
   if(!c.reduced&&!c.switch&&!c.interrupted&&c.name!=="empty reply")assert.ok(unique.size>1);
   if(c.rebuild)assert.ok(r.paints.some(x=>x.rebound));

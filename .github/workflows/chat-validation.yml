@@ -18,7 +18,7 @@ jobs:
         with:
           node-version: '22'
       - name: Run chat tests in Node
-        run: node --test tests/test_v2_motion.mjs tests/test_chat_rendering.mjs tests/test_chat_stream_integration.mjs tests/test_help_guide.mjs tests/test_diagram_studio.mjs tests/test_source_icons.mjs tests/test_sidebar_pins.mjs tests/test_agent_team.mjs
+        run: node --test tests/test_v2_motion.mjs tests/test_chat_rendering.mjs tests/test_chat_stream_integration.mjs tests/test_help_guide.mjs tests/test_diagram_studio.mjs tests/test_source_icons.mjs tests/test_sidebar_pins.mjs tests/test_agent_team.mjs tests/test_workspace_hub.mjs
       - name: Parse app JavaScript
         run: node --check static/app.js
       - name: Install Chromium browser test dependency

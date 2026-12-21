@@ -129,6 +129,8 @@ class ResearchView:
         self.host_cache = {}
         self.actions = []
         self.on_action = None
+        self.on_frame = None
+        self.last_frame = 0.0
         self.sequence = 0
         self.steam = False
         self.closed = False
@@ -148,6 +150,23 @@ class ResearchView:
                 self.on_action(row)
             except RuntimeError:
                 pass  # request loop has already closed
+
+    def _preview(self, page):
+        """Capture only the isolated browser viewport; never the desktop or personal browser.
+        Preview failures do not interfere with research, and no frames are written to disk.
+        """
+        if not self.on_frame or self.closed or time.monotonic() - self.last_frame < 1.0:
+            return
+        self.last_frame = time.monotonic()
+        try:
+            url = page.url
+            if urlparse(url).scheme not in ("http", "https"):
+                return
+            image = page.screenshot(type="jpeg", quality=35, scale="css", timeout=2500)
+            if isinstance(image, bytes) and 0 < len(image) <= 150000:
+                self.on_frame({"image": base64.b64encode(image).decode("ascii"), "url": url[:400]})
+        except Exception:
+            pass  # A missed preview must not stop the task.
 
     def _route(self, route):
         """Block unsafe schemes, local network destinations and non-public navigations."""
@@ -241,6 +260,7 @@ class ResearchView:
                     page.wait_for_timeout(90)
             self._record("scroll", page.url)
             page.wait_for_timeout(420 if self.headless else 540)
+            self._preview(page)
 
     def _steam_search(self):
         """Read actual public Steam store listings; no account, purchases or downloads."""
@@ -350,6 +370,7 @@ class ResearchView:
                                 results.mouse.move(box["x"]+box["width"]/2, box["y"]+box["height"]/2, steps=20)
                                 self._record("move_pointer", target)
                         results.wait_for_timeout(300)
+                        self._preview(results)
                         with self.context.expect_page(timeout=5500) as popup:
                             a.click(modifiers=["ControlOrMeta"], timeout=3500)
                         page = popup.value
@@ -389,6 +410,7 @@ class ResearchView:
             page.close()
             return None
         self._record("read_page", page.url)
+        self._preview(page)
         self._scroll(page, 3)
         result = page.evaluate("""() => ({url:location.href,title:document.title,
            content:(document.querySelector('article,main')||document.body)?.innerText.slice(0,12000)||''})""")

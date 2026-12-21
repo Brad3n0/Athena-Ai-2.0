@@ -34,6 +34,7 @@ try{
       const messagesEl=$('#messages'), noop=()=>{}, escapeHtml=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
       const ICONS={},pdfFiles=new Set(),logoSvg=()=>'',markLast=noop,scrollBottom=noop,renderMessages=noop,currentModel=()=>'mock-model',statusKind=()=>'chat',updateComposerButtons=noop,motionOff=()=>false;
       const speaker={reset:noop,feed:noop,say:noop},closeApproval=noop,sfx=noop,brainSignal=noop,toast=noop,canvasForChat=()=>null,refreshLoaded=noop,refreshDeckBadge=noop,smartTitle=noop,learnFrom=noop,applyCanvasReply=noop,autoPreview=noop,renderModelButton=noop,researchEvent=noop,stepText=noop,askApproval=noop,handleToolEvent=noop,fmtTime=()=>'',shownModel=x=>x,typingHtml=()=>'<span>Thinking</span>',hydrateStudy=noop,hydrateGraphs=noop,thinkingNow=()=>'',stepHtml=noop;
+      const activeBrowserFrames=new WeakMap(), updateResearchPreviews=noop, validBrowserFrame=()=>false;
       let saved=null;const saveChat=async c=>{saved=c;};
       const summaryFor=()=>null;
       const answer='Athena is responding normally, one character at a time. 😀';

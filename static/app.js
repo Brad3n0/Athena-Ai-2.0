@@ -3,11 +3,12 @@ import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=research6';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js?v=2';
-import { installSidebarPins } from './sidebar_pins.mjs?v=1';
+import { validBrowserFrame, setBrowserPreview } from './browser_preview.mjs?v=1';
+import { installSidebarPins } from './sidebar_pins.mjs?v=2';
 import { installAthenaHub } from './athena_hub.mjs?v=1';
 import { updateMessageParts, toolOutcome } from './v2_message_parts.mjs?v=1';
-import { startTeam, applyAgentEvent, applyAgentAction, finishTeam, agentTeamHtml, agentWorkspaceHtml, applyAgentBrowserEvent } from './agent_team.mjs?v=4';
-import { installHelp } from './help_guide.mjs?v=14';
+import { startTeam, applyAgentEvent, applyAgentAction, finishTeam, agentTeamHtml, agentWorkspaceHtml, applyAgentBrowserEvent } from './agent_team.mjs?v=5';
+import { installHelp } from './help_guide.mjs?v=15';
 import { installLearningPaths } from './learning_paths.js?v=1';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js?v=violet6';
 import { VoiceOrb } from './orb.js';
@@ -1463,6 +1464,7 @@ function updateAssistantEl(el, m, displayParts = null) {
   contentEl._athenaHadAnswer=!!content;
   const streamingChanged=contentEl._athenaStreaming!==!!m.streaming;
   const changed=updateMessageParts(contentEl,parts);
+  if(m.research)updateResearchPreviews(m,el);
   contentEl._athenaStreaming=!!m.streaming;
   if(changed.has('answer')||streamingChanged){
     if (answerHtml.includes('study-widget')) hydrateStudy(el, !!m.streaming);
@@ -1675,10 +1677,21 @@ function fmtDuration(s) {
 // ------------------------------------------------------------ sending
 const input = $('#input');
 var agentMonitorMessage=null, agentMonitorRole='all';
+// A WeakMap keeps previews transient; never add a screenshot to saved conversations.
+const activeBrowserFrames=new WeakMap();
+function updateResearchPreviews(message,el=null){
+  const frame=message.streaming?activeBrowserFrames.get(message):null;
+  if(el)setBrowserPreview(el.querySelector('.research-browser-preview'),frame);
+  if(agentMonitorMessage===message){
+    const preview=$('#agentBrowserPreview');
+    setBrowserPreview(preview,(agentMonitorRole==='all'||agentMonitorRole==='lead')?frame:null);
+  }
+}
 function refreshAgentMonitor(){
   const dlg=$('#agentMonitorDlg');
   if(!dlg?.open||!agentMonitorMessage?.agents)return;
   const body=$('#agentMonitorBody'), m=agentMonitorMessage;
+  updateResearchPreviews(m);
   const key=[m.agents.revision||0,!!m.streaming,agentMonitorRole].join(':');
   if(body._agentTeam===m.agents&&body._agentKey===key)return;
   body._agentTeam=m.agents;body._agentKey=key;
@@ -1701,7 +1714,7 @@ function showAgentMonitor(message){
 }
 $('#agentMonitorClose').onclick=()=>$('#agentMonitorDlg').close();
 $('#agentMonitorStop').onclick=()=>{if(agentMonitorMessage?.streaming)stopGenerating();};
-$('#agentMonitorDlg').addEventListener('close',()=>{agentMonitorMessage=null;});
+$('#agentMonitorDlg').addEventListener('close',()=>{agentMonitorMessage=null;setBrowserPreview($('#agentBrowserPreview'),null);});
 $('#agentMonitorBody').addEventListener('click',e=>{
   const b=e.target.closest('[data-monitor-role]');
   if(b){agentMonitorRole=b.dataset.monitorRole;refreshAgentMonitor();}
@@ -2194,9 +2207,19 @@ async function generateReply({ voice = false, model = null, route = null, think 
         } else if (ev.type === 'agent_action') {
           applyAgentAction(reply.agents,ev);
         } else if (ev.type === 'research') {
-          reply.research ||= { steps: [], started: Date.now() };
-          researchEvent(reply.research, ev);
-          if(reply.agents)applyAgentBrowserEvent(reply.agents,ev);
+          if(ev.step==='browser_frame'){
+            if(validBrowserFrame(ev)){
+              activeBrowserFrames.set(reply,{image:ev.image,url:String(ev.url||'').slice(0,400)});
+              updateResearchPreviews(reply,liveElement());
+            }
+          }else{
+            reply.research ||= { steps: [], started: Date.now() };
+            researchEvent(reply.research, ev);
+            if(reply.agents)applyAgentBrowserEvent(reply.agents,ev);
+            if(ev.step==='browser_action'&&ev.action?.action==='close_browser'){
+              activeBrowserFrames.delete(reply);updateResearchPreviews(reply,liveElement());
+            }
+          }
         } else if (ev.type === 'thinking') {
           if (!thinkStart) thinkStart = Date.now();
           reply.thinking += ev.content;
@@ -2253,6 +2276,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
     if(!receivedDone&&abort.signal.aborted&&reply.content)reply.stopped=true;
     if (!voice && completed && reply.content) sfx('done');
     reply.streaming = false;
+    activeBrowserFrames.delete(reply);
     delete reply.hint;
     if (!reply.thinking) delete reply.thinking;
     if (reply.research) reply.research.secs = Math.round((Date.now() - reply.research.started) / 1000);
@@ -2350,7 +2374,7 @@ function researchHtml(m, el) {
   }).join('');
   const pct = live ? Math.min(92, 8 + reads.filter((x) => x.status !== 'reading').length * 8) : 100;
   const localRows = r.mode==='offline' ? (r.reason ? `<li class="plan">${escapeHtml(r.reason)}</li>` : '') + (r.sources||[]).map(s=>`<li><span class="ok">✓</span><span>[${s.n}] ${escapeHtml(s.title)} <span class="muted small">· ${s.kind==='document'?'Indexed document':'Saved research'}${s.date?' · '+escapeHtml(s.date):''}</span></span></li>`).join('') : '';
-  return `<details class="research-box"${open ? ' open' : ''}${m.streaming ? '' : ' data-done="1"'}><summary>🔭 ${label}</summary>${m.streaming ? `<div class="rbar"><i style="width:${pct}%"></i></div>` : ''}<ol class="rsteps">${r.browser?'<li class="plan">'+escapeHtml(r.browser)+(r.browserActions?.length?'<div class="muted small">'+r.browserActions.slice(-8).map(a=>escapeHtml(({open_browser:'Opened browser',open_tab:'Opened tab',navigate:'Navigating',move_pointer:'Moved gold cursor',search:'Searched',click_link:'Clicked link',read_page:'Reading',scroll:'Scrolled',close_browser:'Closed browser'})[a.action]||a.action)+': '+escapeHtml(a.detail)).join('<div></div>')+'</div>':'')+'</li>':''}${rows}${localRows}</ol></details>`;
+  return `<details class="research-box"${open ? ' open' : ''}${m.streaming ? '' : ' data-done="1"'}><summary>🔭 ${label}</summary>${m.streaming ? `<div class="rbar"><i style="width:${pct}%"></i></div><figure class="research-browser-preview" hidden><figcaption><span>Live browser preview</span><small data-preview-label></small></figcaption><img alt="Current public research browser viewport"></figure>` : ''}<ol class="rsteps">${r.browser?'<li class="plan">'+escapeHtml(r.browser)+(r.browserActions?.length?'<div class="muted small">'+r.browserActions.slice(-8).map(a=>escapeHtml(({open_browser:'Opened browser',open_tab:'Opened tab',navigate:'Navigating',move_pointer:'Moved gold cursor',search:'Searched',click_link:'Clicked link',read_page:'Reading',scroll:'Scrolled',close_browser:'Closed browser'})[a.action]||a.action)+': '+escapeHtml(a.detail)).join('<div></div>')+'</div>':'')+'</li>':''}${rows}${localRows}</ol></details>`;
 }
 
 function setResearch(on) {
@@ -2791,7 +2815,7 @@ function handleToolEvent(ev) {
     api('/api/workspace/open', json('POST', { path: state.chat.workspace.path })).then((info) => { state.chat.workspace = info; renderWorkspaceChip(); }).catch(() => {});
   }
   if (ev.name === 'queue_studio_document' && ev.result?.status === 'queued') {
-    toast('Studio document queued', '', {ms: 15000, action: {label:'Open Studio', fn:()=>$('#openV2')?.click()}});
+    toast('Studio document queued', '', {ms: 15000, action: {label:'Open Studio', fn:()=>{$('#openV2')?.click();$('#v2TabStudio')?.click();}}});
   }
   if (ev.name === 'work_on_myself' && ev.result?.open_self) state.openSelfAfter = ev.result.request || 'Go ahead and make that change to yourself.';
   if (ev.name === 'restart_athena' && ev.result?.restarting) {
@@ -4776,6 +4800,30 @@ $('#projectList').onclick = (e) => {
   if (act === 'exit') { setProject(null); newChat(); }
 };
 
+// Space uses the usual project handlers and never constructs a new project from a file path.
+window.addEventListener('athena-echo-ask',e=>{
+  const text=e.detail?.text;
+  if(typeof text!=='string'||!text.trim()||text.length>4000){e.preventDefault();return;}
+  if(state.abort){e.preventDefault();toast('Finish or stop the current response before asking Echo.');return;}
+  // Restore the existing assistant route and normal tool approvals; no extra model.
+  setTimeout(async()=>{
+    if(state.abort)return;
+    try{
+      if(state.mode!=='assistant')await switchMode('assistant');
+      newChat();
+      await sendMessage(text,{research:!!e.detail.research});
+    }catch(err){toast(err.message||'Could not open the Echo chat.','error');}
+  },0);
+});
+window.addEventListener('athena-space-project',async e=>{
+  const id=e.detail?.id;
+  if(id===null){await openProjectEditor(null);return;}
+  if(typeof id!=='string')return;
+  if(state.abort){toast('Finish or stop the current response before opening a project.');return;}
+  await loadProjects();
+  if(!state.projects.some(p=>p.id===id)){toast('This project is no longer available.');return;}
+  setProject(id);newChat();
+});
 const projEdit = { id: null, files: [] };
 async function openProjectEditor(id) {
   projEdit.id = id;
@@ -5522,6 +5570,7 @@ document.addEventListener('click', e=>{
   if(!e.target.closest?.('[data-echo-account]'))return;
   document.getElementById('openV2')?.click();
   document.getElementById('v2TabEcho')?.click();
+  document.querySelector('[data-echo-view="customize"]')?.click();
   requestAnimationFrame(()=>document.getElementById('echoAccountHub')?.scrollIntoView({block:'start'}));
 });
 
