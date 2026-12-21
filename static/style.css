@@ -810,7 +810,7 @@ kbd { font-family: var(--mono); font-size: 12px; background: var(--bg-input); bo
 .canvas header .muted { white-space: nowrap; margin-right: 6px; }
 .canvas header .icon-btn.on { color: var(--accent); }
 .canvas .stop-btn { font-size: 12px; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--border); color: var(--text-2); }
-#canvasText { flex: 1; resize: none; border: 0; outline: 0; background: none; color: var(--text); padding: 22px 28px; font: 16px/1.7 Georgia, 'Iowan Old Style', 'Palatino Linotype', serif; tab-size: 4; }
+#canvasText { flex: 1; resize: none; border: 0; outline: 0; background: none; color: var(--text); padding: 22px 28px; font: 16px/1.7 var(--font); tab-size: 4; }
 #canvasText::selection { background: rgba(var(--accent-rgb), .35); }
 #canvasText.flash { animation: canvasFlash 1.2s ease; }
 @keyframes canvasFlash { 0% { background: rgba(var(--accent-rgb), .10); } 100% { background: transparent; } }
@@ -836,7 +836,7 @@ kbd { font-family: var(--mono); font-size: 12px; background: var(--bg-input); bo
 .canvas-report .rp-sents b { color: #f87171; margin-right: 4px; }
 .canvas-report .rp-hl { font-size: 12px; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--border); background: none; color: var(--text-2); }
 .canvas-report .rp-hl:hover { border-color: var(--accent); color: var(--text); }
-.canvas-hl { flex: 1; overflow-y: auto; padding: 22px 28px; font: 16px/1.7 Georgia, 'Iowan Old Style', 'Palatino Linotype', serif; color: var(--text); cursor: text; }
+.canvas-hl { flex: 1; overflow-y: auto; padding: 22px 28px; font: 16px/1.7 var(--font); color: var(--text); cursor: text; }
 .canvas-hl .hl-body { white-space: pre-wrap; word-wrap: break-word; }
 .canvas-hl .hl-legend { font: 12.5px/1.6 system-ui, sans-serif; color: var(--text-2); margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
 .canvas-hl mark { color: inherit; border-radius: 3px; padding: 1px 0; }
@@ -947,11 +947,9 @@ pre.diff .d-file { color: var(--text-3); font-weight: 600; }
 @media (max-width: 520px) { #canvasWords { display: none; } .canvas header .icon-btn { width: 32px; } }
 
 /* ================= Aesthetic touches ================= */
-/* Greek serif (Cinzel, bundled for offline use) for the name and headings */
-@font-face { font-family: 'Cinzel'; font-style: normal; font-weight: 500; font-display: swap; src: url('vendor/cinzel/cinzel-latin-500-normal.woff2') format('woff2'); }
-@font-face { font-family: 'Cinzel'; font-style: normal; font-weight: 700; font-display: swap; src: url('vendor/cinzel/cinzel-latin-700-normal.woff2') format('woff2'); }
+/* One system UI typeface in every Athena panel and both layouts. */
 .brand > span:last-child, .welcome h1, .drawer h2, .settings header h2, .lock-title, .wizard h2 {
-  font-family: 'Cinzel', Georgia, serif; letter-spacing: .03em;
+  font-family: var(--font); letter-spacing: 0;
 }
 .brand > span:last-child { font-weight: 700; font-size: 17px; }
 .welcome h1 { font-weight: 500; font-size: 30px; }
@@ -1315,7 +1313,7 @@ dialog::backdrop { transition: background-color .22s ease, backdrop-filter .22s 
 
 /* ------------------------------------------------ 🧠 Athena's Brain: holographic, Jarvis-style */
 .brain-view { --hud: 80,210,255; --hud-text: #e6fbff; --hud-accent: #4fd8ff; position: fixed; inset: 0; z-index: 900; overflow: hidden; color: var(--hud-text); text-shadow: -.5px 0 rgba(255,60,120,.12), .5px 0 rgba(var(--hud),.2);
-  font-family: "Segoe UI", system-ui, sans-serif; letter-spacing: .04em;
+  font-family: var(--font); letter-spacing: .04em;
   background: radial-gradient(ellipse at 50% 45%, rgba(10,60,90,.55), rgba(2,8,16,.97) 62%), #01060d;
   animation: brain-in .5s ease-out; }
 .brain-view[hidden] { display: none; }
@@ -1400,7 +1398,7 @@ dialog::backdrop { transition: background-color .22s ease, backdrop-filter .22s 
 .brain-styles button.on { background: rgba(var(--hud),.22); border-color: rgba(var(--hud),.8); box-shadow: 0 0 10px rgba(var(--hud),.35); }
 .brain-head { pointer-events: auto; }
 .brain-view[data-style="constellation"] .brain-scan, .brain-view[data-style="armillary"] .brain-scan { opacity: .12; }
-.brain-view[data-style="constellation"] .brain-title, .brain-view[data-style="armillary"] .brain-title { font-family: Cinzel, "Trajan Pro", Georgia, serif; animation: none; }
+.brain-view[data-style="constellation"] .brain-title, .brain-view[data-style="armillary"] .brain-title { font-family: var(--font); animation: none; }
 
 .brain-hud { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .brain-view:not(.brain-3d) .brain-hud { display: none; }

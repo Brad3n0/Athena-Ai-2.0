@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Athena AI Guide</title>
 <link rel="icon" href="logo.svg" type="image/svg+xml" />
-<style>@font-face { font-family: "Cinzel"; font-weight: 700; font-display: swap; src: url("vendor/cinzel/cinzel-latin-700-normal.woff2") format("woff2"); }
+<style>
 :root {
   --ground: #faf7ef; --panel: #ffffff; --ink: #1b2130; --ink-2: #4a5366; --ink-3: #7b8397;
   --gold: #a8760c; --gold-soft: rgba(168, 118, 12, .10); --gold-line: rgba(168, 118, 12, .28);
   --rule: #e7e1d2; --logo-1: #d8a52a; --logo-2: #9c6d0a;
-  --display: "Cinzel", "Trajan Pro", Georgia, serif;
-  --body: "Alegreya Sans", "Segoe UI", system-ui, sans-serif;
+  --body: ui-sans-serif, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --display: var(--body);
   --mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) {
@@ -31,7 +31,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); font: 17px/1.5 v
 .wrap { max-width: 1120px; margin: 0 auto; padding-inline: 20px; padding-block: 40px 64px; }
 header { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; align-items: center; }
 header svg { width: 58px; height: 58px; grid-row: span 2; }
-h1 { font: 700 clamp(30px, 5vw, 44px)/1.05 var(--display); letter-spacing: .04em; margin: 0; text-wrap: balance; }
+h1 { font: 700 clamp(30px, 5vw, 44px)/1.05 var(--display); letter-spacing: -.02em; margin: 0; text-wrap: balance; }
 .lede { margin: 0; color: var(--ink-2); max-width: 62ch; }
 .tools { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 2; background: var(--ground);
   display: flex; flex-direction: column; gap: 12px; padding-block: 18px 14px; margin-top: 22px; border-bottom: 1px solid var(--rule); }

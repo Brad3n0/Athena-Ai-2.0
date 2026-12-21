@@ -32,6 +32,18 @@ try{
  await page.waitForFunction(()=>document.documentElement.dataset.bootReady==='true',{},{timeout:15000}).catch(e=>{throw Error('Full startup failed: '+errors.join('; ')+' '+e.message);});
  await page.waitForFunction(()=>document.querySelector('#chatList').textContent.includes('Saved Florida history'));
  assert.equal(await page.locator('html').getAttribute('data-layout'),'unified');
+ const headingFonts=await page.evaluate(()=>{
+   const root=document.documentElement, prior=root.dataset.layout;
+   const selectors=['.brand > span:last-child','#v2WorkspaceTitle','.settings header h2','.drawer h2','.brain-title','#canvasText'];
+   const results=[];
+   for(const layout of ['unified','classic']){
+     root.dataset.layout=layout;
+     results.push({layout,body:getComputedStyle(document.body).fontFamily,fonts:selectors.map(sel=>{const node=document.querySelector(sel);return node?getComputedStyle(node).fontFamily:null;})});
+   }
+   root.dataset.layout=prior;
+   return results;
+ });
+ for(const result of headingFonts)for(const f of result.fonts.filter(Boolean))assert.equal(f,result.body,result.layout+' interface font');
  assert.equal(await page.locator('link[href^="polish.css"]').count(),1);
  assert.equal(await page.locator('.topbar #sidebarPerfMode').count(),1);
  assert.equal(await page.locator('.sidebar #sidebarPerfMode').count(),0);
