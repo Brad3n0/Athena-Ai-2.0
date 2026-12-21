@@ -5,6 +5,7 @@ import asyncio
 import base64
 import concurrent.futures
 import ipaddress
+import math
 import re
 import socket
 import subprocess
@@ -113,7 +114,7 @@ class ResearchView:
     Playwright runs on its own single worker thread so Windows ASGI event loops
     don't need to support subprocesses. Browser input belongs only to this context.
     """
-    PREVIEW_INTERVAL = .12  # Up to eight fresh viewport frames per second, only during active watch.
+    PREVIEW_INTERVAL = 1 / 12  # Bound actual live frames to 12 FPS, only during watched browsing.
     YOUTUBE_DEMO_URL = "https://www.youtube.com/results?search_query=pc+gaming"
     MAX_RESULTS_TABS = 3
     MAX_SOURCE_TABS = 3
@@ -146,7 +147,14 @@ class ResearchView:
         self.noca = None
         self.noca_retired = None
         self.noca_executor = None
+        self.noca_scroll_seconds = 0.0
         self.pointer_positions = {}
+        self.last_pointer = None
+        self.preview_page = None
+        self.preview_session = None
+        self.preview_generation = 0
+        self.preview_started = 0.0
+        self.preview_last_seen = 0.0
 
     async def _call(self, func, *args):
         if self.closed:
@@ -166,17 +174,91 @@ class ResearchView:
             except RuntimeError:
                 pass  # request loop has already closed
 
+    def _stop_screencast(self):
+        """Retire the old tab's live stream before switching to another tab."""
+        self.preview_generation += 1
+        session, self.preview_session = self.preview_session, None
+        self.preview_page = None
+        self.preview_last_seen = 0.0
+        if session:
+            try:
+                session.send("Page.stopScreencast")
+            except Exception:
+                pass
+            try:
+                session.detach()
+            except Exception:
+                pass
+
+    def _start_screencast(self, page):
+        self._stop_screencast()
+        self.preview_page = page
+        self.preview_started = time.monotonic()
+        self.last_frame = 0.0
+        session = None
+        try:
+            session = page.context.new_cdp_session(page)
+            self.preview_session = session
+            generation = self.preview_generation
+            actor = self.agent_id
+
+            def frame_received(event):
+                # Acknowledge every real Chromium frame, even when dropping it.
+                # No frame can arrive under a different agent/tab's identity.
+                try:
+                    session.send("Page.screencastFrameAck", {"sessionId":event["sessionId"]})
+                except Exception:
+                    return
+                if (self.closed or not self.on_frame or self.preview_session is not session
+                        or generation != self.preview_generation):
+                    return
+                now = time.monotonic()
+                try:
+                    data, url = event.get("data"), page.url
+                    if (not isinstance(data,str) or not data.startswith("/9j/")
+                            or len(data) > 200000 or urlparse(url).scheme not in ("http", "https")):
+                        return
+                    self.preview_last_seen = now
+                    if now - self.last_frame < self.PREVIEW_INTERVAL:
+                        return
+                    self.last_frame = now
+                    self.on_frame({"image":data,"url":url[:400],"agent_id":actor})
+                except Exception:
+                    pass  # Never let an optional preview interrupt browser input.
+
+            session.on("Page.screencastFrame", frame_received)
+            session.send("Page.startScreencast", {"format":"jpeg","quality":42,
+                "maxWidth":1100,"maxHeight":720,"everyNthFrame":2})
+        except Exception:
+            # Browsers without screencast support use the existing viewport
+            # screenshot path. Never fabricate or interpolate page content.
+            self.preview_session = None
+            if session:
+                try:
+                    session.detach()
+                except Exception:
+                    pass
+
     def _preview(self, page):
-        """Capture only the isolated browser viewport; never the desktop or personal browser.
-        Preview failures do not interfere with research, and no frames are written to disk.
+        """Stream real viewport frames without blocking pointer/NOCA actions.
+        If Chromium cannot stream, capture bounded JPEG viewport screenshots.
         """
-        if not self.on_frame or self.closed or time.monotonic() - self.last_frame < self.PREVIEW_INTERVAL:
+        if not self.on_frame or self.closed:
             return
-        self.last_frame = time.monotonic()
         try:
             url = page.url
             if urlparse(url).scheme not in ("http", "https"):
                 return
+            now = time.monotonic()
+            if not self.headless:
+                if self.preview_page is not page:
+                    self._start_screencast(page)
+                    now = time.monotonic()
+                if self.preview_session and now - max(self.preview_started, self.preview_last_seen) < .65:
+                    return
+            if now - self.last_frame < self.PREVIEW_INTERVAL:
+                return
+            self.last_frame = now
             image = page.screenshot(type="jpeg", quality=35, scale="css", timeout=2500)
             if isinstance(image, bytes) and 0 < len(image) <= 150000:
                 self.on_frame({"image": base64.b64encode(image).decode("ascii"), "url": url[:400], "agent_id": self.agent_id})
@@ -288,6 +370,7 @@ class ResearchView:
     def _new_search_tab(self):
         if self.search_tabs and self.search_tabs[-1].url == "about:blank":
             return self.search_tabs[-1]
+        self._stop_screencast()
         page = self.context.new_page()
         self.search_tabs.append(page)
         if len(self.search_tabs) > self.MAX_RESULTS_TABS:
@@ -376,24 +459,75 @@ class ResearchView:
                     raise RuntimeError("NOCA navigation could not be verified.")
         page.goto(url, wait_until="domcontentloaded")
 
+    def _settle(self, page, milliseconds, guard=None):
+        """Keep visible frames flowing during brief settling; stay cancellable."""
+        remaining = milliseconds
+        while remaining > 0:
+            if guard:
+                guard()
+            if self.closed:
+                raise RuntimeError("Browser session stopped.")
+            tick = min(35, remaining)
+            page.wait_for_timeout(tick)
+            self._preview(page)
+            remaining -= tick
+
     def _move_pointer(self, page, x, y, guard=None, steps=18):
+        if self.closed:
+            raise RuntimeError("Browser session stopped.")
+        if guard:
+            guard()
         if not self.on_frame or self.headless:
             page.mouse.move(x, y, steps=steps)
         else:
-            # Track the actual pointer position per tab; don't jump back to an
-            # artificial origin on every scroll. Ease real pointer events.
-            x0, y0 = self.pointer_positions.get(page, (10, 10))
-            for i in range(1, 13):
+            # Start where the real pointer last was, including after tab switches.
+            # Scale duration to travel distance and use real browser pointer events.
+            self._preview(page)
+            x0, y0 = self.last_pointer or self.pointer_positions.get(page, (10, 10))
+            travel = math.hypot(x-x0, y-y0)
+            steps = max(5, min(27, round(travel / 24)))
+            if travel < 2:
+                steps = 1
+            for i in range(1, steps+1):
                 if guard:
                     guard()
                 if self.closed:
-                    return
-                f = i / 12
+                    raise RuntimeError("Browser session stopped.")
+                f = i / steps
                 eased = f*f*(3-2*f)
-                page.mouse.move(x0+(x-x0)*eased, y0+(y-y0)*eased)
-                page.wait_for_timeout(24)
-                self._preview(page)
-        self.pointer_positions[page] = (x, y)
+                xx, yy = x0+(x-x0)*eased, y0+(y-y0)*eased
+                page.mouse.move(xx, yy)
+                self.last_pointer = (xx, yy)
+                if i != steps:
+                    page.wait_for_timeout(16)
+                    self._preview(page)
+            self._preview(page)
+        self.last_pointer = self.pointer_positions[page] = (x, y)
+
+    def _reveal_link(self, page, anchor, guard=None):
+        if guard:
+            guard()
+        if not self.headless and self.on_frame:
+            # The link is already grounded to a real observed result. Let Chromium
+            # smoothly align it rather than instantly jumping to its bounding box.
+            try:
+                moved = anchor.evaluate("""el => {
+                    const r = el.getBoundingClientRect(), pad = 20;
+                    if (r.top >= pad && r.bottom <= innerHeight-pad &&
+                        r.left >= 0 && r.right <= innerWidth) return false;
+                    el.scrollIntoView({behavior:'smooth',block:'center',inline:'nearest'});
+                    return true;
+                }""")
+                if moved is True:
+                    self._settle(page, 280, guard)
+            except Exception:
+                if guard:
+                    guard()
+                if self.closed:
+                    raise RuntimeError("Browser session stopped.")
+        anchor.scroll_into_view_if_needed(timeout=3000)
+        if guard:
+            guard()
 
     def _scroll(self, page, count=2, guard=None):
         size = page.evaluate("({w:innerWidth,h:innerHeight})")
@@ -413,9 +547,29 @@ class ResearchView:
                 if noca_target:
                     before = page.evaluate("window.scrollY")
                     try:
-                        self._noca_call(page, self.noca.scroll_bound, noca_target, page.url,
-                                        min(distance, 1600), guard=guard)
-                        page.wait_for_timeout(250)
+                        distance = min(distance, 1600)
+                        # Two smaller verified controller gestures during active
+                        # watching; keep the same distance and avoid excess state
+                        # requests in unattended or headless work.
+                        watching = bool(self.on_frame and not self.headless)
+                        if watching and self.noca_scroll_seconds > .65:
+                            # A slow controller should not multiply its state
+                            # checks. Use one shorter gesture on the next pass.
+                            parts = (max(1,int(distance*.7)),)
+                        else:
+                            parts = (distance//2, distance-distance//2) if watching else (distance,)
+                        for part in parts:
+                            if guard:
+                                guard()
+                            started = time.monotonic()
+                            self._noca_call(page, self.noca.scroll_bound, noca_target, page.url, part, guard=guard)
+                            self.noca_scroll_seconds = time.monotonic()-started
+                            if len(parts) > 1:
+                                self._settle(page, 45, guard)
+                        if self.on_frame and not self.headless:
+                            self._settle(page, 170, guard)
+                        else:
+                            page.wait_for_timeout(250)
                         after = page.evaluate("window.scrollY")
                         self._record("noca_scroll", "Verified viewport movement" if after > before else "Scroll returned; viewport position unchanged")
                         self._preview(page)
@@ -429,17 +583,29 @@ class ResearchView:
             if self.headless:
                 page.mouse.wheel(0, distance)
             else:
-                for part in (distance//3, distance//3, distance-2*(distance//3)):
+                if self.on_frame:
+                    # Ease wheel input in and out without changing total distance.
+                    positions = [round(distance*(f*f*(3-2*f))) for f in (0,1/6,2/6,3/6,4/6,5/6,1)]
+                    parts = [b-a for a,b in zip(positions,positions[1:])]
+                    delay = 38
+                else:
+                    parts = (distance//3, distance//3, distance-2*(distance//3))
+                    delay = 140
+                for part in parts:
                     if guard:
                         guard()
                     if self.closed:
                         return
-                    page.mouse.wheel(0, part)
-                    page.wait_for_timeout(140)
+                    if part:
+                        page.mouse.wheel(0, part)
+                    page.wait_for_timeout(delay)
                     self._preview(page)
             self._record("scroll", page.url)
-            page.wait_for_timeout(420 if self.headless else 540)
-            self._preview(page)
+            if self.on_frame and not self.headless:
+                self._settle(page, 230, guard)
+            else:
+                page.wait_for_timeout(420 if self.headless else 540)
+                self._preview(page)
 
     def _browse_demo(self, site, guard):
         """Open a known public listing and demonstrate actual viewport scrolling.
@@ -503,6 +669,8 @@ class ResearchView:
         previously unseen result. Only observed URL/title data is returned.
         """
         guard()
+        if self.agent_id != agent_id:
+            self._stop_screencast()
         self.team_site, self.agent_id = site, agent_id
         self.team_target_host = ""
         self._start()
@@ -578,7 +746,7 @@ class ResearchView:
                 try:
                     if site == "public":
                         self.team_target_host = urlparse(target).hostname
-                    anchor.scroll_into_view_if_needed(timeout=3000)
+                    self._reveal_link(page, anchor, guard)
                     box = anchor.bounding_box()
                     if not box:
                         continue
@@ -609,6 +777,7 @@ class ResearchView:
                             finally:
                                 page.keyboard.up(modifier)
                     detail = popup.value
+                    self._stop_screencast()
                     detail.bring_to_front()
                     detail.wait_for_url(lambda u: self._explore_target(site,u),timeout=7000)
                     detail.wait_for_load_state("domcontentloaded", timeout=10000)
@@ -750,7 +919,7 @@ class ResearchView:
                         actual = results.evaluate("(href) => new URL(href, location.href).href", actual)
                         if actual != href or result_url(actual) != target:
                             continue
-                        a.scroll_into_view_if_needed(timeout=3000)
+                        self._reveal_link(results, a)
                         box = None
                         if not self.headless:
                             box = a.bounding_box()
@@ -779,11 +948,13 @@ class ResearchView:
                             else:
                                 a.click(modifiers=["ControlOrMeta"], timeout=3500)
                         page = popup.value
+                        self._stop_screencast()
                         self._record("click_link", target)
                         break
                     except Exception:
                         break
         if page is None:
+            self._stop_screencast()
             page = self.context.new_page()
             self._record("open_tab", target)
             page.bring_to_front()
@@ -826,6 +997,7 @@ class ResearchView:
 
     def _close(self):
         try:
+            self._stop_screencast()
             if self.context:
                 self.context.close()
                 self._record("close_browser", "Research browser closed")

@@ -29,3 +29,5 @@ set ATHENA_REQUIRE_NOCA_TEST=1
 ```
 
 Look for `test_managed_controller_drives_real_browser ... ok`. That test uses a real isolated browser and deterministic page fixture, verifies NOCA navigation and viewport movement, then confirms controller shutdown. A skipped integration test is not a pass.
+
+Watched browsing uses real Chromium viewport frames (up to 12 per second) when supported, smooth pointer paths, and smaller verified NOCA scroll gestures; a slow controller uses shorter single moves instead of multiplying requests. If live viewport streaming is unavailable, bounded JPEG screenshots remain available. NOCA still owns navigation and scrolling; no extra model or personal browser profile is used.

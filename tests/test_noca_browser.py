@@ -140,6 +140,43 @@ class NocaResearchTests(unittest.TestCase):
             view.executor.shutdown()
             if view.noca_executor: view.noca_executor.shutdown()
 
+    def test_visible_scroll_uses_smaller_real_controller_gestures(self):
+        view=ResearchView()
+        view.on_frame=lambda frame:None
+        view.noca=MagicMock()
+        view.noca.bind_target.return_value="athena-tab"
+        page=MagicMock(url="https://example.com/")
+        page.evaluate.side_effect=[{"w":1024,"h":800},0,520]
+        try:
+            with patch.object(view,"_preview"):
+                view._scroll(page,count=1)
+            self.assertEqual([c.args[2] for c in view.noca.scroll_bound.call_args_list],[260,260])
+            page.mouse.wheel.assert_not_called()
+            self.assertEqual(view.actions[-1]["action"],"noca_scroll")
+            self.assertIn("Verified",view.actions[-1]["detail"])
+        finally:
+            view.executor.shutdown()
+            if view.noca_executor:view.noca_executor.shutdown()
+
+    def test_visible_scroll_failure_is_not_replayed(self):
+        view=ResearchView()
+        view.on_frame=lambda frame:None
+        controller=view.noca=MagicMock()
+        controller.bind_target.return_value="athena-tab"
+        controller.scroll_bound.side_effect=[None,NocaError("lost response")]
+        page=MagicMock(url="https://example.com/")
+        page.evaluate.side_effect=[{"w":1024,"h":800},0,520]
+        try:
+            with patch.object(view,"_preview"):
+                with self.assertRaisesRegex(RuntimeError,"could not be verified"):
+                    view._scroll(page,count=1)
+            self.assertEqual(controller.scroll_bound.call_count,2)
+            page.mouse.wheel.assert_not_called()
+            self.assertIs(view.noca_retired,controller)
+        finally:
+            view.executor.shutdown()
+            if view.noca_executor:view.noca_executor.shutdown()
+
     def test_real_navigation_uses_controller_when_bound(self):
         view = ResearchView(headless=True)
         c = view.noca = MagicMock()

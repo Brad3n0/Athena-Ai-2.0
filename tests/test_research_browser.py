@@ -67,7 +67,7 @@ class InteractionTests(unittest.TestCase):
             view.executor.shutdown()
 
     def test_preview_uses_real_viewport_and_is_throttled(self):
-        view=ResearchView()
+        view=ResearchView(headless=True)
         page=MagicMock()
         page.url="https://example.com/"
         page.screenshot.return_value=b"\xff\xd8\xfffixture"
@@ -89,6 +89,66 @@ class InteractionTests(unittest.TestCase):
             page.screenshot.side_effect=RuntimeError("capture unavailable")
             view._preview(page)
             self.assertEqual(len(frames),1)
+        finally:
+            view.executor.shutdown()
+
+    def test_screencast_streams_real_frames_without_blocking_screenshots(self):
+        view=ResearchView()
+        frames=[]
+        view.on_frame=frames.append
+        page=MagicMock()
+        page.url="https://example.com/"
+        session=page.context.new_cdp_session.return_value
+        try:
+            view.agent_id="1"
+            view._preview(page)
+            session.send.assert_called_once_with("Page.startScreencast",{"format":"jpeg","quality":42,
+                "maxWidth":1100,"maxHeight":720,"everyNthFrame":2})
+            callback=session.on.call_args.args[1]
+            callback({"sessionId":1,"data":"/9j/AA=="})
+            callback({"sessionId":2,"data":"/9j/AA=="})
+            self.assertEqual(len(frames),1)
+            self.assertEqual(frames[0]["agent_id"],"1")
+            page.screenshot.assert_not_called()
+            self.assertEqual(sum(c.args[0]=="Page.screencastFrameAck" for c in session.send.call_args_list),2)
+            view._stop_screencast()
+            view.last_frame=0
+            callback({"sessionId":3,"data":"/9j/AA=="})
+            self.assertEqual(len(frames),1) # detached tab cannot republish a stale frame
+            session.detach.assert_called_once()
+        finally:
+            view._stop_screencast()
+            view.executor.shutdown()
+
+    def test_screencast_failing_uses_bounded_screenshot(self):
+        view=ResearchView()
+        frames=[]
+        view.on_frame=frames.append
+        page=MagicMock(url="https://example.com/")
+        page.context.new_cdp_session.side_effect=RuntimeError("not supported")
+        page.screenshot.return_value=b"\xff\xd8\xfffixture"
+        try:
+            view._preview(page)
+            page.screenshot.assert_called_once()
+            self.assertEqual(len(frames),1)
+        finally:
+            view.executor.shutdown()
+
+    def test_pointer_eases_from_last_position_across_tabs(self):
+        view=ResearchView()
+        view.on_frame=lambda frame:None
+        page=MagicMock()
+        view.last_pointer=(100,140)
+        try:
+            with patch.object(view,"_preview"):
+                view._move_pointer(page,700,140)
+            points=[c.args for c in page.mouse.move.call_args_list]
+            self.assertGreater(len(points),15)
+            self.assertGreater(points[0][0],100)
+            self.assertLess(points[0][0],125)
+            self.assertEqual(points[-1],(700,140))
+            self.assertEqual(view.last_pointer,(700,140))
+            self.assertTrue(all(a[0]<b[0] for a,b in zip(points,points[1:])))
         finally:
             view.executor.shutdown()
 
@@ -207,6 +267,22 @@ class RealChromiumFixture(unittest.IsolatedAsyncioTestCase):
         with patch.object(ResearchView,"_route",fixture_route),patch("athena.research_view._public_url",return_value=True):
             try:
                 await view.start()
+                if not view.headless:
+                    frames=[]
+                    view.on_frame=frames.append
+                    # Drive an actual visible Chromium document and verify the
+                    # compositor stream, not just the screenshot fallback.
+                    def exercise_screencast():
+                        page=view.search_tabs[0]
+                        page.goto(target,wait_until="domcontentloaded")
+                        view._preview(page)
+                        page.mouse.move(200,100,steps=10)
+                        view._settle(page,900)
+                        self.assertGreater(view.preview_last_seen,0,"No real Chromium screencast frames received")
+                        self.assertTrue(frames,"No viewport frame delivered")
+                    await view._call(exercise_screencast)
+                    view.on_frame=None
+                    await view._call(view._stop_screencast)
                 rows=await view.search("Sample article")
                 self.assertEqual(rows[0]["url"],target)
                 page=await view.visit(target)

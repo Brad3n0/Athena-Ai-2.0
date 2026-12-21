@@ -24,6 +24,36 @@ const root={hidden:true,querySelector(sel){return sel==='img'?img:label;}};
 setBrowserPreview(root,frame);assert.equal(root.hidden,false);assert.equal(label.textContent,'example.com');assert.match(img.src,/^data:image\/jpeg;base64,/);
 setBrowserPreview(root,null);assert.equal(root.hidden,true);assert.equal(img.src,'');
 setBrowserPreview(root,frame);assert.equal(root.hidden,false);assert.match(img.src,/^data:image\/jpeg;base64,/);
+// A late decode must never flash stale frames after stop or build a queue.
+const decodeResolvers=[];
+globalThis.Image=class {decode(){return new Promise(resolve=>decodeResolvers.push(resolve));}};
+setBrowserPreview(root,null);
+const second={...frame,image:'/9j/Ag=='};
+const third={...frame,image:'/9j/Aw=='};
+setBrowserPreview(root,frame);
+setBrowserPreview(root,second);
+setBrowserPreview(root,third);
+assert.equal(decodeResolvers.length,1);
+assert.equal(img.src,'');
+decodeResolvers.shift()();
+await new Promise(resolve=>setTimeout(resolve,0));
+assert.equal(label.textContent,'example.com');
+assert.equal(decodeResolvers.length,1); // second was dropped, third is newest
+decodeResolvers.shift()();
+await new Promise(resolve=>setTimeout(resolve,0));
+assert.equal(img.src,'data:image/jpeg;base64,'+third.image);
+const otherRole={...frame,url:'https://another.example.com/',agentId:'2',actor:'Research'};
+setBrowserPreview(root,otherRole);
+setBrowserPreview(root,third); // stay on the current role, discard old role decode
+decodeResolvers.shift()();
+await new Promise(resolve=>setTimeout(resolve,0));
+assert.equal(img.src,'data:image/jpeg;base64,'+third.image);
+setBrowserPreview(root,second);
+setBrowserPreview(root,null);
+decodeResolvers.shift()();
+await new Promise(resolve=>setTimeout(resolve,0));
+assert.equal(root.hidden,true);assert.equal(img.src,'');assert.equal(label.textContent,'');
+delete globalThis.Image;
 const html=readFileSync(new URL('../static/index.html',import.meta.url),'utf8');
 for(const id of ['echoActivity','echoFiles','echoCustomize','v2TabSpace','spaceFiles','spaceProjects','agentBrowserPreview'])assert.equal(html.split('id="'+id+'"').length-1,1);
 console.log('Echo status, Space file validation and filtering, templates and safe transient browser preview passed.');
