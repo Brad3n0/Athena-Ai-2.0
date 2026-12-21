@@ -115,6 +115,27 @@ def parse(text, *, team=False):
         return Explore("roblox", tuple(f"Roblox {genre} games" for genre in ROBLOX_GENRES), "Roblox games")
     if research_intent.steam_game_browse(clean) and re.fullmatch(r"(?:browse|explore|scroll(?: through)?|look through|check out) (?:the )?steam(?: store)?(?: and (?:find(?: me)?|recommend) (?:a |some )?(?:good |fun |new |popular )?games?(?: to (?:play|check out|try))?)?", clean, re.I):
         return Explore("steam", STEAM_GENRES, "Steam games")
+    # A team asked to investigate a public fact should not depend on a
+    # local model volunteering a browser tool call. Reuse the independent
+    # browser workflow for natural research questions, not local tasks.
+    if team:
+        question = re.fullmatch(
+            r"(?:find out )?((?:where|what|who|when|why|how|whether) "
+            r"[^\n]+)", clean, re.I)
+        explicit = re.fullmatch(
+            r"(?:research(?: online)?(?: about| on)?|look up(?: online)?|"
+            r"search(?: online)? for|tell me about) (.+)", clean, re.I)
+        topic = (question or explicit)
+        if topic:
+            query = topic[1].strip()
+            # No private context, arbitrary destinations, arithmetic, code
+            # or project instructions. Keep the original public topic intact.
+            if (_safe_search_topic(query) and re.search(r"[a-z]", query, re.I)
+                    and not re.search(
+                        r"[=+*<>\[\]{}]|\b(?:me|your|yours|you|we|this|that|these|those|"
+                        r"local files?|workspace|project files?|source code|the bug|"
+                        r"the answer|the result)\b", query, re.I)):
+                return Explore("public", (query,), query)
     return None
 
 
@@ -237,3 +258,4 @@ def order_candidates(candidates, query, assignment, recently_seen):
 
 def markdown_title(title):
     return re.sub(r"[\[\]<>*_`\r\n]", " ", str(title))[:150].strip()
+

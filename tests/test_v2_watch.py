@@ -81,6 +81,9 @@ class WatchChat(unittest.IsolatedAsyncioTestCase):
             ("/agents 2 i want to watch you scroll through youtube","youtube",2),
             ("/agents 4 find me some good roblox action games","roblox",4),
             ("/agents 4 browse roblox to find a game","roblox",4),
+            ("/agents 4 find out where the lost ghost town of croom is in florida","public",4),
+            ("/agents 4 research online about graphics card reviews","public",4),
+            ("/agents 4 where is the ghost town of Croom in Florida","public",4),
             ("Use 3 agents to explore Roblox and find a horror game","roblox",3),
         ]
         cases.append(("/agents 6 explore YouTube","youtube",6))
@@ -129,6 +132,7 @@ class WatchChat(unittest.IsolatedAsyncioTestCase):
             event=next(e for e in self.events if e["type"]=="agent_team")
             self.assertEqual(event["browser_slots"],min(count,4))
             self.assertTrue(event["parallel_browsers"])
+            self.assertEqual(len([e for e in self.events if e.get("type")=="agent_action" and e.get("status")=="complete"]),count)
             self.assertEqual(len({w["browser_strategy"] for w in event["workers"]}),min(count,4))
             self.assertTrue(any(e.get("step")=="browser_action" and e.get("action",{}).get("agent_id")=="1" for e in self.events))
             self.assertEqual({e.get("agent_id") for e in self.events if e.get("step")=="browser_pointer"},{str(i) for i in range(1,count+1)})
@@ -262,6 +266,28 @@ class WatchChat(unittest.IsolatedAsyncioTestCase):
                      "browse Roblox to find a game and buy one", "browse YouTube for my account",
                      "browse Roblox to sign in", "browse the web for http://localhost"):
             self.assertIsNone(b.parse(text))
+
+    def test_natural_public_team_research_does_not_capture_local_tasks(self):
+        from athena import v2_agent_browser as b
+        question = "find out where the lost ghost town of croom is in florida"
+        plan = b.parse(question, team=True)
+        self.assertEqual(plan.site, "public")
+        self.assertEqual(plan.queries, ("where the lost ghost town of croom is in florida",))
+        self.assertIsNone(b.parse(question))
+        for task in ("what is my address", "find out where my files are",
+                     "where is the bug in this project", "what is 2+2",
+                     "look up online me@example.com", "research online my account",
+                     "find out where https://localhost is", "build a dashboard",
+                     "find out where to buy a game", "where is the project workspace"):
+            with self.subTest(task=task):
+                self.assertIsNone(b.parse(task, team=True))
+
+    async def test_natural_public_browser_team_respects_offline_permissions(self):
+        with patch.dict(self.settings, {"offline_mode": True}):
+            answer = await self.chat([user("/agents 4 find out where the lost ghost town of croom is in florida")])
+        self.assertIn("Offline mode is on", answer)
+        self.browser.assert_not_called()
+        self.assertFalse(self.requests)
 
     def test_browser_team_diversifies_topics_and_keeps_specific_search_intact(self):
         import random
@@ -421,3 +447,4 @@ class WatchChat(unittest.IsolatedAsyncioTestCase):
             finally:
                 view._close()
                 view.executor.shutdown()
+
