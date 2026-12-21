@@ -109,6 +109,10 @@ CURSOR_SCRIPT = r"""(() => {
 })();"""
 
 
+class NoUsableResults(RuntimeError):
+    """The search pages opened, but no usable public listings were observed."""
+
+
 class ResearchView:
     """One browser window, Google results tabs and bounded public source tabs.
 
@@ -128,7 +132,7 @@ class ResearchView:
     _search_cooldowns = {}
     _search_cooldown_lock = threading.Lock()
     SEARCH_COOLDOWN_SECONDS = 300
-    RESULT_LINKS = "#search a:has(h3), li.b_algo h2 a, a[data-testid='result-title-a'], #search_resultsRows a.search_result_row"
+    RESULT_LINKS = "#search a:has(h3), li.b_algo h2 a, #b_results h2 a[href], a[data-testid='result-title-a'], #search_resultsRows a.search_result_row"
 
     def __init__(self, *, headless=False, executable=None, edge=False, watched=False, lane=0):
         self.edge = edge
@@ -793,7 +797,7 @@ class ResearchView:
                     continue
                 self._watch_page(page, guard)
                 visible_selector = ", ".join(part.strip()+":visible" for part in selector.split(","))
-                page.locator(visible_selector).first.wait_for(state="visible", timeout=6500)
+                page.locator(visible_selector).first.wait_for(state="visible", timeout=10000)
             except Exception:
                 guard()
                 self._search_refused(page, url)
@@ -954,10 +958,74 @@ class ResearchView:
                 if assignment:
                     v2_agent_browser.EXPLORATION_MEMORY.remember(site,identity)
                 return {"title":title,"url":target,"query":query,"scrolled":scrolled,"clicked":False}
-        raise RuntimeError("No usable public results appeared. A search provider may be unavailable or requesting verification; try again later.")
+        raise NoUsableResults("No usable public results appeared. A search provider may be unavailable or requesting verification; try again later.")
 
     async def explore_step(self, site, query, agent_id, guard):
         return await self._call(self._explore_step, site, query, agent_id, guard)
+
+    def _open_discovered_source(self, rows, query, agent_id, guard):
+        """Open an actual API-discovered source in this live lane, never fake a click."""
+        guard()
+        self.team_site, self.agent_id = "public", agent_id
+        self._start()
+        assignment = self.exploration_assignment
+        # Give each lane a separate source; claim URLs atomically across lanes.
+        offset = (int(agent_id)-1) if str(agent_id).isdigit() else 0
+        rows = list(rows)
+        if rows:
+            offset %= len(rows)
+            rows = rows[offset:] + rows[:offset]
+        for row in rows:
+            guard()
+            target = str(row.get("url", ""))
+            if not self._explore_target("public", target):
+                continue
+            with self.explored_lock:
+                if target in self.explored:
+                    continue
+                self.explored.add(target)
+            accepted = False
+            page = None
+            try:
+                self.team_target_host = urlparse(target).hostname
+                page = self._new_search_tab()
+                page.bring_to_front()
+                self._record("search", str(row.get("provider", "Public source API")) + ": " + query)
+                self._record("navigate", target)
+                response = self._navigate(page, target, guard=guard)
+                guard()
+                if (getattr(response, "status", None) in (403, 429)
+                        or not self._explore_target("public", page.url)
+                        or urlparse(page.url).hostname != self.team_target_host):
+                    continue
+                self._watch_page(page, guard)
+                self._preview(page, force=True)
+                title = page.title()
+                if not isinstance(title, str) or re.search(r"access denied|verify (?:that )?you are human|just a moment|captcha", title, re.I):
+                    continue
+                content = page.evaluate("() => ((document.querySelector('article,main') || document.body)?.innerText || '').trim().slice(0,1200)")
+                if not isinstance(content, str) or len(content.strip()) < 40:
+                    continue
+                self._record("read_page", page.url)
+                before = page.evaluate("window.scrollY")
+                self._scroll(page, assignment.strategy.detail_scrolls if assignment else 1, guard=guard)
+                scrolled = page.evaluate("window.scrollY") > before
+                self._preview(page, force=True)
+                guard()
+                accepted = True
+                return {"title":title or row.get("title", "Public source"), "url":page.url,
+                        "query":query,"scrolled":scrolled,"clicked":False,"opened":True,
+                        "description":content[:260]}
+            except Exception:
+                guard()
+            finally:
+                if not accepted:
+                    with self.explored_lock:
+                        self.explored.discard(target)
+        raise NoUsableResults("Public source discovery did not return another readable page.")
+
+    async def open_discovered_source(self, rows, query, agent_id, guard):
+        return await self._call(self._open_discovered_source, rows, query, agent_id, guard)
 
     def _steam_search(self):
         """Read actual public Steam store listings; no account, purchases or downloads."""

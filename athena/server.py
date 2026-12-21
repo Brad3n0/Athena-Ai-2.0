@@ -739,8 +739,8 @@ async def _browser_exploration_stream(plan, settings, local, team=None, mode="as
     A user-owned external NOCA endpoint stays serial. Managed controllers get
     distinct profiles and ports, never competing over one browser's focus.
     """
-    from . import v2_agent_browser, v2_agents, research_intent
-    from .research_view import ResearchView
+    from . import v2_agent_browser, v2_agents, research_intent, web
+    from .research_view import ResearchView, NoUsableResults
     queue = asyncio.Queue(maxsize=128)
     loop = asyncio.get_running_loop()
     sentinel = object()
@@ -798,6 +798,7 @@ async def _browser_exploration_stream(plan, settings, local, team=None, mode="as
         views = []
         claimed = set()
         claim_lock = threading.Lock()
+        source_lookups = {}
         semaphore = asyncio.Semaphore(slots)
         try:
             if team:
@@ -854,10 +855,28 @@ async def _browser_exploration_stream(plan, settings, local, team=None, mode="as
                                        note=(assignment.strategy.name + ": " if assignment else "Exploring: ")+query)
                             await send("agent_action",id=ident,action_id=ident+"-browse",tool="browse_public_tab",status="running",detail=query)
                         await send("research",step="browser",message=worker["name"]+" · "+query,demo=True)
-                        row = await v2_agents.guarded_operation(
-                            lambda: view.explore_step(site,query,ident,guard),
-                            _agent_protected)
-                        note = ("Clicked and inspected " if row.get("clicked") else "Found listing; click could not be verified: ") + str(row["title"])[:150]
+                        async def browse():
+                            try:
+                                return await view.explore_step(site,query,ident,guard)
+                            except NoUsableResults:
+                                if site != "public":
+                                    raise
+                                guard()
+                                # One shared, bounded machine-readable search per
+                                # topic, only after visible searches were empty.
+                                # Do not retry a provider that refused traffic.
+                                if query not in source_lookups:
+                                    source_lookups[query] = asyncio.create_task(
+                                        web.public_source_search(client,query,
+                                            allow_bing=view._search_available("https://www.bing.com/search")))
+                                await send("research",step="browser",message=worker["name"]+" · Search pages unavailable; discovering public source links…",demo=True)
+                                rows = await asyncio.shield(source_lookups[query])
+                                guard()
+                                return await view.open_discovered_source(rows,query,ident,guard)
+                        row = await v2_agents.guarded_operation(browse, _agent_protected)
+                        note = ("Clicked and inspected " if row.get("clicked") else
+                                "Opened and inspected public source " if row.get("opened") else
+                                "Found listing; click could not be verified: ") + str(row["title"])[:150]
                         if not row.get("scrolled"):
                             note += " (results page did not scroll)"
                         if team:
@@ -903,7 +922,7 @@ async def _browser_exploration_stream(plan, settings, local, team=None, mode="as
                     # URLs came from the validated read-only navigation, not model output.
                     url = row["url"].replace("(", "%28").replace(")", "%29")
                     description = v2_agent_browser.markdown_title(row.get("description",""))
-                    lines.append(f"- [{title}]({url}) — " + ("opened and inspected" if row["clicked"] else "listing found; page not opened") + (": "+description if description else ""))
+                    lines.append(f"- [{title}]({url}) — " + ("opened and inspected" if row["clicked"] or row.get("opened") else "listing found; page not opened") + (": "+description if description else ""))
                 answer = "\n".join(lines)
                 await send("research",step="browser",message="Browser session complete.",demo=True,demo_complete=True)
                 if team: await send("agent_update",id="lead",status="complete",note="Compiled observed browser results.")
@@ -924,6 +943,11 @@ async def _browser_exploration_stream(plan, settings, local, team=None, mode="as
                     task.cancel()
             if tasks:
                 await asyncio.gather(*tasks,return_exceptions=True)
+            for lookup in source_lookups.values():
+                if not lookup.done():
+                    lookup.cancel()
+            if source_lookups:
+                await asyncio.gather(*source_lookups.values(),return_exceptions=True)
             # Shared view belongs here. Parallel workers close before releasing
             # their slot; on an interruption, also close any partially opened view.
             for view in views:

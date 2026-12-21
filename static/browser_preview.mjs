@@ -23,15 +23,17 @@ function paintBrowserCursor(root){
     overlay.setAttribute('viewBox','0 0 960 640');
     overlay.setAttribute('aria-hidden','true');
     overlay.setAttribute('class','browser-cursor-layer');
+    overlay.setAttribute('style','filter:none!important');
     // Classic desktop pointer silhouette, with the same distinct colors.
     const path=doc.createElementNS(ns,'path');
     path.setAttribute('d','M1 1 L1 24 L7.4 18.1 L12.3 28.5 L16.7 26.3 L11.6 15.8 L20.5 15.8 Z');
     path.setAttribute('stroke','#18202c');path.setAttribute('stroke-width','1.5');
     path.setAttribute('stroke-linejoin','round');
+    path.setAttribute('style','filter:drop-shadow(0 1px 1px #000)');
     const tag=doc.createElementNS(ns,'g'),text=doc.createElementNS(ns,'text');
     text.setAttribute('x','0');text.setAttribute('y','9');
     text.setAttribute('font-family','Segoe UI, Arial, sans-serif');text.setAttribute('font-size','9');
-    text.setAttribute('font-weight','500');
+    text.setAttribute('font-weight','400');
     tag.append(text);overlay.append(path,tag);
     overlay._athenaPath=path;overlay._athenaTag=tag;overlay._athenaText=text;
     viewport.append(overlay);viewport._athenaCursorLayer=overlay;
@@ -50,6 +52,9 @@ function paintBrowserCursor(root){
     overlay._athenaPath.setAttribute('fill',pointer.color);
     overlay._athenaPath.setAttribute('transform','translate('+x+' '+y+') scale('+scale+')');
     overlay._athenaText.setAttribute('fill',pointer.color);
+    // Presentation attributes can be overridden by the app theme. Keep this
+    // tiny plain label's actual computed color and weight tied to the lane.
+    overlay._athenaText.setAttribute('style','fill:'+pointer.color+'!important;color:'+pointer.color+'!important;font-weight:400!important;font-size:9px!important;stroke:none!important;filter:none!important');
     const agentLabel='Agent '+(pointer.lane+1);
     if(overlay._athenaText.textContent!==agentLabel)overlay._athenaText.textContent=agentLabel;
     overlay._athenaTag.setAttribute('transform','translate('+tagX+' '+tagY+') scale('+scale+')');

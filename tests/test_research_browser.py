@@ -356,6 +356,29 @@ class InteractionTests(unittest.TestCase):
         finally:
             view.executor.shutdown()
 
+    def test_discovered_source_opens_actual_page_without_claiming_click(self):
+        view=ResearchView(headless=True,watched=True)
+        url="https://example.org/history"
+        page=MagicMock(url=url)
+        page.title.return_value="Historical record"
+        page.evaluate.side_effect=["Actual public historical page content, enough to read and verify.",0,720]
+        try:
+            with patch("athena.research_view._public_url",return_value=True), \
+                    patch.object(view,"_start"),patch.object(view,"_new_search_tab",return_value=page), \
+                    patch.object(view,"_navigate",return_value=MagicMock(status=200)) as nav, \
+                    patch.object(view,"_scroll"),patch.object(view,"_watch_page"),patch.object(view,"_preview"):
+                row=view._open_discovered_source([{"url":url,"provider":"Wikipedia API"}],"history","1",lambda:None)
+            nav.assert_called_once()
+            self.assertEqual(nav.call_args.args[1],url)
+            self.assertTrue(row["opened"])
+            self.assertTrue(row["scrolled"])
+            self.assertFalse(row["clicked"])
+            self.assertIn("Actual public historical",row["description"])
+            self.assertTrue(any(a["action"]=="read_page" for a in view.actions))
+            self.assertFalse(any(a["action"]=="click_link" for a in view.actions))
+        finally:
+            view.executor.shutdown()
+
     def test_google_redirect_is_resolved(self):
         self.assertEqual(result_url("https://www.google.com/url?q=https%3A%2F%2Fexample.com%2Farticle"),
                          "https://example.com/article")

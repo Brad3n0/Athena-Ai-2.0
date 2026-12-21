@@ -121,6 +121,51 @@ async def search(client: httpx.AsyncClient, query: str, limit: int = 8) -> dict[
             "unavailable": True, "attempts": attempts}
 
 
+def source_search_subject(query: str) -> str:
+    """Turn a location question into encyclopedia terms without inventing facts."""
+    subject = search_subject(query)
+    location = re.fullmatch(r"where (?:is |was )?(?:the )?(?:lost )?(?:ghost town of )?(.+?)(?: is| was)? in (.+)", subject, re.I)
+    if location:
+        return f"{location[1]} {location[2]}".strip()
+    return re.sub(r"^where (?:is|was) ", "", subject, flags=re.I)
+
+
+async def public_source_search(client: httpx.AsyncClient, query: str, *, allow_bing=True, limit=12):
+    """Machine-readable public discovery, not a retry of a challenged HTML page.
+
+    Never query a refused provider or DuckDuckGo. The browser independently
+    validates and opens returned public URLs; snippets are not page reads.
+    """
+    async def fetch(url, params, parser):
+        try:
+            response = await client.get(url, params=params, timeout=6,
+                                        headers={"User-Agent": "Athena/2.0 (public research)"}, follow_redirects=False)
+            if response.is_success:
+                return parser(response)
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+            pass
+        return []
+
+    wiki = fetch("https://en.wikipedia.org/w/api.php",
+                 {"action":"query","list":"search","srsearch":source_search_subject(query),
+                  "srlimit":limit,"format":"json"}, lambda r: parse_wikipedia(r.json(), limit))
+    if allow_bing:
+        bing, encyclopedia = await asyncio.gather(
+            fetch("https://www.bing.com/search", {"q":query,"format":"rss"},
+                  lambda r: parse_bing_rss(r.text, limit)), wiki)
+    else:
+        bing, encyclopedia = [], await wiki
+    rows = []
+    seen = set()
+    for provider, matches in (("Bing RSS", bing), ("Wikipedia API", encyclopedia)):
+        for row in matches:
+            url = row.get("url", "")
+            if url.startswith("https://") and url not in seen:
+                rows.append({**row, "provider":provider})
+                seen.add(url)
+    return rows[:limit]
+
+
 class _TextExtractor(HTMLParser):
     SKIP = {"script", "style", "noscript", "svg", "nav", "footer", "header", "form", "aside", "iframe"}
     BLOCK = {"p", "div", "section", "article", "li", "br", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "pre", "blockquote"}

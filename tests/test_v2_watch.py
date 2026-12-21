@@ -140,6 +140,54 @@ class WatchChat(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.requests)
         self.web.assert_not_awaited()
 
+    async def test_four_public_lanes_fall_back_to_one_source_lookup(self):
+        rows = [{"url":f"https://example.org/{i}","title":f"Public source {i}","provider":"Wikipedia API"} for i in range(1,5)]
+        views = []
+        def factory(**kwargs):
+            view = MagicMock(closed=False)
+            views.append(view)
+            view.close = AsyncMock()
+            view._search_available.return_value = False
+            view.explore_step = AsyncMock(side_effect=research_view.NoUsableResults("empty search"))
+            async def opened(sources, query, actor, guard):
+                guard()
+                self.assertEqual(sources, rows)
+                row = sources[int(actor)-1]
+                view.on_frame({"url":row["url"],"image":"/9j/AA==","agent_id":actor})
+                view.on_pointer({"pointer":True,"url":row["url"],"agent_id":actor,"x":.2,"y":.4,"priority":True})
+                return {**row,"query":query,"scrolled":True,"clicked":False,"opened":True,"description":"Observed page text"}
+            view.open_discovered_source = AsyncMock(side_effect=opened)
+            return view
+        self.browser.side_effect = factory
+        query = "where the lost ghost town of croom is in florida"
+        with patch.dict(os.environ, {"ATHENA_NOCA_BROWSER_URL":""}), \
+                patch.object(server,"_agent_protected",new=AsyncMock(return_value=False)), \
+                patch("athena.web.public_source_search",new=AsyncMock(return_value=rows)) as lookup:
+            answer = await self.chat([user("/agents 4 find out "+query)])
+        self.assertIn("4 distinct public listings", answer)
+        self.assertEqual(answer.count("opened and inspected"),4)
+        self.assertNotIn("page not opened",answer)
+        lookup.assert_awaited_once()
+        self.assertEqual(lookup.await_args.args[1],query)
+        self.assertFalse(lookup.await_args.kwargs["allow_bing"])
+        self.assertEqual(len(views),4)
+        self.assertTrue(all(v.open_discovered_source.await_count==1 for v in views))
+        self.assertEqual({e["agent_id"] for e in self.events if e.get("step")=="browser_frame"}, {"1","2","3","4"})
+        self.assertEqual(len([e for e in self.events if e.get("type")=="agent_action" and e.get("status")=="complete"]),4)
+
+    async def test_public_source_api_never_retries_refused_provider(self):
+        from athena import web
+        requests=[]
+        def handler(req):
+            requests.append(req)
+            return httpx.Response(200,json={"query":{"search":[{"title":"Croom, Florida","snippet":"Public historical entry"}]}})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            rows=await web.public_source_search(client,"where the lost ghost town of croom is in florida",allow_bing=False)
+        self.assertEqual(len(requests),1)
+        self.assertEqual(requests[0].url.host,"en.wikipedia.org")
+        self.assertEqual(requests[0].url.params["srsearch"],"croom florida")
+        self.assertEqual(rows[0]["provider"],"Wikipedia API")
+
     async def test_external_controller_remains_serial(self):
         view=self.browser.return_value
         active=0

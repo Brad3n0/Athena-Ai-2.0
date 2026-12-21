@@ -3,7 +3,7 @@ import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=research6';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js?v=2';
-import { validBrowserFrame, validBrowserPointer, setBrowserPreview, setBrowserCursor, setAgentBrowserGrid } from './browser_preview.mjs?v=7';
+import { validBrowserFrame, validBrowserPointer, setBrowserPreview, setBrowserCursor, setAgentBrowserGrid } from './browser_preview.mjs?v=8';
 import { installSidebarPins } from './sidebar_pins.mjs?v=2';
 import { installAthenaHub } from './athena_hub.mjs?v=1';
 import { updateMessageParts, toolOutcome } from './v2_message_parts.mjs?v=1';
