@@ -69,7 +69,7 @@ class MockElement {
 }
 const mockDoc={createElement:tag=>new MockElement(tag),createElementNS:(ns,tag)=>new MockElement(tag)};
 const grid=new MockElement('div');
-const workers=[{id:'1',name:'Planner',status:'running'},{id:'2',name:'Research',status:'running'},{id:'3',name:'Quality',status:'running'},{id:'4',name:'Reviewer',status:'running'}];
+const workers=[{id:'1',name:'Planner',browserStrategy:'Focused scan',status:'running'},{id:'2',name:'Research',browserStrategy:'Deep discovery',status:'running'},{id:'3',name:'Quality',status:'running'},{id:'4',name:'Reviewer',status:'running'}];
 const laneFrames=new Map([['1',frame],['2',otherRole],['3',second],['4',third]]);
 const pointers=new Map([...laneFrames].map(([id,f],i)=>[id,{url:f.url,x:.1+i*.15,y:.3}]));
 assert.equal(validBrowserPointer({step:'browser_pointer',...pointers.get('1')}),true);
@@ -88,6 +88,8 @@ assert.equal(new Set(layers.map(layer=>layer._athenaPath.attributes.transform)).
 assert.ok(layers.every(layer=>layer.style.visibility==='visible'));
 assert.deepEqual(layers.map(layer=>layer._athenaText.textContent),['Agent 1','Agent 2','Agent 3','Agent 4']);
 assert.equal(new Set(layers.map(layer=>layer._athenaPill.attributes.fill)).size,4);
+assert.equal(tile1.name.textContent,'Agent 1 · Focused scan');
+assert.equal(tile2.name.textContent,'Agent 2 · Deep discovery');
 assert.equal(tile2.element.attributes.role,'button');
 assert.match(tile2.element.attributes['aria-label'],/Enlarge Agent 2/);
 assert.equal(tile2.element.tabIndex,0);

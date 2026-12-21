@@ -121,12 +121,15 @@ class WatchChat(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(views),count)
             self.assertEqual(peak,min(count,4))
             self.assertEqual({v.explore_step.call_args.args[2] for v in views},{str(i) for i in range(1,count+1)})
+            self.assertEqual(len({v.exploration_assignment.strategy.name for v in views}),min(count,4))
             for view in views:
+                self.assertEqual(view.exploration_assignment.query,view.explore_step.call_args.args[1])
                 view.explore_step.assert_awaited_once()
                 view.close.assert_awaited_once()
             event=next(e for e in self.events if e["type"]=="agent_team")
             self.assertEqual(event["browser_slots"],min(count,4))
             self.assertTrue(event["parallel_browsers"])
+            self.assertEqual(len({w["browser_strategy"] for w in event["workers"]}),min(count,4))
             self.assertTrue(any(e.get("step")=="browser_action" and e.get("action",{}).get("agent_id")=="1" for e in self.events))
             self.assertEqual({e.get("agent_id") for e in self.events if e.get("step")=="browser_pointer"},{str(i) for i in range(1,count+1)})
             self.assertEqual({e.get("agent_id") for e in self.events if e.get("step")=="browser_frame"},{str(i) for i in range(1,count+1)})
@@ -259,6 +262,40 @@ class WatchChat(unittest.IsolatedAsyncioTestCase):
                      "browse Roblox to find a game and buy one", "browse YouTube for my account",
                      "browse Roblox to sign in", "browse the web for http://localhost"):
             self.assertIsNone(b.parse(text))
+
+    def test_browser_team_diversifies_topics_and_keeps_specific_search_intact(self):
+        import random
+        from athena import v2_agent_browser as b
+        memory=b.ExplorationMemory()
+        plan=b.parse("explore YouTube",team=True)
+        first=memory.assignments(plan,4,random.Random(42))
+        second=memory.assignments(plan,4,random.Random(42))
+        self.assertEqual(len({x.strategy.name for x in first}),4)
+        self.assertEqual(len({x.query for x in first}),4)
+        self.assertFalse({x.query for x in first}&{x.query for x in second})
+        self.assertGreater(len({x.strategy.search_scrolls for x in first}),1)
+        mixed=memory.assignments(b.parse("explore the internet",team=True),4,random.Random(1))
+        self.assertEqual({x.site for x in mixed},{"youtube","roblox","steam","web"})
+        focused=memory.assignments(b.parse("browse the web for graphics card reviews",team=True),4,random.Random(1))
+        self.assertTrue(all(x.query=="graphics card reviews" for x in focused))
+        self.assertEqual({x.engine_offset for x in focused},{0,1,2})
+        for i in range(140):
+            memory.remember("youtube","video:"+str(i))
+        self.assertEqual(len(memory.recent("youtube")),128)
+        self.assertNotIn("video:0",memory.recent("youtube"))
+
+    def test_candidate_selection_uses_relevance_novelty_and_different_strategies(self):
+        from athena import v2_agent_browser as b
+        candidates=[(None,f"https://example.org/{i}",f"Gaming guide {i}",str(i)) for i in range(8)]
+        quick=b.BrowserAssignment("public","Gaming guide",b.STRATEGIES[0],0,123)
+        deep=b.BrowserAssignment("public","Gaming guide",b.STRATEGIES[1],1,123)
+        self.assertEqual(b.order_candidates(candidates,quick.query,quick,set())[0][3],"0")
+        self.assertEqual(b.order_candidates(candidates,deep.query,deep,set())[0][3],"4")
+        self.assertEqual(b.order_candidates(candidates,quick.query,quick,{"0","1"})[0][3],"2")
+        unrelated=(None,"https://example.org/unrelated","Gardening", "unrelated")
+        chosen=b.order_candidates(candidates+[unrelated],quick.query,quick,{str(i) for i in range(8)})[0]
+        self.assertNotEqual(chosen[3],"unrelated")
+        self.assertEqual(candidates[0][3],"0")
 
     def test_curiosity_explores_multiple_public_sites(self):
         from athena import v2_agent_browser as b

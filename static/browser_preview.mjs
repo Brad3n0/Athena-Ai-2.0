@@ -160,7 +160,7 @@ export function setAgentBrowserGrid(root,team,frames,show,pointers,onSelect){
       root.append(element);
       tile={element,name,status,figure,placeholder};tiles.set(id,tile);
     }
-    tile.name.textContent='Agent '+(i+1)+' · '+w.name;
+    tile.name.textContent='Agent '+(i+1)+' · '+(w.browserStrategy||w.name);
     const clickable=!!root._athenaSelectAgent;
     tile.element.tabIndex=clickable?0:-1;
     tile.element.dataset.expandable=String(clickable);

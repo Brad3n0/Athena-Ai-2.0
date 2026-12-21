@@ -1,15 +1,27 @@
-"""Bounded, observable browsing assignments. One isolated shared browser.
+"""Bounded, observable browsing assignments and independent discovery strategies.
 
 Specific public discovery tasks have separate query lanes. Neither a model nor
 a page may choose arbitrary navigation targets, execute scripts, or sign in.
 """
+from collections import OrderedDict
 from dataclasses import dataclass
+import random
 import re
+import threading
 
 from . import research_intent
 
 
 _GENRES = "action|adventure|puzzle|racing|roleplay|rpg|strategy|simulation|simulator|survival|sports|platformer|horror"
+YOUTUBE_TOPICS = (
+    "PC gaming tips", "science space exploration", "technology explained",
+    "wildlife nature documentary", "woodworking projects", "history educational documentary",
+    "indie game development", "robotics engineering", "ocean exploration",
+    "creative photography techniques", "computer hardware comparisons", "architecture explained",
+    "astronomy discoveries", "music production basics", "how animation works", "cooking techniques",
+)
+ROBLOX_GENRES = ("popular","action","adventure","racing","simulation","strategy","puzzle","roleplay","survival","platformer","sports","horror")
+STEAM_GENRES = ("action","adventure","strategy","simulation","racing","indie","puzzle","survival","roleplaying","platformer","cooperative","city building")
 _GAME_WORDS = r"(?:some |a few |a |the )?(?:good |best |fun |new |popular )?"
 _BROWSE = r"(?:browse|explore|scroll(?: through)?|look around(?: on)?|look through|check out)"
 _FIND = r"(?:find(?: me)?|recommend|look for|search(?: for)?|show me)"
@@ -18,12 +30,14 @@ _FIND = r"(?:find(?: me)?|recommend|look for|search(?: for)?|show me)"
 def _games(site, genre=None):
     genre = (genre or "popular").lower()
     label = f"{site.capitalize()} {genre} games"
-    if site == "steam":
-        queries = tuple(f"{genre} {tail}".strip() for tail in ("", "multiplayer", "cooperative", "single player", "indie", "fast paced"))
+    if site == "steam" and genre == "popular":
+        queries = STEAM_GENRES
+    elif site == "steam":
+        queries = tuple(f"{genre} {tail}".strip() for tail in ("", "multiplayer", "cooperative", "single player", "indie", "fast paced", "story rich", "exploration", "beginner friendly", "local co-op"))
     elif genre == "popular":
-        queries = tuple(f"Roblox {kind} games" for kind in ("popular", "action", "adventure", "racing", "simulation", "strategy"))
+        queries = tuple(f"Roblox {kind} games" for kind in ROBLOX_GENRES)
     else:
-        queries = tuple(f"Roblox {genre} games {tail}".strip() for tail in ("", "multiplayer", "beginner friendly", "cooperative", "popular", "fast paced"))
+        queries = tuple(f"Roblox {genre} games {tail}".strip() for tail in ("", "multiplayer", "beginner friendly", "cooperative", "popular", "fast paced", "single player", "exploration", "casual", "challenge"))
     return Explore(site, queries, label)
 
 
@@ -52,11 +66,14 @@ def parse(text, *, team=False):
     clean = re.sub(r"^(?:(?:watch|see) you |just |(?:the )?agents (?:to )?)+", "", clean, flags=re.I)
     clean = re.sub(r" (?:so i can watch|and let me watch)$", "", clean, flags=re.I)
     if research_intent.browser_demo(text) or re.fullmatch(r"(?:explore|browse|scroll(?: through)?|look around(?: on)?|look through) (?:the )?youtube(?: (?:site|website|homepage))?", clean, re.I):
-        return Explore("youtube", ("PC gaming tips", "science space exploration", "technology explained", "wildlife nature documentary", "woodworking projects", "history educational documentary"), "YouTube")
+        return Explore("youtube", YOUTUBE_TOPICS, "YouTube")
     # A natural curiosity request stays bounded to a few independent public lanes.
     if re.fullmatch(r"(?:explore|browse|scroll(?: through)?|look around(?: on)?|look through) (?:the )?(?:internet|web)(?: for (?:a (?:couple of |few )?minutes?|a couple minutes|[1-3] minutes?))?(?: and (?:tell me what you found|give me (?:a |a little |a quick )?(?:rundown|summary)(?: of what you (?:saw|found))?))?", clean, re.I):
-        return Explore("web", ("space exploration", "technology explained", "indie", "Roblox action games", "marine biology", "science documentary"), "public web",
-                       ("web", "youtube", "steam", "roblox", "web", "youtube"))
+        return Explore("web", ("space exploration", "technology explained", "indie", "Roblox action games", "marine biology", "science documentary",
+                        "architecture", "game development", "puzzle", "Roblox adventure games", "astronomy", "wildlife documentary",
+                        "robotics", "creative photography", "strategy", "Roblox racing games"), "public web",
+                       ("web", "youtube", "steam", "roblox", "web", "youtube", "web", "youtube", "steam", "roblox", "web", "youtube",
+                        "web", "youtube", "steam", "roblox"))
     # A site name followed by a purpose is a browsing request, not model-only
     # planning. Accept the actual screenshot command, singular/plural, and
     # natural intent connectors ("to find", "and find", "for").
@@ -93,11 +110,11 @@ def parse(text, *, team=False):
     m = re.fullmatch(r"(?:find(?: me)?|recommend|look for|search(?: for)?|show me) (?:some |a few |a |the )?(?:good |best |fun |new |popular )?(?:roblox )?(?:(action|adventure|puzzle|racing|roleplay|rpg|strategy|simulation|simulator|survival|sports|platformer|horror) )?(?:roblox )?games(?: (?:on|in) roblox)?(?: to (?:play|check out|try))?", clean, re.I)
     if m and re.search(r"\broblox\b", clean, re.I):
         genre = (m[1] or "popular").lower()
-        return Explore("roblox", tuple(f"Roblox {genre} games {tail}".strip() for tail in ("", "multiplayer", "beginner friendly", "cooperative", "popular", "fast paced")), f"Roblox {genre} games")
+        return Explore("roblox", tuple(f"Roblox {genre} games {tail}".strip() for tail in ("", "multiplayer", "beginner friendly", "cooperative", "popular", "fast paced", "single player", "exploration", "casual", "challenge")), f"Roblox {genre} games")
     if re.fullmatch(r"(?:browse|explore|scroll(?: through)?|look through) (?:the )?roblox(?: (?:games|website))?", clean, re.I):
-        return Explore("roblox", ("Roblox action games", "Roblox adventure games", "Roblox racing games", "Roblox puzzle games", "Roblox simulation games", "Roblox strategy games"), "Roblox games")
+        return Explore("roblox", tuple(f"Roblox {genre} games" for genre in ROBLOX_GENRES), "Roblox games")
     if research_intent.steam_game_browse(clean) and re.fullmatch(r"(?:browse|explore|scroll(?: through)?|look through|check out) (?:the )?steam(?: store)?(?: and (?:find(?: me)?|recommend) (?:a |some )?(?:good |fun |new |popular )?games?(?: to (?:play|check out|try))?)?", clean, re.I):
-        return Explore("steam", ("action", "adventure", "strategy", "simulation", "racing", "indie"), "Steam games")
+        return Explore("steam", STEAM_GENRES, "Steam games")
     return None
 
 
@@ -107,6 +124,115 @@ def query_for(plan, index):
 
 def site_for(plan, index):
     return plan.lane_sites[index % len(plan.lane_sites)] if plan.lane_sites else plan.site
+
+
+@dataclass(frozen=True)
+class Strategy:
+    name: str
+    goal: str
+    search_scrolls: int
+    detail_scrolls: int
+    inspect_alternatives: int
+    preference: str
+
+
+STRATEGIES = (
+    Strategy("Focused scan", "Find a strong match near the top of the results", 1, 1, 0, "top"),
+    Strategy("Deep discovery", "Look farther down for overlooked relevant listings", 3, 2, 0, "deep"),
+    Strategy("Compare results", "Inspect another real candidate before choosing", 1, 1, 1, "compare"),
+    Strategy("Fresh perspective", "Favor relevant listings not seen on recent runs", 2, 2, 0, "fresh"),
+)
+
+
+@dataclass(frozen=True)
+class BrowserAssignment:
+    site: str
+    query: str
+    strategy: Strategy
+    engine_offset: int
+    seed: int
+
+
+class ExplorationMemory:
+    """Small in-process rotation cache; no disk history, profiles, or user accounts."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.queries = OrderedDict()
+        self.results = {}
+
+    def assignments(self, plan, count, rng=None):
+        rng = rng or random.SystemRandom()
+        pool = list(dict.fromkeys((site_for(plan, i), query) for i, query in enumerate(plan.queries)))
+        if not pool:
+            raise ValueError("No public browsing assignments are available")
+        key = (plan.site, plan.label)
+        with self.lock:
+            history = self.queries.get(key, ())
+            ages = {pair: i for i, pair in enumerate(history)}
+            rng.shuffle(pool)
+            # Least recently chosen public queries first; exact user topics stay exact.
+            pool.sort(key=lambda pair: ages.get(pair, -1))
+            if plan.lane_sites:
+                # Cover different sites before giving a second assignment to one site.
+                site_order = list(dict.fromkeys(plan.lane_sites))
+                chosen = [next(pair for pair in pool if pair[0] == site) for site in site_order]
+                pool = chosen + [pair for pair in pool if pair not in chosen]
+            selected = [pool[i % len(pool)] for i in range(count)]
+            updated = list(dict.fromkeys([pair for pair in history if pair not in selected] + selected))
+            self.queries[key] = tuple(updated[-32:])
+            self.queries.move_to_end(key)
+            while len(self.queries) > 24:
+                self.queries.popitem(last=False)
+        return [BrowserAssignment(site, query, STRATEGIES[i % len(STRATEGIES)], i % 3, rng.randrange(2**32))
+                for i, (site, query) in enumerate(selected)]
+
+    def recent(self, site):
+        with self.lock:
+            return frozenset(self.results.get(site, ()))
+
+    def remember(self, site, identity):
+        with self.lock:
+            rows = self.results.setdefault(site, OrderedDict())
+            rows[identity] = None
+            rows.move_to_end(identity)
+            while len(rows) > 128:
+                rows.popitem(last=False)
+
+
+EXPLORATION_MEMORY = ExplorationMemory()
+
+
+_WORDS = re.compile(r"[a-z0-9]{2,}", re.I)
+_STOP_WORDS = frozenset("a an the on of in for to and with how what are is games game roblox steam youtube video videos".split())
+
+def order_candidates(candidates, query, assignment, recently_seen):
+    """Rank only actual validated page anchors. Preserve the user's topic, then
+    prefer new candidates. No external model, arbitrary URL, or fake action."""
+    if not assignment or not candidates:
+        return candidates
+    terms = set(_WORDS.findall(query.lower())) - _STOP_WORDS
+    overlaps = [len(terms.intersection(_WORDS.findall(row[2].lower()))) for row in candidates]
+    any_relevant = max(overlaps, default=0) > 0
+    rng = random.Random(assignment.seed)
+    jitter = [rng.random() for _ in candidates]
+    mode = assignment.strategy.preference
+    def score(i):
+        row = candidates[i]
+        overlap = overlaps[i]
+        # Unseen but unrelated titles never outrank results that actually match.
+        relevant = bool(overlap) if any_relevant else True
+        new = row[3] not in recently_seen
+        if mode == "deep":
+            preference = -abs(i - int((len(candidates)-1)*.65))
+        elif mode == "compare":
+            preference = -i
+        elif mode == "fresh":
+            preference = jitter[i]
+        else:
+            preference = -i
+        return (relevant, new, overlap, preference, jitter[i])
+    return [candidates[i] for i in sorted(range(len(candidates)),key=score,reverse=True)]
 
 
 def markdown_title(title):

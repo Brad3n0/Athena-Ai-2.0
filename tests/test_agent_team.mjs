@@ -73,3 +73,6 @@ assert.equal(parallel.browser.actions.length,2);
 assert.match(agentTeamHtml(parallel,true),/3 concurrent browser slots/);
 assert.match(agentWorkspaceHtml(parallel,true),/Independent browsers/);
 assert.match(agentWorkspaceHtml(parallel,true),/Browser slots<\/span><strong>3/);
+
+const discovery=startTeam({browser_team:true,browser_slots:4,parallel_browsers:true,workers:[{id:'1',name:'Planner',assignment:'Review public results',browser_strategy:'Focused scan'}]});
+assert.equal(discovery.workers[0].browserStrategy,'Focused scan');

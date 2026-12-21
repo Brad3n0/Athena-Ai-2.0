@@ -4,7 +4,7 @@ const captions = {queued:'Queued',running:'Working',complete:'Returned',failed:'
 const statuses = new Set(Object.keys(captions));
 export function startTeam(ev) {
   const workers = (Array.isArray(ev.workers) ? ev.workers : []).slice(0,20).map(w => ({
-    id:String(w.id), name:String(w.name), assignment:String(w.assignment), status:'queued',
+    id:String(w.id), name:String(w.name), assignment:String(w.assignment), browserStrategy:String(w.browser_strategy||'').slice(0,60), status:'queued',
   }));
   return {workers, lead:{id:'lead',name:'Athena',assignment:'Combine the specialist deliverables and complete the actual request with normal permissions.',status:'queued'}, slots:1,browserTeam:!!ev.browser_team,browserSlots:Math.max(1,Math.min(4,Number(ev.browser_slots)||1)),parallelBrowsers:!!ev.parallel_browsers,task:String(ev.task||"").slice(0,500),actions:[],timeline:[],revision:0,started:Date.now()};
 }
@@ -42,7 +42,7 @@ export function applyAgentAction(team, ev) {
   a.detail=String(ev.detail||'').slice(0,500);
   if(typeof ev.result==='string')a.result=ev.result.slice(0,1600);
 }
-const browserLabels={browser_backend:'Browser controller',noca_scroll:'NOCA scroll',noca_navigate:'NOCA navigation',open_browser:'Browser opened',open_tab:'Tab opened',navigate:'Navigating',search:'Searching',move_pointer:'Moving browser cursor',click_link:'Link clicked',scroll:'Scrolled page',read_page:'Reading page',close_browser:'Browser closed'};
+const browserLabels={browser_backend:'Browser controller',noca_scroll:'NOCA scroll',noca_navigate:'NOCA navigation',open_browser:'Browser opened',open_tab:'Tab opened',navigate:'Navigating',search:'Searching',scan_results:'Reviewing listings',consider_result:'Inspecting candidate',move_pointer:'Moving browser cursor',click_link:'Link clicked',scroll:'Scrolled page',read_page:'Reading page',close_browser:'Browser closed'};
 export function applyAgentBrowserEvent(team,ev){
   if(!team||(!team.browser&&!['browser','browser_action'].includes(ev.step)))return;
   const activity=team.browser ||= {actions:[],message:'',stopped:false};

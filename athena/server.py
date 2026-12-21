@@ -749,8 +749,14 @@ async def _browser_exploration_stream(plan, settings, local, team=None, mode="as
     parallel = bool(team and not os.environ.get("ATHENA_NOCA_BROWSER_URL","").strip())
     first_frames = set()
     slots = min(4,len(workers)) if parallel else 1
+    assignments = v2_agent_browser.EXPLORATION_MEMORY.assignments(plan,len(workers)) if team else None
     for i, worker in enumerate(workers):
-        worker["assignment"] = "Explore public " + plan.label + " results: " + v2_agent_browser.query_for(plan,i)
+        if assignments:
+            a = assignments[i]
+            worker["assignment"] = f"{a.strategy.name}: {a.query} — {a.strategy.goal}"
+            worker["browser_strategy"] = a.strategy.name
+        else:
+            worker["assignment"] = "Explore public " + plan.label + " results: " + v2_agent_browser.query_for(plan,i)
 
     def emit(row):
         if not active:
@@ -816,7 +822,9 @@ async def _browser_exploration_stream(plan, settings, local, team=None, mode="as
 
             async def lane(i, worker):
                 ident = worker["id"]
-                query = v2_agent_browser.query_for(plan,i)
+                assignment = assignments[i] if assignments else None
+                query = assignment.query if assignment else v2_agent_browser.query_for(plan,i)
+                site = assignment.site if assignment else v2_agent_browser.site_for(plan,i)
                 async with semaphore:
                     if await _agent_protected():
                         raise RuntimeError("Resource protection stopped browser exploration.")
@@ -831,6 +839,9 @@ async def _browser_exploration_stream(plan, settings, local, team=None, mode="as
                         view.on_frame = activity
                         view.on_pointer = activity
                         view.explored, view.explored_lock = claimed, claim_lock
+                    if assignment:
+                        view.exploration_assignment = assignment
+                        view.recently_explored = v2_agent_browser.EXPLORATION_MEMORY.recent(site)
                     def guard():
                         reason = research_intent.blocked_reason(store.get_settings(), local)
                         if reason or view.closed:
@@ -840,11 +851,11 @@ async def _browser_exploration_stream(plan, settings, local, team=None, mode="as
                         guard()
                         if team:
                             await send("agent_update",id=ident,status="running",
-                                       note=("Exploring in an independent browser: " if parallel else "Exploring in a separate tab: ")+query)
+                                       note=(assignment.strategy.name + ": " if assignment else "Exploring: ")+query)
                             await send("agent_action",id=ident,action_id=ident+"-browse",tool="browse_public_tab",status="running",detail=query)
                         await send("research",step="browser",message=worker["name"]+" · "+query,demo=True)
                         row = await v2_agents.guarded_operation(
-                            lambda: view.explore_step(v2_agent_browser.site_for(plan,i),query,ident,guard),
+                            lambda: view.explore_step(site,query,ident,guard),
                             _agent_protected)
                         note = ("Clicked and inspected " if row.get("clicked") else "Found listing; click could not be verified: ") + str(row["title"])[:150]
                         if not row.get("scrolled"):

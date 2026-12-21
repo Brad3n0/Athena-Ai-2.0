@@ -3,11 +3,11 @@ import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=research6';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js?v=2';
-import { validBrowserFrame, validBrowserPointer, setBrowserPreview, setBrowserCursor, setAgentBrowserGrid } from './browser_preview.mjs?v=5';
+import { validBrowserFrame, validBrowserPointer, setBrowserPreview, setBrowserCursor, setAgentBrowserGrid } from './browser_preview.mjs?v=6';
 import { installSidebarPins } from './sidebar_pins.mjs?v=2';
 import { installAthenaHub } from './athena_hub.mjs?v=1';
 import { updateMessageParts, toolOutcome } from './v2_message_parts.mjs?v=1';
-import { startTeam, applyAgentEvent, applyAgentAction, finishTeam, agentTeamHtml, agentWorkspaceHtml, applyAgentBrowserEvent } from './agent_team.mjs?v=8';
+import { startTeam, applyAgentEvent, applyAgentAction, finishTeam, agentTeamHtml, agentWorkspaceHtml, applyAgentBrowserEvent } from './agent_team.mjs?v=9';
 import { installHelp } from './help_guide.mjs?v=15';
 import { installLearningPaths } from './learning_paths.js?v=1';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js?v=violet6';
@@ -2428,7 +2428,7 @@ function researchHtml(m, el) {
   }).join('');
   const pct = live ? Math.min(92, 8 + reads.filter((x) => x.status !== 'reading').length * 8) : 100;
   const localRows = r.mode==='offline' ? (r.reason ? `<li class="plan">${escapeHtml(r.reason)}</li>` : '') + (r.sources||[]).map(s=>`<li><span class="ok">✓</span><span>[${s.n}] ${escapeHtml(s.title)} <span class="muted small">· ${s.kind==='document'?'Indexed document':'Saved research'}${s.date?' · '+escapeHtml(s.date):''}</span></span></li>`).join('') : '';
-  return `<details class="research-box"${open ? ' open' : ''}${m.streaming ? '' : ' data-done="1"'}><summary>🔭 ${label}</summary>${m.streaming ? `<div class="rbar"><i style="width:${pct}%"></i></div><figure class="research-browser-preview" hidden><figcaption><span>Live browser preview</span><small data-preview-label></small></figcaption><img alt="Current public research browser viewport"></figure>` : ''}<ol class="rsteps">${r.browser?'<li class="plan">'+escapeHtml(r.browser)+(r.browserActions?.length?'<div class="muted small">'+r.browserActions.slice(-8).map(a=>escapeHtml(({browser_backend:'Browser controller',noca_scroll:'NOCA scroll',noca_navigate:'NOCA navigation',open_browser:'Opened browser',open_tab:'Opened tab',navigate:'Navigating',move_pointer:'Moved browser cursor',search:'Searched',click_link:'Clicked link',read_page:'Reading',scroll:'Scrolled',close_browser:'Closed browser'})[a.action]||a.action)+': '+escapeHtml(a.detail)).join('<div></div>')+'</div>':'')+'</li>':''}${rows}${localRows}</ol></details>`;
+  return `<details class="research-box"${open ? ' open' : ''}${m.streaming ? '' : ' data-done="1"'}><summary>🔭 ${label}</summary>${m.streaming ? `<div class="rbar"><i style="width:${pct}%"></i></div><figure class="research-browser-preview" hidden><figcaption><span>Live browser preview</span><small data-preview-label></small></figcaption><img alt="Current public research browser viewport"></figure>` : ''}<ol class="rsteps">${r.browser?'<li class="plan">'+escapeHtml(r.browser)+(r.browserActions?.length?'<div class="muted small">'+r.browserActions.slice(-8).map(a=>escapeHtml(({browser_backend:'Browser controller',noca_scroll:'NOCA scroll',noca_navigate:'NOCA navigation',open_browser:'Opened browser',open_tab:'Opened tab',navigate:'Navigating',move_pointer:'Moved browser cursor',search:'Searched',scan_results:'Reviewed listings',consider_result:'Inspected candidate',click_link:'Clicked link',read_page:'Reading',scroll:'Scrolled',close_browser:'Closed browser'})[a.action]||a.action)+': '+escapeHtml(a.detail)).join('<div></div>')+'</div>':'')+'</li>':''}${rows}${localRows}</ol></details>`;
 }
 
 function setResearch(on) {

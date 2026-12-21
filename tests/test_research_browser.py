@@ -272,6 +272,39 @@ class InteractionTests(unittest.TestCase):
         finally:
             view.executor.shutdown()
 
+    def test_comparison_inspects_alternate_and_opens_new_result(self):
+        from athena import v2_agent_browser as b
+        view=ResearchView(headless=True)
+        view.exploration_assignment=b.BrowserAssignment("roblox","Roblox games",b.STRATEGIES[2],0,1)
+        view.recently_explored={"roblox:12345"}
+        page=MagicMock(url="https://www.roblox.com/discover/")
+        detail=MagicMock(url="https://www.roblox.com/games/54321/New")
+        detail.evaluate.return_value="Observed game details"
+        old=MagicMock()
+        new=MagicMock()
+        old.get_attribute.side_effect=lambda key: "https://www.roblox.com/games/12345/Old" if key=="href" else "Old game" if key=="title" else None
+        new.get_attribute.side_effect=lambda key: detail.url if key=="href" else "New game" if key=="title" else None
+        old.bounding_box.return_value={"x":10,"y":40,"width":150,"height":40}
+        new.bounding_box.return_value={"x":10,"y":120,"width":150,"height":40}
+        page.locator.return_value.all.return_value=[old,new,new]
+        positions=iter((0,900))
+        page.evaluate.side_effect=lambda script,*args: next(positions) if script=="window.scrollY" else args[0]
+        view.context=MagicMock()
+        view.context.expect_page.return_value.__enter__.return_value.value=detail
+        try:
+            with patch.object(view,"_start"),patch.object(view,"_new_search_tab",return_value=page),patch.object(view,"_scroll") as scroll,patch.object(b.EXPLORATION_MEMORY,"remember") as remember:
+                found=view._explore_step("roblox","Roblox games","3",lambda:None)
+            self.assertTrue(found["clicked"])
+            self.assertEqual(found["url"],detail.url)
+            old.click.assert_not_called()
+            new.click.assert_called_once()
+            self.assertEqual(scroll.call_args_list[0].args[1],1)
+            self.assertTrue(any(a["action"]=="consider_result" and a["detail"]=="Old game" for a in view.actions))
+            self.assertTrue(any(a["action"]=="scan_results" and "2 distinct" in a["detail"] for a in view.actions))
+            remember.assert_called_once_with("roblox","roblox:54321")
+        finally:
+            view.executor.shutdown()
+
     def test_google_redirect_is_resolved(self):
         self.assertEqual(result_url("https://www.google.com/url?q=https%3A%2F%2Fexample.com%2Farticle"),
                          "https://example.com/article")

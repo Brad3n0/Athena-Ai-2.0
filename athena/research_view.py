@@ -154,6 +154,8 @@ class ResearchView:
         self.agent_id = ""
         self.explored = set()
         self.explored_lock = threading.Lock()
+        self.exploration_assignment = None
+        self.recently_explored = frozenset()
         self.noca = None
         self.noca_retired = None
         self.noca_executor = None
@@ -709,6 +711,9 @@ class ResearchView:
         """Each actor gets a real focused tab, searches, scrolls and clicks one
         previously unseen result. Only observed URL/title data is returned.
         """
+        from . import v2_agent_browser
+        assignment = self.exploration_assignment
+        strategy = assignment.strategy if assignment else None
         guard()
         if self.agent_id != agent_id:
             self._stop_screencast()
@@ -724,7 +729,11 @@ class ResearchView:
             selector = "a#video-title, a#video-title-link"
         else:
             q = query if site == "public" else "site:" + domains[site] + " " + query
-            searches = [base + "?" + urlencode({"q": q}) for base in ("https://www.google.com/search", "https://www.bing.com/search", "https://duckduckgo.com/")]
+            engines = ("https://www.google.com/search", "https://www.bing.com/search", "https://duckduckgo.com/")
+            if assignment:
+                offset = assignment.engine_offset
+                engines = engines[offset:] + engines[:offset]
+            searches = [base + "?" + urlencode({"q": q}) for base in engines]
             selector = self.RESULT_LINKS
             if site == "roblox":
                 searches.insert(0,"https://www.roblox.com/discover/?" + urlencode({"Keyword":query.replace("Roblox ","").replace(" games","")}))
@@ -746,14 +755,17 @@ class ResearchView:
             self._record("search", query)
             self._preview(page)
             before = page.evaluate("window.scrollY")
-            self._scroll(page, 2, guard=guard)
+            self._scroll(page, strategy.search_scrolls if strategy else 2, guard=guard)
             guard()
             scrolled = page.evaluate("window.scrollY") > before
             # Inspect actual rendered anchors, never links from model output.
             candidates = []
+            candidate_ids = set()
             for anchor in page.locator(selector).all()[:24]:
                 guard()
                 try:
+                    if not anchor.is_visible():
+                        continue
                     href = anchor.get_attribute("href") or ""
                     target = result_url(page.evaluate("(href) => new URL(href, location.href).href", href))
                     if not self._explore_target(site, target):
@@ -780,9 +792,28 @@ class ResearchView:
                     with self.explored_lock:
                         if identity in self.explored:
                             continue
+                    if identity in candidate_ids:
+                        continue
+                    candidate_ids.add(identity)
                     candidates.append((anchor, target, title, identity))
                 except Exception:
                     continue
+            if strategy:
+                candidates = v2_agent_browser.order_candidates(candidates,query,assignment,self.recently_explored)
+                self._record("scan_results",f"{strategy.name}: considered {len(candidates)} distinct visible listings")
+                # A comparison is a meaningful inspection of an alternate real
+                # listing, not a fabricated pointer path or another arbitrary click.
+                for alt, _, alt_title, _ in candidates[1:1+strategy.inspect_alternatives]:
+                    guard()
+                    try:
+                        self._reveal_link(page,alt,guard)
+                        box=alt.bounding_box()
+                        if box:
+                            self._move_pointer(page,box["x"]+box["width"]/2,box["y"]+box["height"]/2,guard=guard)
+                            self._record("consider_result",alt_title)
+                            self._settle(page,180,guard)
+                    except Exception:
+                        guard()
             for anchor, target, title, identity in candidates:
                 guard()
                 with self.explored_lock:
@@ -843,7 +874,7 @@ class ResearchView:
                     self._record("read_page", detail.url)
                     self._watch_page(detail, guard)
                     self._preview(detail)
-                    self._scroll(detail, 1, guard=guard)
+                    self._scroll(detail, strategy.detail_scrolls if strategy else 1, guard=guard)
                     guard()
                     if self.watched:
                         self._preview(detail, force=True)
@@ -852,6 +883,8 @@ class ResearchView:
                     except Exception:
                         description = ""
                     accepted = True
+                    if assignment:
+                        v2_agent_browser.EXPLORATION_MEMORY.remember(site,identity)
                     return {"title": title, "url": detail.url, "query": query, "scrolled": scrolled, "clicked": True, "description": str(description)[:260]}
                 except Exception:
                     if detail is not None and detail not in self.source_tabs:
@@ -869,6 +902,8 @@ class ResearchView:
                     if identity in self.explored:
                         continue
                     self.explored.add(identity)
+                if assignment:
+                    v2_agent_browser.EXPLORATION_MEMORY.remember(site,identity)
                 return {"title":title,"url":target,"query":query,"scrolled":scrolled,"clicked":False}
         raise RuntimeError("No usable public results appeared in the browser.")
 
