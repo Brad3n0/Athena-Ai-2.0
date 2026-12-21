@@ -916,7 +916,10 @@ async def _browser_exploration_stream(plan, settings, local, team=None, mode="as
                 await send("agent_update",id="lead",status="running",note="Combining the actual browser findings.")
             if results:
                 lines = [f"**Explored {plan.label}** — {len(results)} distinct public listings found. " +
-                         "These are observed results, not verified rankings or reviews."]
+                         ("These pages passed the topic checks; their excerpts are observed evidence, not independent fact verification."
+                          if plan.site == "public" else "These are observed results, not verified rankings or reviews.")]
+                if plan.site == "public" and len(results) < len(workers):
+                    lines.append(f"Only {len(results)} of {len(workers)} requested sources could be read and matched to the topic. Unrelated or unreadable pages were excluded.")
                 for row in results:
                     title = v2_agent_browser.markdown_title(row["title"]) or "Public result"
                     # URLs came from the validated read-only navigation, not model output.
@@ -927,7 +930,9 @@ async def _browser_exploration_stream(plan, settings, local, team=None, mode="as
                 await send("research",step="browser",message="Browser session complete.",demo=True,demo_complete=True)
                 if team: await send("agent_update",id="lead",status="complete",note="Compiled observed browser results.")
             else:
-                answer = "I tried to browse the public listings, but no usable results appeared. Check the browser connection or consent screen and try again."
+                answer = ("I couldn't read a source that matched the requested topic. Unrelated or unreadable pages were excluded; try a more specific search or try again later."
+                          if plan.site == "public" else
+                          "I tried to browse the public listings, but no usable results appeared. Check the browser connection or consent screen and try again.")
                 await send("research",step="browser",message="No usable browser results.",stopped=True,demo=True)
                 if team: await send("agent_update",id="lead",status="failed",note="No verified browser findings.")
             await send("token",content=answer)

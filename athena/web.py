@@ -151,7 +151,7 @@ async def public_source_search(client: httpx.AsyncClient, query: str, *, allow_b
                   "srlimit":limit,"format":"json"}, lambda r: parse_wikipedia(r.json(), limit))
     if allow_bing:
         bing, encyclopedia = await asyncio.gather(
-            fetch("https://www.bing.com/search", {"q":query,"format":"rss"},
+            fetch("https://www.bing.com/search", {"q":source_search_subject(query),"format":"rss"},
                   lambda r: parse_bing_rss(r.text, limit)), wiki)
     else:
         bing, encyclopedia = [], await wiki

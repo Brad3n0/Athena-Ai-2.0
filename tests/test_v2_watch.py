@@ -371,6 +371,22 @@ class WatchChat(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(chosen[3],"unrelated")
         self.assertEqual(candidates[0][3],"0")
 
+    def test_public_relevance_requires_requested_entity_and_region(self):
+        from athena import v2_agent_browser as b
+        for query in ("where the ghost town of croom is in florida",
+                      "where the lost ghost town of croom is in florida",
+                      "where is the ghost town of Croom in Florida"):
+            self.assertTrue(b.public_topic_matches(query,"Croom, Florida history",final=True))
+            self.assertTrue(b.public_topic_matches(query,"Croom history"))
+            self.assertFalse(b.public_topic_matches(query,"Croom in Maryland",final=True))
+            for unrelated in ("Ghost Swedish band", "GHOST supplements", "Ghost Wikipedia",
+                              "Lost TV show", "Florida ghost towns without names"):
+                self.assertFalse(b.public_topic_matches(query,unrelated))
+        self.assertFalse(b.public_topic_matches("where is the ghost town of Croom","Ghost town history"))
+        self.assertTrue(b.public_topic_matches("where is the ghost town of Croom","History of Croom"))
+        self.assertTrue(b.public_topic_matches("graphics card reviews","Graphics cards and benchmarks",final=True))
+        self.assertFalse(b.public_topic_matches("graphics card reviews","Credit card offers",final=True))
+
     def test_curiosity_explores_multiple_public_sites(self):
         from athena import v2_agent_browser as b
         plan = b.parse("explore the internet for a couple minutes and give me a little rundown of what you saw")

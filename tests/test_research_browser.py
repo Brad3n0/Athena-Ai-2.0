@@ -360,7 +360,7 @@ class InteractionTests(unittest.TestCase):
         view=ResearchView(headless=True,watched=True)
         url="https://example.org/history"
         page=MagicMock(url=url)
-        page.title.return_value="Historical record"
+        page.title.return_value="History record"
         page.evaluate.side_effect=["Actual public historical page content, enough to read and verify.",0,720]
         try:
             with patch("athena.research_view._public_url",return_value=True), \
@@ -376,6 +376,64 @@ class InteractionTests(unittest.TestCase):
             self.assertIn("Actual public historical",row["description"])
             self.assertTrue(any(a["action"]=="read_page" for a in view.actions))
             self.assertFalse(any(a["action"]=="click_link" for a in view.actions))
+        finally:
+            view.executor.shutdown()
+
+    def test_public_location_search_rejects_ghost_band_and_supplements_before_click(self):
+        view=ResearchView(headless=True)
+        query="where the ghost town of croom is in florida"
+        page=MagicMock(url="https://www.google.com/search")
+        detail=MagicMock(url="https://example.org/croom")
+        detail.title.return_value="Croom, Florida"
+        detail.evaluate.return_value="Croom was a historic settlement in Florida. This is observed source text."
+        def anchor(title,url):
+            a=MagicMock()
+            a.get_attribute.side_effect=lambda key:url if key=="href" else title if key=="title" else None
+            a.evaluate.return_value=title
+            a.bounding_box.return_value={"x":10,"y":40,"width":150,"height":30}
+            return a
+        band=anchor("Ghost Official Site","https://ghost-official.com/")
+        supplements=anchor("Ghost Lifestyle","https://ghostlifestyle.com/")
+        croom=anchor("Croom, Florida","https://example.org/croom")
+        page.locator.return_value.all.return_value=[band,supplements,croom]
+        positions=iter((0,500))
+        page.evaluate.side_effect=lambda script,*args:next(positions) if script=="window.scrollY" else args[0]
+        view.context=MagicMock()
+        view.context.expect_page.return_value.__enter__.return_value.value=detail
+        try:
+            with patch("athena.research_view._public_url",return_value=True),patch.object(view,"_start"), \
+                    patch.object(view,"_new_search_tab",return_value=page),patch.object(view,"_scroll"), \
+                    patch.object(view,"_search_refused",return_value=False):
+                row=view._explore_step("public",query,"1",lambda:None)
+            self.assertEqual(row["url"],detail.url)
+            self.assertIn("Croom",row["description"])
+            self.assertIn("Florida",row["description"])
+            band.click.assert_not_called()
+            supplements.click.assert_not_called()
+            croom.click.assert_called_once()
+            self.assertIn("q=croom+florida",page.goto.call_args.args[0])
+        finally:
+            view.executor.shutdown()
+
+    def test_public_source_rejects_unrelated_results_and_security_interstitial(self):
+        from athena.research_view import NoUsableResults
+        view=ResearchView(headless=True)
+        query="where the lost ghost town of croom is in florida"
+        blocked=MagicMock(url="https://example.org/croom")
+        blocked.title.return_value="Croom Florida"
+        blocked.evaluate.return_value="Performing security verification. This website uses a security service to protect against bots."
+        rows=[{"title":"Ghost band","url":"https://ghost-official.com/"},
+              {"title":"Lost TV show","url":"https://example.org/lost"},
+              {"title":"Croom Florida","url":blocked.url}]
+        try:
+            with patch("athena.research_view._public_url",return_value=True),patch.object(view,"_start"), \
+                    patch.object(view,"_new_search_tab",return_value=blocked),patch.object(view,"_preview"), \
+                    patch.object(view,"_navigate",return_value=MagicMock(status=200)) as nav:
+                with self.assertRaises(NoUsableResults):
+                    view._open_discovered_source(rows,query,"1",lambda:None)
+            nav.assert_called_once()
+            self.assertEqual(nav.call_args.args[1],blocked.url)
+            self.assertFalse(any(a["action"]=="read_page" for a in view.actions))
         finally:
             view.executor.shutdown()
 

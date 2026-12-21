@@ -773,7 +773,8 @@ class ResearchView:
             searches = ["https://www.youtube.com/results?" + urlencode({"search_query": query})]
             selector = "a#video-title, a#video-title-link"
         else:
-            q = query if site == "public" else "site:" + domains[site] + " " + query
+            from .web import source_search_subject
+            q = source_search_subject(query) if site == "public" else "site:" + domains[site] + " " + query
             engines = tuple(base for _, base in self.SEARCH_ENGINES)
             if assignment:
                 offset = assignment.engine_offset % len(engines)
@@ -828,6 +829,13 @@ class ResearchView:
                         title = (anchor.locator("img[alt]").first.get_attribute("alt",timeout=300) or "").strip()[:150]
                     if not title:
                         continue
+                    if site == "public":
+                        try:
+                            snippet = anchor.evaluate("(el) => (el.closest('li.b_algo,div.MjjYud,article')?.innerText || el.innerText || '').slice(0,1000)")
+                        except Exception:
+                            snippet = ""
+                        if not v2_agent_browser.public_topic_matches(query, f"{title} {target} {snippet}"):
+                            continue
                     target_parsed=urlparse(target)
                     # Deduplicate by content identity, not tracking parameters.
                     if site=="youtube":
@@ -924,17 +932,24 @@ class ResearchView:
                     while len(self.source_tabs) > self.MAX_SOURCE_TABS:
                         self.source_tabs.pop(0).close()
                     self._record("click_link", target)
-                    self._record("read_page", detail.url)
                     self._watch_page(detail, guard)
+                    if site == "public":
+                        checked = self._read_relevant_public_page(detail, query)
+                        if not checked:
+                            self._record("scan_results", "Rejected a page with no verified match to the requested topic")
+                            continue
+                        title, description = checked
+                    self._record("read_page", detail.url)
                     self._preview(detail)
                     self._scroll(detail, strategy.detail_scrolls if strategy else 1, guard=guard)
                     guard()
                     if self.watched:
                         self._preview(detail, force=True)
-                    try:
-                        description = detail.evaluate("() => (document.querySelector('meta[name=description]')?.content || (document.querySelector('article,main') || document.body)?.innerText || '').trim().replace(/\\s+/g, ' ').slice(0,260)")
-                    except Exception:
-                        description = ""
+                    if site != "public":
+                        try:
+                            description = detail.evaluate("() => (document.querySelector('meta[name=description]')?.content || (document.querySelector('article,main') || document.body)?.innerText || '').trim().replace(/\\s+/g, ' ').slice(0,260)")
+                        except Exception:
+                            description = ""
                     accepted = True
                     if assignment:
                         v2_agent_browser.EXPLORATION_MEMORY.remember(site,identity)
@@ -949,7 +964,10 @@ class ResearchView:
                     if not accepted:
                         with self.explored_lock:
                             self.explored.discard(identity)
-            # Real listings were seen but navigation failed. Never claim a click.
+            # Public factual research must actually read an on-topic page.
+            # Other site discovery may still report a genuine unclicked listing.
+            if site == "public":
+                continue
             for _, target, title, identity in candidates:
                 with self.explored_lock:
                     if identity in self.explored:
@@ -963,6 +981,19 @@ class ResearchView:
     async def explore_step(self, site, query, agent_id, guard):
         return await self._call(self._explore_step, site, query, agent_id, guard)
 
+    def _read_relevant_public_page(self, page, query):
+        """Validate the actual loaded page, not just the result title or URL."""
+        from . import v2_agent_browser
+        title = page.title()
+        content = page.evaluate("() => ((document.querySelector('article,main') || document.body)?.innerText || '').trim().slice(0,12000)")
+        if not isinstance(title, str) or not isinstance(content, str) or len(content.strip()) < 40:
+            return None
+        if re.search(r"access denied|verify (?:that )?you are human|just a moment|captcha|performing security verification|this website uses a security service|checking your browser", title+" "+content[:600], re.I):
+            return None
+        if not v2_agent_browser.public_topic_matches(query, title+" "+content, final=True):
+            return None
+        return title, v2_agent_browser.public_excerpt(query, content)
+
     def _open_discovered_source(self, rows, query, agent_id, guard):
         """Open an actual API-discovered source in this live lane, never fake a click."""
         guard()
@@ -971,7 +1002,9 @@ class ResearchView:
         assignment = self.exploration_assignment
         # Give each lane a separate source; claim URLs atomically across lanes.
         offset = (int(agent_id)-1) if str(agent_id).isdigit() else 0
-        rows = list(rows)
+        from . import v2_agent_browser
+        rows = [row for row in rows if v2_agent_browser.public_topic_matches(
+            query, f"{row.get('title','')} {row.get('url','')} {row.get('snippet','')}")]
         if rows:
             offset %= len(rows)
             rows = rows[offset:] + rows[:offset]
@@ -1000,12 +1033,11 @@ class ResearchView:
                     continue
                 self._watch_page(page, guard)
                 self._preview(page, force=True)
-                title = page.title()
-                if not isinstance(title, str) or re.search(r"access denied|verify (?:that )?you are human|just a moment|captcha", title, re.I):
+                checked = self._read_relevant_public_page(page, query)
+                if not checked:
+                    self._record("scan_results", "Rejected a source with no verified match to the requested topic")
                     continue
-                content = page.evaluate("() => ((document.querySelector('article,main') || document.body)?.innerText || '').trim().slice(0,1200)")
-                if not isinstance(content, str) or len(content.strip()) < 40:
-                    continue
+                title, description = checked
                 self._record("read_page", page.url)
                 before = page.evaluate("window.scrollY")
                 self._scroll(page, assignment.strategy.detail_scrolls if assignment else 1, guard=guard)
@@ -1015,7 +1047,7 @@ class ResearchView:
                 accepted = True
                 return {"title":title or row.get("title", "Public source"), "url":page.url,
                         "query":query,"scrolled":scrolled,"clicked":False,"opened":True,
-                        "description":content[:260]}
+                        "description":description}
             except Exception:
                 guard()
             finally:

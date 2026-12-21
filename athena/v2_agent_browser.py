@@ -227,6 +227,54 @@ EXPLORATION_MEMORY = ExplorationMemory()
 _WORDS = re.compile(r"[a-z0-9]{2,}", re.I)
 _STOP_WORDS = frozenset("a an the on of in for to and with how what are is games game roblox steam youtube video videos".split())
 
+_PUBLIC_STOP = _STOP_WORDS | frozenset(
+    "where when who why whether was were be been it find out about research search online "
+    "tell me please good best new latest most popular reviews review information details "
+    "located location exact".split())
+
+
+def _public_terms(value):
+    from urllib.parse import unquote
+    tokens = re.findall(r"[^\W_]+", unquote(str(value)).casefold(), re.UNICODE)
+    # Singular/plural variants, but no substring matches (e.g. Ghost != Croom).
+    return {t[:-1] if len(t)>4 and t.endswith("s") and not t.endswith("ss") else t
+            for t in tokens if len(t)>1 and t not in _PUBLIC_STOP}
+
+
+def public_topic_matches(query, evidence, *, final=False):
+    """Conservative lexical evidence gate. Location requests require the named place;
+    a read page must also establish the requested region. Other topics need most
+    meaningful query terms; diversity never overrides relevance.
+    """
+    from .web import source_search_subject
+    location = re.fullmatch(r"where (?:is |was )?(?:the )?(?:lost )?(?:ghost town of )?(.+?)(?: is| was)? in (.+)", query.strip(), re.I)
+    observed = _public_terms(evidence)
+    if location:
+        place = _public_terms(location[1])
+        region = _public_terms(location[2])
+        return bool(place and place <= observed and (not final or region <= observed))
+    named_town = re.search(r"\bghost town of (.+?)(?: is| was)?$", query.strip(), re.I)
+    if named_town:
+        place = _public_terms(named_town[1])
+        return bool(place and place <= observed)
+    terms = _public_terms(source_search_subject(query))
+    if not terms:
+        return False
+    required = len(terms) if len(terms)<=2 else (2*len(terms)+2)//3
+    return len(terms & observed) >= required
+
+
+def public_excerpt(query, content):
+    """Pick a short observed passage with topic words instead of menu text."""
+    from .web import source_search_subject
+    terms = _public_terms(source_search_subject(query))
+    parts = [p.strip() for p in re.split(r"[\n]+|(?<=[.!?])\s+", content) if len(p.strip()) >= 20]
+    if not parts:
+        return content[:260]
+    best = max(parts,key=lambda p: len(terms & _public_terms(p)))
+    return best[:260]
+
+
 def order_candidates(candidates, query, assignment, recently_seen):
     """Rank only actual validated page anchors. Preserve the user's topic, then
     prefer new candidates. No external model, arbitrary URL, or fake action."""
