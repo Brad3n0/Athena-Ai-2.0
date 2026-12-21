@@ -46,7 +46,7 @@ def browser_demo(text):
         value = value[watch.end():]
     else:
         value = re.sub(r"^(?:watch|see) you ", "", value, flags=re.I)
-    if re.fullmatch(r"(?:browse|scroll(?: through)?|explore|look through) (?:the )?youtube(?: (?:website|homepage))?", value, re.I):
+    if re.fullmatch(r"(?:just )?(?:browse|scroll(?: through)?|explore|look around(?: on)?|look through) (?:the )?youtube(?: (?:website|homepage))?", value, re.I):
         return "youtube"
     return ""
 

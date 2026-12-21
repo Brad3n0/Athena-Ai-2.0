@@ -118,6 +118,18 @@ class InteractionTests(unittest.TestCase):
         finally:
             view.executor.shutdown()
 
+    def test_browser_exploration_allowed_targets(self):
+        for site,url in (
+            ("youtube","https://www.youtube.com/watch?v=abcdefghijk"),
+            ("roblox","https://www.roblox.com/games/12345/Example"),
+            ("steam","https://store.steampowered.com/app/12345/Example"),
+            ("web","https://en.wikipedia.org/wiki/Space_exploration")):
+            self.assertTrue(ResearchView._explore_target(site,url))
+            self.assertFalse(ResearchView._explore_target(site,"https://example.org/"))
+            self.assertFalse(ResearchView._explore_target(site,"http://localhost/"))
+        self.assertFalse(ResearchView._explore_target("youtube","https://www.youtube.com/signin"))
+        self.assertFalse(ResearchView._explore_target("roblox","https://www.roblox.com/login"))
+
     def test_google_redirect_is_resolved(self):
         self.assertEqual(result_url("https://www.google.com/url?q=https%3A%2F%2Fexample.com%2Farticle"),
                          "https://example.com/article")
@@ -143,6 +155,10 @@ class RealChromiumFixture(unittest.IsolatedAsyncioTestCase):
         def fixture_route(_, route):
             if route.request.url.startswith("https://www.google.com/search?"):
                 page='<html><title>Search fixture</title><div id="search"><div class="MjjYud"><a href="'+target+'"><h3>Sample article</h3></a><p>Sample result</p></div></div>'+'<p>Google result list</p>'*100+'</html>'
+            elif route.request.url.startswith("https://www.youtube.com/results?") and route.request.url!=ResearchView.YOUTUBE_DEMO_URL:
+                page='<html><title>Public video results</title><a id="video-title" href="https://www.youtube.com/watch?v=abcdefghijk">Sample video one</a><p>Listing</p>'*1+'<a id="video-title-link" href="https://www.youtube.com/watch?v=12345678901">Sample video two</a>'+'<p>Public listing</p>'*180+'</html>'
+            elif route.request.url.startswith("https://www.youtube.com/watch?v="):
+                page='<html><title>Public video details</title>'+'<p>Observed detail page</p>'*180+'</html>'
             elif route.request.url==ResearchView.YOUTUBE_DEMO_URL:
                 page='<html><title>YouTube fixture</title><ytd-video-renderer style="display:block;height:180px">Video result</ytd-video-renderer>'+'<p>Public listing fixture</p>'*160+'</html>'
             elif route.request.url==target:
@@ -167,6 +183,13 @@ class RealChromiumFixture(unittest.IsolatedAsyncioTestCase):
                 y=await view._call(lambda:view.search_tabs[-1].evaluate("window.scrollY"))
                 self.assertGreater(y,0)
                 self.assertIn("verified visible scroll",view.actions[-1]["detail"])
+                one=await view.explore_step("youtube","PC gaming tips","1",lambda:None)
+                two=await view.explore_step("youtube","technology explained","2",lambda:None)
+                self.assertTrue(one["clicked"])
+                self.assertTrue(two["clicked"])
+                self.assertNotEqual(one["url"],two["url"])
+                self.assertTrue(any(a.get("agent_id")=="1" and a["action"]=="click_link" for a in view.actions))
+                self.assertTrue(any(a.get("agent_id")=="2" and a["action"]=="click_link" for a in view.actions))
             finally:
                 await view.close()
 

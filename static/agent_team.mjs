@@ -6,7 +6,7 @@ export function startTeam(ev) {
   const workers = (Array.isArray(ev.workers) ? ev.workers : []).slice(0,20).map(w => ({
     id:String(w.id), name:String(w.name), assignment:String(w.assignment), status:'queued',
   }));
-  return {workers, lead:{id:'lead',name:'Athena',assignment:'Combine the specialist deliverables and complete the actual request with normal permissions.',status:'queued'}, slots:1,task:String(ev.task||"").slice(0,500),actions:[],timeline:[],revision:0,started:Date.now()};
+  return {workers, lead:{id:'lead',name:'Athena',assignment:'Combine the specialist deliverables and complete the actual request with normal permissions.',status:'queued'}, slots:1,browserTeam:!!ev.browser_team,task:String(ev.task||"").slice(0,500),actions:[],timeline:[],revision:0,started:Date.now()};
 }
 function record(team, worker, status, detail='') {
   team.revision=(team.revision||0)+1;
@@ -60,11 +60,14 @@ export function applyAgentBrowserEvent(team,ev){
   team.revision=(team.revision||0)+1;
 }
 function browserActivityHtml(team,streaming,selected){
-  if(selected!=='all'&&selected!=='lead')return '';
+  if(selected!=='all'&&selected!=='lead'&&!team.browserTeam)return '';
   const b=team.browser;
   if(!b)return '';
-  const rows=(b.actions||[]).slice(-12).reverse();
-  return '<div class="agent-browser"><div class="agent-browser-head"><span class="agent-browser-icon" aria-hidden="true">↗</span><div><strong>'+(rows.length?'Live browser activity · Athena':'Research activity · Athena')+'</strong><div>'+esc(b.message||'Opening research browser')+'</div></div></div><div class="agent-browser-log">'+rows.map(a=>'<div><span>'+esc(browserLabels[a.action]||a.action)+'</span><small>'+esc(a.detail)+'</small></div>').join('')+'</div></div>';
+  const roster=[...team.workers,team.lead];
+  const name=id=>roster.find(w=>w.id===String(id))?.name||'Athena';
+  const rows=(b.actions||[]).filter(a=>selected==='all'||String(a.agent_id||'lead')===selected).slice(-12).reverse();
+  const heading=team.browserTeam?(selected==='all'?'Shared browser · agent activity':name(selected)+' · browser activity'):(rows.length?'Live browser activity · Athena':'Research activity · Athena');
+  return '<div class="agent-browser"><div class="agent-browser-head"><span class="agent-browser-icon" aria-hidden="true">↗</span><div><strong>'+esc(heading)+'</strong><div>'+esc(b.message||'Opening research browser')+'</div></div></div><div class="agent-browser-log">'+rows.map(a=>'<div><span>'+esc((team.browserTeam?name(a.agent_id)+' · ':'')+(browserLabels[a.action]||a.action))+'</span><small>'+esc(a.detail)+'</small></div>').join('')+'</div></div>';
 }
 export function finishTeam(team, stopped=false) {
   if (!team) return;
@@ -90,7 +93,7 @@ export function agentTeamHtml(team, streaming, expanded = new Set()) {
     const duration=Number.isFinite(w.elapsed_ms)?' · '+(w.elapsed_ms/1000).toFixed(1)+'s':'';
     return '<details class="agent-worker" data-agent-id="'+esc(w.id)+'" data-agent-status="'+status+'"'+(expanded.has(String(w.id))?' open':'')+'><summary><span class="agent-dot" aria-hidden="true"></span><strong>'+esc(w.name)+'</strong><span class="agent-worker-status">'+captions[status] + esc(duration)+'</span></summary><div class="agent-worker-body"><div>'+esc(w.assignment)+'</div>'+(w.note?'<div class="agent-note">'+esc(w.note)+'</div>':'')+'</div></details>';
   };
-  return '<section class="agent-team" aria-label="Live agent team"><header class="agent-team-header"><div><strong>Agent team</strong><div class="agent-team-sub">'+count+' specialists + Athena · one local inference slot</div></div>'+'<div class="agent-controls"><button class="ghost agent-stop" type="button" data-agent-monitor>Open workspace</button>'+(streaming?'<button class="ghost agent-stop" type="button" data-agent-stop>Stop</button>':'')+'</div></header><div class="agent-team-info" role="status"><span>'+esc(state)+'</span><span>'+complete+'/'+count+' returned</span></div><progress class="agent-progress" max="'+Math.max(count,1)+'" value="'+handled+'" aria-label="Specialist stages finished"></progress>'+(current?'<div class="agent-now"><span class="agent-dot" aria-hidden="true"></span><div><strong>'+esc(current.name)+'</strong><div>'+esc(current.note||current.assignment)+'</div></div></div>':'')+(streaming&&last?'<div class="agent-recent"><strong>'+esc(last.name)+' returned</strong><div>'+esc((last.note||'').slice(0,180))+'</div></div>':'')+(recentAction?'<div class="agent-evidence">Latest action · '+esc(recentAction.tool.replaceAll('_',' '))+' · '+esc(recentAction.status)+'</div>':'')+(Array.isArray(team.evidence)?'<div class="agent-evidence">Local project evidence'+(team.evidence.length?' · '+team.evidence.map(esc).join(', '):' · file list')+'</div>':'')+'<div class="agent-grid">'+team.workers.map(card).join('')+'</div><div class="agent-lead">'+card(team.lead)+'</div></section>';
+  return '<section class="agent-team" aria-label="Live agent team"><header class="agent-team-header"><div><strong>Agent team</strong><div class="agent-team-sub">'+count+' specialists + Athena · '+(team.browserTeam?'shared browser · turns':'one local inference slot')+'</div></div>'+'<div class="agent-controls"><button class="ghost agent-stop" type="button" data-agent-monitor>Open workspace</button>'+(streaming?'<button class="ghost agent-stop" type="button" data-agent-stop>Stop</button>':'')+'</div></header><div class="agent-team-info" role="status"><span>'+esc(state)+'</span><span>'+complete+'/'+count+' returned</span></div><progress class="agent-progress" max="'+Math.max(count,1)+'" value="'+handled+'" aria-label="Specialist stages finished"></progress>'+(current?'<div class="agent-now"><span class="agent-dot" aria-hidden="true"></span><div><strong>'+esc(current.name)+'</strong><div>'+esc(current.note||current.assignment)+'</div></div></div>':'')+(streaming&&last?'<div class="agent-recent"><strong>'+esc(last.name)+' returned</strong><div>'+esc((last.note||'').slice(0,180))+'</div></div>':'')+(recentAction?'<div class="agent-evidence">Latest action · '+esc(recentAction.tool.replaceAll('_',' '))+' · '+esc(recentAction.status)+'</div>':'')+(Array.isArray(team.evidence)?'<div class="agent-evidence">Local project evidence'+(team.evidence.length?' · '+team.evidence.map(esc).join(', '):' · file list')+'</div>':'')+'<div class="agent-grid">'+team.workers.map(card).join('')+'</div><div class="agent-lead">'+card(team.lead)+'</div></section>';
 }
 
 export function agentWorkspaceHtml(team, streaming, selected='all') {
@@ -107,7 +110,7 @@ export function agentWorkspaceHtml(team, streaming, selected='all') {
     const w=roster.find(w=>w.id===a.id);
     return '<article class="agent-action" data-agent-status="'+(statuses.has(a.status)?a.status:'queued')+'"><span class="agent-dot"></span><div><div class="agent-action-head"><strong>'+esc(w?.name||'Agent')+' · '+esc(a.tool.replaceAll('_',' '))+'</strong><small>'+esc(a.status==='complete'?'Result received':captions[a.status]||'Unknown')+'</small></div><div>'+esc(a.detail)+'</div>'+(a.result?'<pre>'+esc(a.result)+'</pre>':'')+'</div></article>';
   };
-  return '<div class="agent-monitor-summary"><div><span>Specialists returned</span><strong>'+returned+' / '+team.workers.length+'</strong></div><div><span>Tool results</span><strong>'+complete+(pending?' <small>· '+pending+' pending</small>':'')+'</strong></div><div><span>Model slots</span><strong>1</strong></div></div>'
+  return '<div class="agent-monitor-summary"><div><span>Specialists returned</span><strong>'+returned+' / '+team.workers.length+'</strong></div><div><span>Tool results</span><strong>'+complete+(pending?' <small>· '+pending+' pending</small>':'')+'</strong></div><div><span>'+(team.browserTeam?'Browser slots':'Model slots')+'</span><strong>1</strong></div></div>'
     +'<div class="agent-monitor-task"><strong>'+esc(streaming?(active.length?active.map(w=>w.name).join(', ')+' working':'Preparing next stage'):'Team ended')+'</strong><div>'+esc(team.task||'Agent team task')+'</div></div>'
     +browserActivityHtml(team,streaming,selected)+'<div class="agent-monitor-grid"><nav class="agent-roster" aria-label="Filter agents"><button type="button" data-monitor-role="all" aria-pressed="'+(selected==='all')+'">All agents <small>'+roster.length+'</small></button>'
     +roster.map(w=>'<button type="button" data-monitor-role="'+esc(w.id)+'" data-agent-status="'+(statuses.has(w.status)?w.status:'queued')+'" aria-pressed="'+(selected===w.id)+'"><span class="agent-dot"></span><strong>'+esc(w.name)+'</strong><small>'+esc(captions[w.status]||'Queued')+'</small></button>').join('')

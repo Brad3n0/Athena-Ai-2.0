@@ -136,6 +136,9 @@ class ResearchView:
         self.sequence = 0
         self.steam = False
         self.closed = False
+        self.team_site = ""
+        self.agent_id = ""
+        self.explored = set()
 
     async def _call(self, func, *args):
         if self.closed:
@@ -145,6 +148,8 @@ class ResearchView:
     def _record(self, action, detail=""):
         self.sequence += 1
         row = {"action": action, "detail": str(detail)[:250], "seq": self.sequence}
+        if self.agent_id:
+            row["agent_id"] = self.agent_id
         self.actions.append(row)
         self.actions = self.actions[-40:]
         if self.on_action:
@@ -166,7 +171,7 @@ class ResearchView:
                 return
             image = page.screenshot(type="jpeg", quality=35, scale="css", timeout=2500)
             if isinstance(image, bytes) and 0 < len(image) <= 150000:
-                self.on_frame({"image": base64.b64encode(image).decode("ascii"), "url": url[:400]})
+                self.on_frame({"image": base64.b64encode(image).decode("ascii"), "url": url[:400], "agent_id": self.agent_id})
         except Exception:
             pass  # A missed preview must not stop the task.
 
@@ -181,6 +186,19 @@ class ResearchView:
                 route.abort()
                 return
             host = parsed.hostname or ""
+            if self.team_site:
+                # Read-only browser: media is unnecessary for observing listings.
+                if route.request.resource_type == "media" or host.endswith("googlevideo.com"):
+                    route.abort()
+                    return
+                if route.request.is_navigation_request() and route.request.frame.parent_frame is None:
+                    domains = {"youtube": {"www.youtube.com", "youtube.com"},
+                               "roblox": {"www.roblox.com", "roblox.com"},
+                               "steam": {"store.steampowered.com"},
+                               "web": {"en.wikipedia.org"}}[self.team_site]
+                    if host not in domains | {"www.google.com", "www.bing.com", "duckduckgo.com"}:
+                        route.abort()
+                        return
             if host not in self.host_cache:
                 self.host_cache[host] = _public_host(host)
             if not self.host_cache[host] or parsed.port not in (None, 80, 443):
@@ -314,6 +332,155 @@ class ResearchView:
 
     async def browse_demo(self, site, guard):
         await self._call(self._browse_demo, site, guard)
+
+    @staticmethod
+    def _explore_target(site, url):
+        parsed = urlparse(url)
+        host, path = parsed.hostname, parsed.path
+        if parsed.scheme != "https" or parsed.username or parsed.password or parsed.port not in (None, 443):
+            return False
+        if site == "youtube":
+            return host in ("www.youtube.com", "youtube.com") and path == "/watch" and bool(re.fullmatch(r"[A-Za-z0-9_-]{11}", (parse_qs(parsed.query).get("v") or [""])[0]))
+        patterns = {"roblox": ({"www.roblox.com", "roblox.com"}, r"^/games/\d+(?:/|$)"),
+                    "steam": ({"store.steampowered.com"}, r"^/app/\d+(?:/|$)"),
+                    "web": ({"en.wikipedia.org"}, r"^/wiki/[^:/]+$")}
+        hosts, pattern = patterns[site]
+        return host in hosts and bool(re.match(pattern, path))
+
+    def _explore_step(self, site, query, agent_id, guard):
+        """Each actor gets a real focused tab, searches, scrolls and clicks one
+        previously unseen result. Only observed URL/title data is returned.
+        """
+        guard()
+        self.team_site, self.agent_id = site, agent_id
+        self._start()
+        page = self._new_search_tab()
+        page.bring_to_front()
+        self._record("open_tab", "Agent browser tab")
+        domains = {"roblox": "roblox.com/games", "steam": "store.steampowered.com/app", "web": "en.wikipedia.org/wiki"}
+        if site == "youtube":
+            searches = ["https://www.youtube.com/results?" + urlencode({"search_query": query})]
+            selector = "a#video-title, a#video-title-link"
+        else:
+            q = "site:" + domains[site] + " " + query
+            searches = [base + "?" + urlencode({"q": q}) for base in ("https://www.google.com/search", "https://www.bing.com/search", "https://duckduckgo.com/")]
+            selector = self.RESULT_LINKS
+            if site == "roblox":
+                searches.insert(0,"https://www.roblox.com/discover/?" + urlencode({"Keyword":query.replace("Roblox ","").replace(" games","")}))
+                selector += ", a[href^='/games/'], a[href*='roblox.com/games/']"
+            elif site == "steam":
+                searches.insert(0,"https://store.steampowered.com/search/?" + urlencode({"term":query}))
+        for url in searches:
+            guard()
+            self._record("navigate", url)
+            try:
+                page.goto(url, wait_until="domcontentloaded")
+                page.locator(selector).first.wait_for(state="visible", timeout=6500)
+            except Exception:
+                continue
+            self._record("search", query)
+            self._preview(page)
+            before = page.evaluate("window.scrollY")
+            self._scroll(page, 2, guard=guard)
+            guard()
+            scrolled = page.evaluate("window.scrollY") > before
+            # Inspect actual rendered anchors, never links from model output.
+            candidates = []
+            for anchor in page.locator(selector).all()[:24]:
+                guard()
+                try:
+                    href = anchor.get_attribute("href") or ""
+                    target = result_url(page.evaluate("(href) => new URL(href, location.href).href", href))
+                    title = (anchor.get_attribute("title") or anchor.inner_text()).strip()[:150]
+                    if not title or not self._explore_target(site, target):
+                        continue
+                    target_parsed=urlparse(target)
+                    # Deduplicate by content identity, not tracking parameters.
+                    if site=="youtube":
+                        identity="youtube:"+parse_qs(target_parsed.query)["v"][0]
+                        target="https://www.youtube.com/watch?"+urlencode({"v":parse_qs(target_parsed.query)["v"][0]})
+                    elif site in ("roblox","steam"):
+                        identity=site+":"+target_parsed.path.split("/")[2]
+                        target=target_parsed._replace(query="",fragment="").geturl()
+                    else:
+                        identity=target_parsed.path
+                        target=target_parsed._replace(query="",fragment="").geturl()
+                    if identity in self.explored:
+                        continue
+                    candidates.append((anchor, target, title, identity))
+                except Exception:
+                    continue
+            for anchor, target, title, identity in candidates:
+                guard()
+                detail = None
+                try:
+                    anchor.scroll_into_view_if_needed(timeout=3000)
+                    box = anchor.bounding_box()
+                    if not box:
+                        continue
+                    page.mouse.move(box["x"]+box["width"]/2, box["y"]+box["height"]/2, steps=18)
+                    self._record("move_pointer", title)
+                    page.wait_for_timeout(180)
+                    self._preview(page)
+                    guard()
+                    # Capture the genuine pointer-down ring before releasing
+                    # the gold cursor on the grounded visible link.
+                    with self.context.expect_page(timeout=5500) as popup:
+                        if self.headless:
+                            anchor.click(modifiers=["ControlOrMeta"], delay=150, timeout=3500)
+                        else:
+                            hit = anchor.evaluate("(el) => { const r=el.getBoundingClientRect(); const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2); return !!hit && (el===hit || el.contains(hit)); }")
+                            if not hit:
+                                raise RuntimeError("Result was covered by another page element.")
+                            modifier = "Meta" if sys.platform == "darwin" else "Control"
+                            page.keyboard.down(modifier)
+                            try:
+                                page.mouse.down()
+                                try:
+                                    page.wait_for_timeout(90)
+                                    self.last_frame=0
+                                    self._preview(page)
+                                finally:
+                                    page.mouse.up()
+                            finally:
+                                page.keyboard.up(modifier)
+                    detail = popup.value
+                    detail.bring_to_front()
+                    detail.wait_for_url(lambda u: self._explore_target(site,u),timeout=7000)
+                    detail.wait_for_load_state("domcontentloaded", timeout=10000)
+                    guard()
+                    if not self._explore_target(site, detail.url):
+                        detail.close()
+                        continue
+                    self.source_tabs.append(detail)
+                    while len(self.source_tabs) > self.MAX_SOURCE_TABS:
+                        self.source_tabs.pop(0).close()
+                    self.explored.add(identity)
+                    self._record("click_link", target)
+                    self._record("read_page", detail.url)
+                    self._preview(detail)
+                    self._scroll(detail, 1, guard=guard)
+                    guard()
+                    try:
+                        description = detail.evaluate("() => (document.querySelector('meta[name=description]')?.content || '').slice(0,260)")
+                    except Exception:
+                        description = ""
+                    return {"title": title, "url": target, "query": query, "scrolled": scrolled, "clicked": True, "description": str(description)[:260]}
+                except Exception:
+                    if detail is not None and detail not in self.source_tabs:
+                        try: detail.close()
+                        except Exception: pass
+                    guard()  # Never suppress a privacy or cancellation stop.
+                    continue
+            if candidates:
+                # Real listings were seen but navigation failed. Never claim a click.
+                _, target, title, identity = candidates[0]
+                self.explored.add(identity)
+                return {"title":title,"url":target,"query":query,"scrolled":scrolled,"clicked":False}
+        raise RuntimeError("No usable public results appeared in the browser.")
+
+    async def explore_step(self, site, query, agent_id, guard):
+        return await self._call(self._explore_step, site, query, agent_id, guard)
 
     def _steam_search(self):
         """Read actual public Steam store listings; no account, purchases or downloads."""

@@ -54,7 +54,7 @@ ROLES = (
 
 # Explicit requests only, not questions about agents or quoted examples.
 _SLASH = re.compile(r"^\s*/agents(?:\s+([\s\S]*))?\s*$", re.I)
-_NATURAL = re.compile(r"^\s*(?:hey athena[, ]+)?(?:please\s+)?(?:use|deploy|spawn|run|activate)\s+(?:(\d+)\s+|(?:a team of\s+)(\d+)\s+|multiple\s+|a team of\s+)?(?:specialist\s+)?agents\s*(?:(?:to|for|on)\s+|[:—-]\s*|$)([\s\S]*)$", re.I)
+_NATURAL = re.compile(r"^\s*(?:hey athena[, ]+)?(?:please\s+)?(?:use|deploy|spawn|run|activate|assign|have|let)\s+(?:(\d+)\s+|(?:a team of\s+)(\d+)\s+|multiple\s+|a team of\s+)?(?:specialist\s+)?agents\s*(?:(?:to|for|on)\s+|[:—-]\s*|(?=(?:browse|scroll|explore|find|research|search|compare|look)\b)|$)([\s\S]*)$", re.I)
 
 
 def parse(text: str) -> TeamRequest | None:

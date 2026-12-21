@@ -9,7 +9,7 @@ const thinking=app.slice(app.indexOf('function splitThinking('),app.indexOf('// 
 // Exercise the real reply function with a deterministic clock, mock DOM and mocked network.
 const harness=new Function('scenario',`return (async()=>{${motion}\n${thinking}\n${source}
 const chat={messages:[{role:"user",content:"hello"}],autoTitle:false};
-const activeBrowserFrames=new WeakMap(), updateResearchPreviews=()=>{}, validBrowserFrame=e=>e.step==='browser_frame';
+const activeBrowserFrames=new WeakMap(), activeAgentFrames=new WeakMap(), updateResearchPreviews=()=>{}, validBrowserFrame=e=>e.step==='browser_frame';
 const state={chat,mode:"assistant",settings:{},status:{gameguard:{protected:!!scenario.protected}},voice:{},abort:null};
 let clock=1,seq=0;const timers=new Map(),paints=[],saves=[];
 const performance={now:()=>clock},document={hidden:false};

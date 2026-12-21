@@ -734,10 +734,162 @@ async def _agent_protected():
         return True
 
 
+async def _browser_exploration_stream(plan, settings, local, team=None, mode="assistant"):
+    """Real shared-browser assignments, multiplexed with viewport frames.
+    The browser is isolated and read-only; no hidden provider or model fallback.
+    """
+    from . import v2_agent_browser, v2_agents, research_intent
+    from .research_view import ResearchView
+    queue = asyncio.Queue(maxsize=128)
+    loop = asyncio.get_running_loop()
+    sentinel = object()
+    active = True
+    workers = v2_agents.roster(team, mode) if team else [{"id":"lead","name":"Athena","assignment":""} for _ in range(3)]
+    for i, worker in enumerate(workers):
+        worker["assignment"] = ("Explore public " + plan.label + " results: " + v2_agent_browser.query_for(plan,i) if i < 6
+                                else "Not needed for this bounded browsing run.")
+    def emit(row):
+        if not active:
+            return
+        if "image" in row:
+            if queue.qsize() < 5:
+                queue.put_nowait(_event("research",step="browser_frame",image=row["image"],url=row.get("url",""),agent_id=row.get("agent_id","lead")))
+        elif not queue.full():
+            queue.put_nowait(_event("research",step="browser_action",action=row))
+    def activity(row):
+        if not active:
+            return
+        try:
+            current = asyncio.get_running_loop()
+        except RuntimeError:
+            current = None
+        if current is loop:
+            emit(row)
+        else:
+            loop.call_soon_threadsafe(emit,row)
+    async def send(kind, **kwargs):
+        await queue.put(_event(kind,**kwargs))
+    async def run():
+        view = None
+        results = []
+        try:
+            if team:
+                await send("agent_team",workers=workers,inference_slots=1,task=team.task[:500],browser_team=True)
+            reason = research_intent.blocked_reason(settings,local)
+            if reason:
+                await send("token",content=reason)
+                await send("done",stats={},direct=True)
+                return
+            if await _agent_protected():
+                await send("token",content="Browser exploration is paused by resource protection. Switch to Productivity first.")
+                await send("done",stats={},direct=True)
+                return
+            view = ResearchView()
+            view.on_action = activity
+            view.on_frame = activity
+            def guard():
+                reason = research_intent.blocked_reason(store.get_settings(), local)
+                if reason or view.closed:
+                    raise RuntimeError(reason or "Browser session stopped.")
+            await send("research",step="browser",message="Opening shared public browser…",demo=True)
+            for i, worker in enumerate(workers):
+                ident = worker["id"]
+                if i >= 6:
+                    if team: await send("agent_update",id=ident,status="skipped",note="Six browser lanes is the resource limit for one run.")
+                    continue
+                guard()
+                if await _agent_protected():
+                    raise RuntimeError("Resource protection stopped browser exploration.")
+                query = v2_agent_browser.query_for(plan,i)
+                started = time.monotonic()
+                if team:
+                    await send("agent_update",id=ident,status="running",note="Exploring in a separate tab: "+query)
+                    await send("agent_action",id=ident,action_id=ident+"-browse",tool="browse_public_tab",status="running",detail=query)
+                await send("research",step="browser",message=worker["name"]+" · "+query,demo=True)
+                try:
+                    row = await view.explore_step(plan.site,query,ident,guard)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    guard()
+                    note = "Browser could not retrieve usable results: " + str(exc).splitlines()[0][:175]
+                    if team:
+                        await send("agent_action",id=ident,action_id=ident+"-browse",tool="browse_public_tab",status="failed",detail=note)
+                        await send("agent_update",id=ident,status="failed",note=note)
+                    else:
+                        await send("research",step="browser",message=note,stopped=True,demo=True)
+                    continue
+                results.append(row)
+                note = ("Clicked and inspected " if row.get("clicked") else "Found listing; click could not be verified: ") + str(row["title"])[:150]
+                if not row.get("scrolled"):
+                    note += " (results page did not scroll)"
+                if team:
+                    await send("agent_action",id=ident,action_id=ident+"-browse",tool="browse_public_tab",status="complete",detail=note,result=row["url"])
+                    await send("agent_update",id=ident,status="complete",note=note,elapsed_ms=round((time.monotonic()-started)*1000))
+            guard()
+            if team:
+                await send("agent_update",id="lead",status="running",note="Combining the actual browser findings.")
+            if results:
+                lines = [f"**Explored {plan.label}** — {len(results)} distinct public listings found. " +
+                         "These are observed results, not verified rankings or reviews."]
+                for row in results:
+                    title = v2_agent_browser.markdown_title(row["title"]) or "Public result"
+                    # URLs came from the validated read-only navigation, not model output.
+                    url = row["url"].replace("(", "%28").replace(")", "%29")
+                    description = v2_agent_browser.markdown_title(row.get("description",""))
+                    lines.append(f"- [{title}]({url}) — " + ("opened and inspected" if row["clicked"] else "listing found; page not opened") + (": "+description if description else ""))
+                answer = "\n".join(lines)
+                await send("research",step="browser",message="Browser session complete.",demo=True,demo_complete=True)
+                if team: await send("agent_update",id="lead",status="complete",note="Compiled observed browser results.")
+            else:
+                answer = "I tried to browse the public listings, but no usable results appeared. Check the browser connection or consent screen and try again."
+                await send("research",step="browser",message="No usable browser results.",stopped=True,demo=True)
+                if team: await send("agent_update",id="lead",status="failed",note="No verified browser findings.")
+            await send("token",content=answer)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            message = "Visible browsing stopped: " + (str(exc).splitlines() or [type(exc).__name__])[0][:200]
+            await send("research",step="browser",message=message,stopped=True,demo=True)
+            await send("token",content=message)
+        finally:
+            if view:
+                try: await view.close()
+                except Exception: pass
+        await send("done",stats={},direct=True)
+    async def produce():
+        try:
+            await run()
+        finally:
+            if active:
+                await queue.put(sentinel)
+    task = asyncio.create_task(produce())
+    try:
+        while True:
+            item = await queue.get()
+            if item is sentinel: break
+            yield item
+    finally:
+        active = False
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task,return_exceptions=True)
+
+
 async def _agent_team_stream(request, body, team, settings):
     from . import v2_agents, v2_policy, v2_agent_tools
     model = str(body.get("model") or "")
     mode = body.get("mode") or "assistant"
+    from . import v2_agent_browser
+    plan = v2_agent_browser.parse(team.task, team=True)
+    if plan:
+        if _agent_team_lock.locked():
+            yield _event("error",message="Another agent team is already working.")
+            return
+        async with _agent_team_lock:
+            async for event in _browser_exploration_stream(plan,settings,_from_this_pc(request),team,mode):
+                yield event
+        return
     workers = v2_agents.roster(team, mode)
     yield _event("agent_team", workers=workers, inference_slots=1, task=team.task[:500])
     if _agent_team_lock.locked():
@@ -941,6 +1093,10 @@ async def _chat_body(request: Request, body: dict, agent_notes: str = ""):
                 yield _event("token",content=answer)
                 yield _event("done",stats={},direct=True)
             return StreamingResponse(watch_help(),media_type="application/x-ndjson")
+        from . import v2_agent_browser
+        plan = v2_agent_browser.parse(request_text)
+        if plan and (plan.site != "youtube" or re.search(r"\b(?:explore|look around|just)\b",request_text,re.I)) and not v2_doc_requests.research_document(request_text):
+            return StreamingResponse(_browser_exploration_stream(plan,settings,_from_this_pc(request)),media_type="application/x-ndjson")
         watch_request = research_intent.resolve(request_text, raw_history)
         if watch_request and (mode=="assistant" or watch_request.demo) and not v2_doc_requests.research_document(request_text):
             reason = research_intent.blocked_reason(settings,_from_this_pc(request))

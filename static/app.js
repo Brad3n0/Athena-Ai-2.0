@@ -3,11 +3,11 @@ import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=research6';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js?v=2';
-import { validBrowserFrame, setBrowserPreview } from './browser_preview.mjs?v=1';
+import { validBrowserFrame, setBrowserPreview } from './browser_preview.mjs?v=2';
 import { installSidebarPins } from './sidebar_pins.mjs?v=2';
 import { installAthenaHub } from './athena_hub.mjs?v=1';
 import { updateMessageParts, toolOutcome } from './v2_message_parts.mjs?v=1';
-import { startTeam, applyAgentEvent, applyAgentAction, finishTeam, agentTeamHtml, agentWorkspaceHtml, applyAgentBrowserEvent } from './agent_team.mjs?v=5';
+import { startTeam, applyAgentEvent, applyAgentAction, finishTeam, agentTeamHtml, agentWorkspaceHtml, applyAgentBrowserEvent } from './agent_team.mjs?v=6';
 import { installHelp } from './help_guide.mjs?v=15';
 import { installLearningPaths } from './learning_paths.js?v=1';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js?v=violet6';
@@ -1679,12 +1679,18 @@ const input = $('#input');
 var agentMonitorMessage=null, agentMonitorRole='all';
 // A WeakMap keeps previews transient; never add a screenshot to saved conversations.
 const activeBrowserFrames=new WeakMap();
+const activeAgentFrames=new WeakMap();
 function updateResearchPreviews(message,el=null){
   const frame=message.streaming?activeBrowserFrames.get(message):null;
   if(el)setBrowserPreview(el.querySelector('.research-browser-preview'),frame);
   if(agentMonitorMessage===message){
     const preview=$('#agentBrowserPreview');
-    setBrowserPreview(preview,(agentMonitorRole==='all'||agentMonitorRole==='lead')?frame:null);
+    const selected=agentMonitorRole==='all'?frame:(activeAgentFrames.get(message)?.get(agentMonitorRole)||null);
+    const roleFrame=message.streaming&&selected?selected:null;
+    const latest=frame&&roleFrame===frame;
+    setBrowserPreview(preview,roleFrame);
+    const caption=preview?.querySelector('figcaption span');
+    if(caption)caption.textContent=roleFrame?(latest?'Live browser preview':'Last observed browser frame'):'Live browser preview';
   }
 }
 function refreshAgentMonitor(){
@@ -2209,7 +2215,15 @@ async function generateReply({ voice = false, model = null, route = null, think 
         } else if (ev.type === 'research') {
           if(ev.step==='browser_frame'){
             if(validBrowserFrame(ev)){
-              activeBrowserFrames.set(reply,{image:ev.image,url:String(ev.url||'').slice(0,400)});
+              const id=String(ev.agent_id||'lead');
+              const actor=reply.agents&&[...reply.agents.workers,reply.agents.lead].find(w=>w.id===id);
+              const frame={image:ev.image,url:String(ev.url||'').slice(0,400),agentId:id,actor:actor?.name||''};
+              activeBrowserFrames.set(reply,frame);
+              if(reply.agents){
+                let frames=activeAgentFrames.get(reply);
+                if(!frames){frames=new Map();activeAgentFrames.set(reply,frames);}
+                frames.set(id,frame);
+              }
               updateResearchPreviews(reply,liveElement());
             }
           }else{
@@ -2217,7 +2231,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
             researchEvent(reply.research, ev);
             if(reply.agents)applyAgentBrowserEvent(reply.agents,ev);
             if(ev.step==='browser_action'&&ev.action?.action==='close_browser'){
-              activeBrowserFrames.delete(reply);updateResearchPreviews(reply,liveElement());
+              activeBrowserFrames.delete(reply);activeAgentFrames.delete(reply);updateResearchPreviews(reply,liveElement());
             }
           }
         } else if (ev.type === 'thinking') {
@@ -2276,7 +2290,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
     if(!receivedDone&&abort.signal.aborted&&reply.content)reply.stopped=true;
     if (!voice && completed && reply.content) sfx('done');
     reply.streaming = false;
-    activeBrowserFrames.delete(reply);
+    activeBrowserFrames.delete(reply);activeAgentFrames.delete(reply);
     delete reply.hint;
     if (!reply.thinking) delete reply.thinking;
     if (reply.research) reply.research.secs = Math.round((Date.now() - reply.research.started) / 1000);

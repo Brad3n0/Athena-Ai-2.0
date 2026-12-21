@@ -14,6 +14,6 @@ export function setBrowserPreview(root,frame){
   if(image._athenaFrame!==frame){
     image._athenaFrame=frame;
     image.src='data:image/jpeg;base64,'+frame.image;
-    try{label.textContent=new URL(frame.url).hostname;}catch{label.textContent='Public research page';}
+    try{label.textContent=(frame.actor?frame.actor+' · ':'')+new URL(frame.url).hostname;}catch{label.textContent=(frame.actor?frame.actor+' · ':'')+'Public research page';}
   }
 }

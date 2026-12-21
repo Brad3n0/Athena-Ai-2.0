@@ -1,5 +1,6 @@
 """Exercise actual chat routing, with browser and network doubles."""
 import json
+import asyncio
 import unittest
 from unittest.mock import AsyncMock, patch
 import httpx
@@ -34,6 +35,7 @@ class WatchChat(unittest.IsolatedAsyncioTestCase):
         view.close=AsyncMock()
         view.browse_demo=AsyncMock()
         view.actions=[]
+        view.closed=False
         url="https://example.org/article"
         view.search=AsyncMock(return_value=[{"url":url,"title":"Article"}])
         view.visit=AsyncMock(return_value={"url":url,"title":"Article","content":"Readable source material. "*18})
@@ -72,24 +74,56 @@ class WatchChat(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Some previous answer",json.dumps(self.requests))
         self.web.assert_not_awaited()
 
-    async def test_agent_steam_request_uses_real_watch_route_and_streams_actions(self):
-        question="scroll through steam and find a good game to check out"
+    async def test_agent_site_requests_use_independent_real_browsing_assignments(self):
+        cases=[
+            ("/agents 3 scroll through steam and find a good game to check out","steam",3),
+            ("/agents 2 i want to watch you scroll through youtube","youtube",2),
+            ("/agents 4 find me some good roblox action games","roblox",4),
+        ]
         view=self.browser.return_value
-        async def search(query):
-            self.assertEqual(query,question)
-            row={"seq":1,"action":"scroll","detail":"https://store.steampowered.com/search/"}
-            view.actions.append(row)
-            view.on_action(row)
-            return [{"url":"https://example.org/article","title":"Game"}]
-        view.search.side_effect=search
-        with patch.object(server,"_agent_protected",new=AsyncMock(return_value=False)),patch.object(server,"make_room",new=AsyncMock()):
-            answer=await self.chat([user("/agents 3 "+question)])
-        self.assertIn("Summary [1]",answer)
-        self.assertTrue(any(e.get("type")=="agent_update" and e.get("id")=="lead" for e in self.events))
-        self.assertTrue(any(e.get("step")=="browser_action" and e.get("action",{}).get("action")=="scroll" for e in self.events))
-        view.visit.assert_awaited_once()
-        view.close.assert_awaited_once()
+        for question,site,count in cases:
+            async def browse(actual, query, actor, guard):
+                self.assertEqual(actual,site)
+                guard()
+                await asyncio.sleep(.01)
+                url=f"https://example.org/{actor}"
+                view.on_action({"seq":int(actor),"action":"click_link","detail":url,"agent_id":actor})
+                view.on_frame({"url":url,"image":"/9j/AA==","agent_id":actor})
+                return {"title":"Public listing "+actor,"url":url,"query":query,"scrolled":True,"clicked":True}
+            view.explore_step=AsyncMock(side_effect=browse)
+            view.close.reset_mock()
+            with patch.object(server,"_agent_protected",new=AsyncMock(return_value=False)):
+                answer=await self.chat([user(question)])
+            self.assertIn(f"{count} distinct public listings",answer)
+            self.assertEqual(view.explore_step.await_count,count)
+            self.assertEqual({c.args[2] for c in view.explore_step.await_args_list},{str(i) for i in range(1,count+1)})
+            self.assertEqual(len({c.args[1] for c in view.explore_step.await_args_list}),count)
+            self.assertTrue(any(e.get("step")=="browser_action" and e.get("action",{}).get("agent_id")=="1" for e in self.events))
+            self.assertTrue(any(e.get("step")=="browser_frame" and e.get("agent_id")=="2" for e in self.events))
+            view.close.assert_awaited_once()
+        self.assertFalse(self.requests)
         self.web.assert_not_awaited()
+
+    async def test_just_explore_youtube_routes_real_observed_clicks(self):
+        self.browser.return_value.explore_step=AsyncMock(return_value={"title":"Observed result","url":"https://www.youtube.com/watch?v=abcdefghijk","scrolled":True,"clicked":True})
+        with patch.object(server,"_agent_protected",new=AsyncMock(return_value=False)):
+            answer=await self.chat([user("i want to watch you just explore youtube")])
+        self.assertIn("opened and inspected",answer)
+        self.assertEqual(self.browser.return_value.explore_step.await_count,3)
+        self.assertFalse(self.requests)
+
+    async def test_agent_browser_offline_does_not_open_window(self):
+        with patch.dict(self.settings,{"offline_mode":True}):
+            answer=await self.chat([user("/agents 4 find me some good roblox action games")])
+        self.assertIn("Offline mode",answer)
+        self.browser.assert_not_called()
+
+    def test_exploration_parser_is_bounded(self):
+        from athena import v2_agent_browser as b
+        for text in ("explore the internet","find me some good roblox action games","i want to watch you just explore youtube"):
+            self.assertIsNotNone(b.parse(text))
+        for text in ("explore youtube and open arbitrary links","browse http://localhost","find me some roblox games and buy one","please open my account"):
+            self.assertIsNone(b.parse(text))
 
     async def test_youtube_watch_requests_route_without_model_or_hidden_web(self):
         for question in ("i want to watch you browse youtube", "watch you scroll through YouTube", "let me see you browse youtube"):
@@ -107,15 +141,6 @@ class WatchChat(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(any(e.get("step")=="browser_frame" for e in self.events))
             self.assertTrue(any(e.get("step")=="browser_action" for e in self.events))
         self.assertFalse(self.requests)
-        self.web.assert_not_awaited()
-
-    async def test_agent_youtube_watch_uses_actual_lead_browser(self):
-        with patch.object(server,"_agent_protected",new=AsyncMock(return_value=False)),patch.object(server,"make_room",new=AsyncMock()):
-            reply=await self.chat([user("/agents 2 i want to watch you scroll through youtube")])
-        self.assertIn("scrolled the actual page",reply)
-        self.browser.return_value.browse_demo.assert_awaited_once()
-        self.assertTrue(any(e.get("type")=="agent_team" for e in self.events))
-        self.assertTrue(any(e.get("type")=="agent_update" and e.get("id")=="lead" and e.get("status")=="complete" for e in self.events))
         self.web.assert_not_awaited()
 
     async def test_watch_capability_does_not_launch_browser(self):
