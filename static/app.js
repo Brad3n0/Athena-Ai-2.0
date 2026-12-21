@@ -3,7 +3,7 @@ import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=research6';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js?v=2';
-import { validBrowserFrame, validBrowserPointer, setBrowserPreview, setBrowserCursor, setAgentBrowserGrid } from './browser_preview.mjs?v=4';
+import { validBrowserFrame, validBrowserPointer, setBrowserPreview, setBrowserCursor, setAgentBrowserGrid } from './browser_preview.mjs?v=5';
 import { installSidebarPins } from './sidebar_pins.mjs?v=2';
 import { installAthenaHub } from './athena_hub.mjs?v=1';
 import { updateMessageParts, toolOutcome } from './v2_message_parts.mjs?v=1';
@@ -1689,22 +1689,28 @@ function updateResearchPreviews(message,el=null){
   if(el){
     setBrowserPreview(el.querySelector('.research-browser-preview'),parallel?null:frame);
     // Do not decode the same four streams twice while the modal covers the chat.
-    setAgentBrowserGrid(el.querySelector('[data-chat-browser-grid]'),message.agents,frames,!!(parallel&&message.streaming&&agentMonitorMessage!==message),pointers);
+    setAgentBrowserGrid(el.querySelector('[data-chat-browser-grid]'),message.agents,frames,!!(parallel&&message.streaming&&agentMonitorMessage!==message),pointers,id=>showAgentMonitor(message,id));
   }
   if(agentMonitorMessage===message){
     const preview=$('#agentBrowserPreview');
     const available=message.streaming||!!frames?.size;
     const mosaic=!!(available&&parallel&&agentMonitorRole==='all');
-    setAgentBrowserGrid($('#agentBrowserGrid'),message.agents,frames,mosaic,pointers);
+    setAgentBrowserGrid($('#agentBrowserGrid'),message.agents,frames,mosaic,pointers,id=>showAgentMonitor(message,id));
     const selected=agentMonitorRole==='all'?frame:(frames?.get(agentMonitorRole)||null);
     const roleFrame=available&&!mosaic&&selected?selected:null;
     const lane=message.agents?.workers.findIndex(w=>w.id===agentMonitorRole)??-1;
+    const focused=parallel&&lane>=0;
+    const dialog=$('#agentMonitorDlg');
+    if(dialog)dialog.dataset.browserFocus=String(focused);
     setBrowserPreview(preview,roleFrame);
     setBrowserCursor(preview,parallel?pointers?.get(agentMonitorRole):null,Math.max(0,lane));
     const caption=preview?.querySelector('figcaption span');
-    if(caption)caption.textContent=roleFrame?(message.streaming&&(parallel||roleFrame===frame)?'Live browser preview':'Last observed browser frame'):'Live browser preview';
+    if(caption){
+      const description=roleFrame?(message.streaming&&(parallel||roleFrame===frame)?'Live browser preview':'Last observed browser frame'):'Live browser preview';
+      caption.textContent=focused?'Agent '+(lane+1)+' · '+description:description;
+    }
     const all=$('#agentMonitorAll');
-    if(all){all.hidden=!parallel;all.textContent='All '+message.agents.workers.length+' browsers';all.setAttribute('aria-pressed',String(agentMonitorRole==='all'));}
+    if(all){all.hidden=!parallel;all.textContent=(focused?'‹ Back to all ':'All ')+message.agents.workers.length+' browsers';all.setAttribute('aria-pressed',String(agentMonitorRole==='all'));}
   }
 }
 function refreshAgentMonitor(){
@@ -1725,10 +1731,10 @@ function refreshAgentMonitor(){
   }
   $('#agentMonitorStop').hidden=!m.streaming;
 }
-function showAgentMonitor(message){
+function showAgentMonitor(message,selected='all'){
   if(!message?.agents)return;
   if(agentMonitorMessage&&agentMonitorMessage!==message&&!agentMonitorMessage.streaming){activeAgentFrames.delete(agentMonitorMessage);activeAgentPointers.delete(agentMonitorMessage);}
-  agentMonitorMessage=message;agentMonitorRole='all';
+  agentMonitorMessage=message;agentMonitorRole=message.agents.workers.some(w=>w.id===String(selected))?String(selected):'all';
   const dlg=$('#agentMonitorDlg');
   if(!dlg.open)dlg.showModal();
   refreshAgentMonitor();

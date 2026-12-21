@@ -128,3 +128,12 @@
 #agentMonitorAll[hidden]{display:none!important}
 .agent-browser-mosaic{max-height:58vh}
 .agent-live-tile img,.agent-live-placeholder{max-height:clamp(140px,22vh,320px)}
+
+/* Click a live tile to focus its genuine viewport; keyboard users can too. */
+.agent-live-tile[data-expandable=true]{cursor:zoom-in;transition:border-color .15s ease,box-shadow .15s ease}
+.agent-live-tile[data-expandable=true]:hover,.agent-live-tile[data-expandable=true]:focus-visible{border-color:var(--lane);box-shadow:0 0 0 2px color-mix(in srgb,var(--lane) 24%,transparent);outline:none}
+.agent-live-tile[data-expandable=true]>header small::after{content:" ⤢";color:var(--lane);font-size:14px;margin-left:4px}
+#agentMonitorDlg[data-browser-focus=true] .agent-browser-preview{max-height:76vh;margin-bottom:4px}
+#agentMonitorDlg[data-browser-focus=true] .agent-browser-preview img{max-height:68vh}
+@media(max-width:650px){#agentMonitorDlg[data-browser-focus=true] .agent-browser-preview img{max-height:55vh}}
+@media(prefers-reduced-motion:reduce){.agent-live-tile[data-expandable=true]{transition:none}}

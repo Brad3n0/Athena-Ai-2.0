@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {studioFiles,spaceProjects,echoStyle,echoStatus,SPACE_TEMPLATES} from '../static/workspace_hub.mjs';
-import {validBrowserFrame,validBrowserPointer,setBrowserPreview,setAgentBrowserGrid} from '../static/browser_preview.mjs';
+import {validBrowserFrame,validBrowserPointer,setBrowserPreview,setBrowserCursor,setAgentBrowserGrid} from '../static/browser_preview.mjs';
 import {readFileSync} from 'node:fs';
 const job={id:'c'.repeat(32),status:'done',payload:{title:'Physics Notes',format:'docx'},result:{format:'docx'},download:'/api/v2/files/'+'c'.repeat(32),file_path:'C:\\Athena\\notes.docx'};
 assert.deepEqual(studioFiles([job], 'notes physics', 'docx'),[job]);
@@ -74,7 +74,9 @@ const laneFrames=new Map([['1',frame],['2',otherRole],['3',second],['4',third]])
 const pointers=new Map([...laneFrames].map(([id,f],i)=>[id,{url:f.url,x:.1+i*.15,y:.3}]));
 assert.equal(validBrowserPointer({step:'browser_pointer',...pointers.get('1')}),true);
 assert.equal(validBrowserPointer({step:'browser_pointer',url:frame.url,x:2,y:.3}),false);
-setAgentBrowserGrid(grid,{workers},laneFrames,true,pointers);
+const selections=[];
+const select=id=>selections.push(id);
+setAgentBrowserGrid(grid,{workers},laneFrames,true,pointers,select);
 const tiles=[...grid._athenaTiles.values()];
 const [tile1,tile2,tile3,tile4]=tiles;
 assert.equal(grid.children.length,4);assert.equal(grid.hidden,false);
@@ -84,25 +86,78 @@ const layers=tiles.map(tile=>tile.figure.querySelector('[data-browser-viewport]'
 assert.equal(new Set(layers.map(layer=>layer._athenaPath.attributes.fill)).size,4);
 assert.equal(new Set(layers.map(layer=>layer._athenaPath.attributes.transform)).size,4);
 assert.ok(layers.every(layer=>layer.style.visibility==='visible'));
+assert.deepEqual(layers.map(layer=>layer._athenaText.textContent),['Agent 1','Agent 2','Agent 3','Agent 4']);
+assert.equal(new Set(layers.map(layer=>layer._athenaPill.attributes.fill)).size,4);
+assert.equal(tile2.element.attributes.role,'button');
+assert.match(tile2.element.attributes['aria-label'],/Enlarge Agent 2/);
+assert.equal(tile2.element.tabIndex,0);
+tile2.element.onclick();
+let prevented=false;
+tile4.element.onkeydown({key:'Enter',preventDefault(){prevented=true;}});
+assert.equal(prevented,true);assert.deepEqual(selections,['2','4']);
+tile3.element.onkeydown({key:'a',preventDefault(){throw Error('Unexpected preventDefault');}});
+assert.deepEqual(selections,['2','4']);
 const oldPosition=layers[0]._athenaPath.attributes.transform;
 pointers.set('1',{url:frame.url,x:.8,y:.6});
-setAgentBrowserGrid(grid,{workers},laneFrames,true,pointers);
+setAgentBrowserGrid(grid,{workers},laneFrames,true,pointers,select);
 assert.notEqual(layers[0]._athenaPath.attributes.transform,oldPosition);
+tile1.element.onclick();assert.deepEqual(selections,['2','4','1']);
+pointers.set('1',{url:frame.url,x:.99,y:.99});
+setAgentBrowserGrid(grid,{workers},laneFrames,true,pointers,select);
+const tagTransform=layers[0]._athenaTag.attributes.transform;
+const coords=tagTransform.match(/translate\(([\d.]+) ([\d.]+)\)/);
+assert.ok(Number(coords[1])<950&&Number(coords[2])<630);
 assert.equal(grid._athenaTiles.get('1'),tile1);
 // A pointer from another page must not appear over an old screenshot.
-laneFrames.set('2',third);setAgentBrowserGrid(grid,{workers},laneFrames,true,pointers);
+laneFrames.set('2',third);setAgentBrowserGrid(grid,{workers},laneFrames,true,pointers,select);
 assert.equal(layers[1].style.visibility,'hidden');
 pointers.set('2',{url:third.url,x:.4,y:.2});
-setAgentBrowserGrid(grid,{workers},laneFrames,true,pointers);
+setAgentBrowserGrid(grid,{workers},laneFrames,true,pointers,select);
 assert.equal(layers[1].style.visibility,'visible');
 laneFrames.delete('1');workers[0].status='complete';
 laneFrames.delete('3');workers[2].status='queued';
-setAgentBrowserGrid(grid,{workers},laneFrames,true,pointers);
+setAgentBrowserGrid(grid,{workers},laneFrames,true,pointers,select);
 assert.equal(tile1.figure.hidden,true);assert.equal(tile2.figure.hidden,false);
 assert.equal(tile3.placeholder.textContent,'Waiting for a browser slot');
 assert.equal(layers[0].style.visibility,'hidden');
 assert.equal(tile4.figure.hidden,false);
 setAgentBrowserGrid(grid,{workers},laneFrames,false);assert.equal(grid.hidden,true);assert.equal(grid.children.length,0);assert.equal(tile2.figure.querySelector('img').src,'');
+// Exercise the actual app's tile-click -> focused viewport -> all browsers
+// wiring, rather than merely checking the presence of a clickable element.
+const app=readFileSync(new URL('../static/app.js',import.meta.url),'utf8');
+const previewCode=app.slice(app.indexOf('function updateResearchPreviews('),app.indexOf('function refreshAgentMonitor('));
+const monitorCode=app.slice(app.indexOf('function showAgentMonitor('),app.indexOf("$('#agentMonitorClose').onclick"));
+const backCode=app.split('\n').find(line=>line.startsWith("$('#agentMonitorAll').onclick="));
+const modalGrid=new MockElement('div'),largePreview=new MockElement('figure'),largeLabel=new MockElement('small'),largeViewport=new MockElement('div'),largeImg=new MockElement('img'),back=new MockElement('button');
+largeLabel.dataset.previewLabel='';largeViewport.dataset.browserViewport='';largeViewport.append(largeImg);largePreview.append(largeLabel,largeViewport);
+const dialog=new MockElement('dialog');dialog.open=false;dialog.showModal=()=>{dialog.open=true;};
+const monitorNodes={'#agentBrowserGrid':modalGrid,'#agentBrowserPreview':largePreview,'#agentMonitorDlg':dialog,'#agentMonitorAll':back};
+const liveMessage={streaming:true,agents:{parallelBrowsers:true,workers}};
+const fullFrames=new Map([['1',frame],['2',otherRole],['3',second],['4',third]]);
+const fullPointers=new Map([...fullFrames].map(([id,f])=>[id,{url:f.url,x:.2,y:.3}]));
+const runMonitor=new Function('nodes','message','frames','pointers','setBrowserPreview','setBrowserCursor','setAgentBrowserGrid',`
+  const $=key=>nodes[key];
+  let agentMonitorMessage=null,agentMonitorRole='all';
+  const activeBrowserFrames=new WeakMap(),activeAgentFrames=new WeakMap([[message,frames]]),activeAgentPointers=new WeakMap([[message,pointers]]);
+  const refreshAgentMonitor=()=>updateResearchPreviews(agentMonitorMessage);
+  ${previewCode}
+  ${monitorCode}
+  ${backCode}
+  showAgentMonitor(message);
+  return {refresh:refreshAgentMonitor,selected:()=>agentMonitorRole};
+`);
+const monitor=runMonitor(monitorNodes,liveMessage,fullFrames,fullPointers,setBrowserPreview,setBrowserCursor,setAgentBrowserGrid);
+assert.equal(modalGrid.children.length,4);assert.equal(largePreview.hidden,true);
+modalGrid._athenaTiles.get('2').element.onclick();
+assert.equal(monitor.selected(),'2');assert.equal(dialog.dataset.browserFocus,'true');assert.equal(modalGrid.hidden,true);
+assert.equal(largePreview.hidden,false);assert.equal(largeImg.src,'data:image/jpeg;base64,'+otherRole.image);
+assert.equal(largeViewport._athenaCursorLayer._athenaText.textContent,'Agent 2');
+assert.match(back.textContent,/Back to all 4 browsers/);
+fullFrames.set('2',{...otherRole,image:third.image});monitor.refresh();
+assert.equal(largeImg.src,'data:image/jpeg;base64,'+third.image);
+back.onclick();
+assert.equal(monitor.selected(),'all');assert.equal(dialog.dataset.browserFocus,'false');assert.equal(modalGrid.children.length,4);
+assert.equal(largePreview.hidden,true);
 const html=readFileSync(new URL('../static/index.html',import.meta.url),'utf8');
 for(const id of ['echoActivity','echoFiles','echoCustomize','v2TabSpace','spaceFiles','spaceProjects','agentBrowserPreview','agentBrowserGrid','agentMonitorAll'])assert.equal(html.split('id="'+id+'"').length-1,1);
 console.log('Echo status, Space file validation and filtering, templates and safe transient browser preview passed.');

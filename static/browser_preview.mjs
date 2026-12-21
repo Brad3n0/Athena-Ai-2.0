@@ -23,17 +23,37 @@ function paintBrowserCursor(root){
     overlay.setAttribute('viewBox','0 0 960 640');
     overlay.setAttribute('aria-hidden','true');
     overlay.setAttribute('class','browser-cursor-layer');
+    // Classic desktop pointer silhouette, with the same distinct colors.
     const path=doc.createElementNS(ns,'path');
-    path.setAttribute('d','M2 2 L2 30 L10 23 L16 35 L21 32 L15 20 L28 18 Z');
-    path.setAttribute('stroke','#18202c');path.setAttribute('stroke-width','2');
+    path.setAttribute('d','M1 1 L1 24 L7.4 18.1 L12.3 28.5 L16.7 26.3 L11.6 15.8 L20.5 15.8 Z');
+    path.setAttribute('stroke','#18202c');path.setAttribute('stroke-width','1.5');
     path.setAttribute('stroke-linejoin','round');
-    overlay.append(path);overlay._athenaPath=path;
+    const tag=doc.createElementNS(ns,'g'),pill=doc.createElementNS(ns,'rect'),text=doc.createElementNS(ns,'text');
+    pill.setAttribute('width','66');pill.setAttribute('height','21');pill.setAttribute('rx','6');
+    text.setAttribute('x','33');text.setAttribute('y','14.5');text.setAttribute('text-anchor','middle');
+    text.setAttribute('font-family','Segoe UI, Arial, sans-serif');text.setAttribute('font-size','13');
+    text.setAttribute('font-weight','600');text.setAttribute('fill','#17202b');
+    tag.append(pill,text);overlay.append(path,tag);
+    overlay._athenaPath=path;overlay._athenaTag=tag;overlay._athenaPill=pill;overlay._athenaText=text;
     viewport.append(overlay);viewport._athenaCursorLayer=overlay;
   }
   overlay.style.visibility=visible?'visible':'hidden';
   if(visible){
+    // Keep the pointer and its tag a normal on-screen size in both the
+    // miniature tiles and the enlarged viewport. Do not change the hotspot.
+    const fitted=Math.min(viewport.clientWidth/960,viewport.clientHeight/640);
+    const scale=Number.isFinite(fitted)&&fitted>0?Math.max(.55,Math.min(3,.85/fitted)):1.25;
+    const x=pointer.x*960,y=pointer.y*640;
+    const badgeW=66*scale,badgeH=21*scale;
+    const right=x+26*scale;
+    const tagX=Math.max(2,Math.min(960-badgeW-2,right+badgeW<=960?right:x-badgeW-6*scale));
+    const tagY=Math.max(2,Math.min(640-badgeH-2,y+10*scale));
     overlay._athenaPath.setAttribute('fill',pointer.color);
-    overlay._athenaPath.setAttribute('transform','translate('+(pointer.x*960)+' '+(pointer.y*640)+') scale(1.25)');
+    overlay._athenaPath.setAttribute('transform','translate('+x+' '+y+') scale('+scale+')');
+    overlay._athenaPill.setAttribute('fill',pointer.color);
+    const agentLabel='Agent '+(pointer.lane+1);
+    if(overlay._athenaText.textContent!==agentLabel)overlay._athenaText.textContent=agentLabel;
+    overlay._athenaTag.setAttribute('transform','translate('+tagX+' '+tagY+') scale('+scale+')');
   }
 }
 // The overlay follows reported, successful browser input. No artificial
@@ -42,7 +62,7 @@ export function setBrowserCursor(root,pointer,lane=0){
   if(!root)return;
   if(root._athenaCursorSource===pointer&&root._athenaCursorLane===lane)return;
   root._athenaCursorSource=pointer;root._athenaCursorLane=lane;
-  root._athenaCursor=pointer?{...pointer,color:laneColors[lane%laneColors.length]}:null;
+  root._athenaCursor=pointer?{...pointer,lane,color:laneColors[lane%laneColors.length]}:null;
   paintBrowserCursor(root);
 }
 function showFrame(root,image,label,frame,src){
@@ -102,9 +122,10 @@ export function setBrowserPreview(root,frame){
 
 // Independent agent viewports; these are actual browser frames, never simulated
 // mouse paths. Keep tile DOM stable while frames and observed stages change.
-export function setAgentBrowserGrid(root,team,frames,show,pointers){
+export function setAgentBrowserGrid(root,team,frames,show,pointers,onSelect){
   if(!root)return;
   root.hidden=!show;
+  root._athenaSelectAgent=show&&typeof onSelect==='function'?onSelect:null;
   if(!show){
     for(const tile of root._athenaTiles?.values()||[])setBrowserPreview(tile.figure,null);
     if(root._athenaTiles)root.replaceChildren();
@@ -128,13 +149,30 @@ export function setAgentBrowserGrid(root,team,frames,show,pointers){
       const viewport=owner.createElement('div');viewport.className='browser-viewport';viewport.dataset.browserViewport='';
       const placeholder=owner.createElement('div');
       element.className='agent-live-tile';element.dataset.lane=String(i%6);
+      element.dataset.agentBrowserId=id;
+      element.onclick=()=>root._athenaSelectAgent?.(id);
+      element.onkeydown=e=>{
+        if(root._athenaSelectAgent&&(e.key==='Enter'||e.key===' ')){e.preventDefault();root._athenaSelectAgent(id);}
+      };
       header.append(name,status);label.dataset.previewLabel='';image.alt='Live browser viewport for '+w.name;
       viewport.append(image);figure.append(label,viewport);placeholder.className='agent-live-placeholder';
       element.append(header,figure,placeholder);
       root.append(element);
       tile={element,name,status,figure,placeholder};tiles.set(id,tile);
     }
-    tile.name.textContent=w.name;
+    tile.name.textContent='Agent '+(i+1)+' · '+w.name;
+    const clickable=!!root._athenaSelectAgent;
+    tile.element.tabIndex=clickable?0:-1;
+    tile.element.dataset.expandable=String(clickable);
+    if(clickable){
+      tile.element.setAttribute('role','button');
+      tile.element.setAttribute('aria-label','Enlarge Agent '+(i+1)+' · '+w.name+' browser');
+      tile.element.title='Click to enlarge this browser';
+    }else{
+      tile.element.removeAttribute('role');
+      tile.element.removeAttribute('aria-label');
+      tile.element.title='';
+    }
     const statuses={queued:'Queued',running:'Browsing',complete:'Returned',failed:'Failed',blocked:'Protected',stopped:'Stopped',skipped:'Not run'};
     tile.status.textContent=statuses[w.status]||'Queued';
     tile.element.dataset.agentStatus=w.status||'queued';
