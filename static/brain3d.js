@@ -10,21 +10,11 @@ import { RenderPass } from './vendor/three/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from './vendor/three/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from './vendor/three/postprocessing/OutputPass.js';
 import { THEMES, CLUSTERS, build, template, rgba, esc } from './brain.js';
-import { col3 } from './brain_colors.mjs';
+import { col3 as displayColor } from './brain_colors.mjs';
 
 let ui = null;
-function backdropTexture(colors) {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const x = c.getContext('2d');
-  const g = x.createRadialGradient(128, 116, 0, 128, 128, 181);
-  [0, .43, 1].forEach((stop, i) => g.addColorStop(stop, rgba(colors[i], 1)));
-  x.fillStyle = g;
-  x.fillRect(0, 0, c.width, c.height);
-  const texture = new THREE.CanvasTexture(c);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
+// Preserve the original artistic emissive values for the core and its rings.
+const col3 = (c) => new THREE.Color(c[0] / 255, c[1] / 255, c[2] / 255);
 
 function spriteTexture(kind = 'dot') {
   const c = document.createElement('canvas');
@@ -107,11 +97,11 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle, onFail
   addEventListener('resize', resize);
 
   const dotTex = spriteTexture('dot'), starTex = spriteTexture('star'), nodeTex = spriteTexture('node');
-  const athenaBackdrop = backdropTexture(THEMES.athena.backdrop);
   const view = { yaw: 0.5, pitch: 0.18, dist: 11, targetDist: 8.6, focus: new THREE.Vector3(), focusTo: new THREE.Vector3(),
     drag: null, energy: 0.2, hidden: new Set(), cutoff: Infinity, boot: 0 };
   let theme = THEMES[style] || THEMES.athena;
   let data = null, map = { nodes: [], hubs: {}, links: [], t0: 0 };
+  const clusterColor = rgb => theme.spiral ? displayColor(rgb) : col3(rgb);
   let world = new THREE.Group(); scene.add(world);
   let nodePoints = null, pulses = [], hover = null, pinned = null;
   const R = 2.3; // how far her memories sit from the core
@@ -123,9 +113,9 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle, onFail
     world = new THREE.Group(); scene.add(world);
     nodePoints=null;hover=null;pinned=null;$b('card').hidden=true;
     for(const pulse of pulses){scene.remove(pulse.m);pulse.m.material.dispose();}pulses=[];
-    const dark = col3(theme.spiral ? theme.backdrop[2] : theme.node === 'dot' ? [2, 7, 14] : [9, 11, 22]);
-    scene.background = theme.spiral ? athenaBackdrop : dark;
-    scene.fog = new THREE.FogExp2(dark, theme.spiral ? 0.028 : 0.035); // subtle depth without washing out connections
+    // The backdrop uses display-space dark blue rather than linear radiance.
+    scene.background = theme.spiral ? displayColor(theme.backdrop) : col3(theme.node === 'dot' ? [2, 7, 14] : [9, 11, 22]);
+    scene.fog = new THREE.FogExp2(scene.background, theme.spiral ? 0.075 : 0.035); // far lines fade into the dark: depth
     const cl = theme.clusters;
     const palette = Object.values(cl).map(col3);
 
@@ -176,7 +166,7 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle, onFail
 
     // her core: a white-hot center, a soft shell and spinning rings
     const coreCol = col3(theme.core[1]);
-    const core = new THREE.Mesh(new THREE.SphereGeometry(theme.spiral ? 0.12 : theme.jarvis ? 0.22 : 0.16, 48, 48), new THREE.MeshBasicMaterial({ color: col3(theme.core[3]).multiplyScalar(theme.spiral ? 1.3 : theme.jarvis ? 2.2 : 1.3) }));
+    const core = new THREE.Mesh(new THREE.SphereGeometry(theme.spiral ? 0.075 : theme.jarvis ? 0.22 : 0.16, 48, 48), new THREE.MeshBasicMaterial({ color: col3(theme.core[3]).multiplyScalar(theme.spiral ? 1.6 : theme.jarvis ? 2.2 : 1.3) }));
     core.userData.kind = 'core'; world.add(core);
     if (theme.spiral) buildEnergyCore(coreCol);
     const shell = new THREE.Mesh(new THREE.SphereGeometry(0.42, 48, 48), new THREE.ShaderMaterial({
@@ -222,7 +212,7 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle, onFail
   // Athena's core: a see-through ball of gold energy with layers turning different ways, so it has real depth
   // instead of being one flat glowing blob
   function buildEnergyCore(coreCol) {
-    const gold = col3(theme.core[1]);
+    const gold = col3(theme.hud);
     const plasma = new THREE.Mesh(new THREE.SphereGeometry(0.3, 64, 64), new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
       uniforms: { c: { value: coreCol }, time: { value: 0 }, e: { value: 0.3 } },
@@ -238,12 +228,12 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle, onFail
     }));
     plasma.userData.kind = 'plasma'; world.add(plasma);
     for (const [geo, op, spin] of [[new THREE.IcosahedronGeometry(0.2, 1), 0.5, [0.35, 0.5]], [new THREE.IcosahedronGeometry(0.36, 0), 0.32, [-0.22, -0.3]], [new THREE.OctahedronGeometry(0.5, 0), 0.16, [0.12, -0.18]]]) {
-      const wire = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: gold.clone().multiplyScalar(1.5), transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false }));
+      const wire = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: gold.clone().multiplyScalar(1.3), transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false }));
       wire.userData = { kind: 'coreWire', spin }; world.add(wire);
     }
     // three thin orbits around the core at different tilts (real 3D circles, not a flat badge)
     for (let i = 0; i < 3; i++) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.46 + i * 0.09, 0.0035, 6, 160), new THREE.MeshBasicMaterial({ color: gold.clone().multiplyScalar(1.5), transparent: true, opacity: 0.75 - i * 0.14, blending: THREE.AdditiveBlending, depthWrite: false }));
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.46 + i * 0.09, 0.0035, 6, 160), new THREE.MeshBasicMaterial({ color: gold.clone().multiplyScalar(1.4), transparent: true, opacity: 0.6 - i * 0.12, blending: THREE.AdditiveBlending, depthWrite: false }));
       ring.rotation.set(0.6 + i * 0.9, i * 1.3, 0.3 * i); ring.userData = { kind: 'coreRing', spin: (i % 2 ? -1 : 1) * (0.35 + i * 0.2) };
       world.add(ring);
     }
@@ -440,7 +430,7 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle, onFail
       nd.p3 = new THREE.Vector3(...nd.pos).multiplyScalar(R * depth);
       pos.set([nd.p3.x, nd.p3.y, nd.p3.z], i * 3);
       size[i] = nd.size * 0.9; seed[i] = Math.random();
-      const c = col3(nd.color).multiplyScalar(theme.spiral ? 1.35 : 1.05); color.set([c.r, c.g, c.b], i * 3);
+      const c = clusterColor(nd.color).multiplyScalar(1.05); color.set([c.r, c.g, c.b], i * 3);
     });
     const g = new THREE.BufferGeometry();
     for (const [k, arr, d] of [['position', pos, 3], ['size', size, 1], ['color', color, 3], ['seed', seed, 1], ['show', show, 1]]) g.setAttribute(k, new THREE.BufferAttribute(arr, d));
@@ -450,7 +440,7 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle, onFail
     // hubs
     for (const hub of Object.values(map.hubs)) {
       hub.p3 = new THREE.Vector3(...hub.pos).multiplyScalar(R);
-      const s = new THREE.Mesh(new THREE.SphereGeometry(0.045, 16, 16), new THREE.MeshBasicMaterial({ color: col3(hub.color).multiplyScalar(2.5) }));
+      const s = new THREE.Mesh(new THREE.SphereGeometry(0.045, 16, 16), new THREE.MeshBasicMaterial({ color: clusterColor(hub.color).multiplyScalar(2.5) }));
       s.position.copy(hub.p3); s.userData = { kind: 'hub', key: hub.key }; world.add(s);
     }
     // lines: core → hub → node (faint), and curved links between related memories
@@ -458,9 +448,9 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle, onFail
     const push = (a, b, c, alpha, c2 = c) => { lp.push(a.x, a.y, a.z, b.x, b.y, b.z); lc.push(c.r * alpha, c.g * alpha, c.b * alpha, c2.r * alpha, c2.g * alpha, c2.b * alpha); };
     const zero = new THREE.Vector3();
     // the Athena style tints every line in its section's color (a little richer, so they don't all add up to white)
-    const tint = (c) => col3(c);
-    for (const hub of Object.values(map.hubs)) push(zero, hub.p3, tint(hub.color), theme.spiral ? 0.68 : 0.55);
-    for (const nd of nodes) push(map.hubs[nd.cluster].p3, nd.p3, tint(nd.color), theme.spiral ? 0.47 : 0.16);
+    const tint = (c) => (theme.spiral ? clusterColor(c).offsetHSL(0, 0.25, -0.12) : col3(c));
+    for (const hub of Object.values(map.hubs)) push(zero, hub.p3, tint(hub.color), 0.55);
+    for (const nd of nodes) push(map.hubs[nd.cluster].p3, nd.p3, tint(nd.color), theme.spiral ? 0.4 : 0.16);
     map.curves = [];
     for (const [a, b] of map.links) {
       const mid = a.p3.clone().add(b.p3).multiplyScalar(0.32);
@@ -495,7 +485,7 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle, onFail
     el.style.setProperty('--hud', theme.hud.join(','));
     el.style.setProperty('--hud-text', theme.text);
     el.style.setProperty('--hud-accent', theme.accent);
-    el.style.background = theme.bg;
+    el.style.background = '#000';
     el.querySelectorAll('[data-style]').forEach((b) => b.classList.toggle('on', b.dataset.style === el.dataset.style));
     hexPattern = null; // redrawn in this style's color
     rebuild();
@@ -629,7 +619,7 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle, onFail
     const pool = map.nodes.filter((nd) => nd.cluster === cluster);
     for (let i = 0; i < Math.min(count, Math.max(1, pool.length)); i++) {
       const target = pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
-      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTex, color: col3(hub.color).multiplyScalar(2.2), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTex, color: clusterColor(hub.color).multiplyScalar(2.2), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
       m.scale.setScalar(0.22);
       scene.add(m);
       pulses.push({ m, via: hub.p3, to: target?.p3 || hub.p3, t: 0, speed: 0.6 + Math.random() * 0.5, target });
@@ -643,7 +633,7 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle, onFail
     const pick = useLink ? map.curves[Math.floor(Math.random() * map.curves.length)] : null;
     const nd = pick ? (Math.random() < 0.5 ? pick.a : pick.b) : map.nodes[Math.floor(Math.random() * map.nodes.length)];
     if (!pick && !map.hubs[nd.cluster]?.p3) return;
-    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTex, color: col3(nd.color).multiplyScalar(1.8), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTex, color: clusterColor(nd.color).multiplyScalar(1.8), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
     m.scale.setScalar(0.13);
     scene.add(m);
     pulses.push({ m, curve: pick?.curve, back: pick && nd === pick.a, via: map.hubs[nd.cluster]?.p3, to: nd.p3, t: pick ? 0 : 0.5, speed: 0.35 + Math.random() * 0.3 });
@@ -709,7 +699,7 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle, onFail
   document.addEventListener('visibilitychange', wake);
   new MutationObserver(()=>{if(!el.hidden&&document.documentElement.dataset.gameguard==='on'){fail();return;}wake();}).observe(document.documentElement,{attributes:true,attributeFilter:['data-gameguard']});
   let failed=false;
-  function fail(){if(failed)return;failed=true;if(raf)cancelAnimationFrame(raf);raf=0;el.hidden=true;if(ui?.el===el)ui=null;el.remove();try{athenaBackdrop.dispose();composer.dispose();renderer.dispose();}catch{}onFailure?.();}
+  function fail(){if(failed)return;failed=true;if(raf)cancelAnimationFrame(raf);raf=0;el.hidden=true;if(ui?.el===el)ui=null;el.remove();try{composer.dispose();renderer.dispose();}catch{}onFailure?.();}
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();if(!el.hidden)fail();});
   function frame(){try{renderFrame();}catch(e){console.warn('Brain renderer failed',e);fail();}}
   function renderFrame() {
@@ -729,11 +719,9 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle, onFail
       view.focus.y + Math.sin(view.pitch + bob) * view.dist,
       view.focus.z + Math.cos(view.pitch + bob) * Math.cos(view.yaw) * view.dist);
     camera.lookAt(view.focus);
-    // Keep the glow concentrated around luminous objects, not across the backdrop.
-    bloom.strength = (theme.spiral ? 0.39 : theme.jarvis ? 0.75 : 0.45) + view.energy * (theme.spiral ? 0.35 : theme.jarvis ? 0.7 : 0.4);
-    bloom.threshold = theme.spiral ? 0.45 : 0.22;
-    bloom.radius = theme.spiral ? 0.28 : 0.5;
-    renderer.toneMappingExposure = theme.spiral ? 1.0 : theme.jarvis ? 1.1 : 0.85;
+    bloom.strength = (theme.spiral ? 0.6 : theme.jarvis ? 0.75 : 0.45) + view.energy * (theme.spiral ? 0.5 : theme.jarvis ? 0.7 : 0.4);
+    bloom.threshold = theme.spiral ? 0.28 : 0.22;
+    renderer.toneMappingExposure = theme.spiral ? 1.05 : theme.jarvis ? 1.1 : 0.85;
     world.traverse((o) => {
       const k = o.userData?.kind;
       if (o.material?.uniforms?.time) o.material.uniforms.time.value = t;
