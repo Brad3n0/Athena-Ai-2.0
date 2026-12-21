@@ -111,6 +111,8 @@ class ResearchView:
     Playwright runs on its own single worker thread so Windows ASGI event loops
     don't need to support subprocesses. Browser input belongs only to this context.
     """
+    PREVIEW_INTERVAL = .25  # Up to four fresh viewport frames per second, only during active watch.
+    YOUTUBE_DEMO_URL = "https://www.youtube.com/results?search_query=pc+gaming"
     MAX_RESULTS_TABS = 3
     MAX_SOURCE_TABS = 3
     RESULT_LINKS = "#search a:has(h3), li.b_algo h2 a, a[data-testid='result-title-a'], #search_resultsRows a.search_result_row"
@@ -155,7 +157,7 @@ class ResearchView:
         """Capture only the isolated browser viewport; never the desktop or personal browser.
         Preview failures do not interfere with research, and no frames are written to disk.
         """
-        if not self.on_frame or self.closed or time.monotonic() - self.last_frame < 1.0:
+        if not self.on_frame or self.closed or time.monotonic() - self.last_frame < self.PREVIEW_INTERVAL:
             return
         self.last_frame = time.monotonic()
         try:
@@ -243,9 +245,21 @@ class ResearchView:
         self._record("open_tab", "Search results")
         return page
 
-    def _scroll(self, page, count=2):
+    def _scroll(self, page, count=2, guard=None):
         size = page.evaluate("({w:innerWidth,h:innerHeight})")
-        page.mouse.move(max(10, size["w"]//2), max(10, size["h"]//2), steps=18)
+        if guard:
+            guard()
+        # Follow actual cursor movement in the preview as well as in the browser.
+        x, y = max(10, size["w"]//2), max(10, size["h"]//2)
+        if self.on_frame and not self.headless:
+            for fraction in (.25, .5, 1):
+                if guard:
+                    guard()
+                page.mouse.move(max(10, int(x*fraction)), max(10, int(y*fraction)), steps=6)
+                page.wait_for_timeout(80)
+                self._preview(page)
+        else:
+            page.mouse.move(x, y, steps=18)
         for _ in range(count):
             if self.closed:
                 return
@@ -256,11 +270,50 @@ class ResearchView:
                 page.mouse.wheel(0, distance)
             else:
                 for part in (distance//3, distance//3, distance-2*(distance//3)):
+                    if guard:
+                        guard()
+                    if self.closed:
+                        return
                     page.mouse.wheel(0, part)
-                    page.wait_for_timeout(90)
+                    page.wait_for_timeout(140)
+                    self._preview(page)
             self._record("scroll", page.url)
             page.wait_for_timeout(420 if self.headless else 540)
             self._preview(page)
+
+    def _browse_demo(self, site, guard):
+        """Open a known public listing and demonstrate actual viewport scrolling.
+        No account, user-provided URL, arbitrary query, video playback or downloads.
+        """
+        if site != "youtube":
+            raise ValueError("Unknown browser demonstration")
+        guard()
+        self._start()
+        page = self._new_search_tab()
+        page.bring_to_front()
+        self._record("navigate", self.YOUTUBE_DEMO_URL)
+        page.goto(self.YOUTUBE_DEMO_URL, wait_until="domcontentloaded")
+        guard()
+        if urlparse(page.url).hostname not in ("www.youtube.com", "youtube.com"):
+            raise RuntimeError("YouTube redirected away from the public results page.")
+        self._record("read_page", page.url)
+        # Wait for actual results; a consent/interstitial page is not a successful demo.
+        page.locator("ytd-video-renderer, ytd-rich-item-renderer").first.wait_for(state="visible", timeout=10000)
+        guard()
+        self._preview(page)
+        before = page.evaluate("window.scrollY")
+        self._scroll(page, 4, guard=guard)
+        guard()
+        after = page.evaluate("window.scrollY")
+        if after <= before:
+            raise RuntimeError("YouTube loaded, but the page did not scroll (it may be blocked or too short).")
+        self._record("read_page", "YouTube · verified visible scroll")
+        self._preview(page)
+        page.wait_for_timeout(1200 if not self.headless else 0)
+        guard()
+
+    async def browse_demo(self, site, guard):
+        await self._call(self._browse_demo, site, guard)
 
     def _steam_search(self):
         """Read actual public Steam store listings; no account, purchases or downloads."""

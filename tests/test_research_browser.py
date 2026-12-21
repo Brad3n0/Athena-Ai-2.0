@@ -92,6 +92,32 @@ class InteractionTests(unittest.TestCase):
         finally:
             view.executor.shutdown()
 
+    def test_youtube_demo_uses_real_pointer_and_wheel_and_checks_scroll(self):
+        view=ResearchView()
+        page=MagicMock()
+        page.url=view.YOUTUBE_DEMO_URL
+        page.evaluate.side_effect=[0, {"w":1200,"h":800}, 2080]
+        try:
+            with patch.object(view,"_start"),patch.object(view,"_new_search_tab",return_value=page):
+                view._browse_demo("youtube",lambda:None)
+            page.goto.assert_called_once_with(view.YOUTUBE_DEMO_URL,wait_until="domcontentloaded")
+            self.assertEqual(page.mouse.wheel.call_count,12)
+            self.assertIn("verified visible scroll",view.actions[-1]["detail"])
+        finally:
+            view.executor.shutdown()
+
+    def test_youtube_demo_rejects_non_scrolling_page(self):
+        view=ResearchView(headless=True)
+        page=MagicMock()
+        page.url=view.YOUTUBE_DEMO_URL
+        page.evaluate.side_effect=[0, {"w":1200,"h":800}, 0]
+        try:
+            with patch.object(view,"_start"),patch.object(view,"_new_search_tab",return_value=page):
+                with self.assertRaisesRegex(RuntimeError,"did not scroll"):
+                    view._browse_demo("youtube",lambda:None)
+        finally:
+            view.executor.shutdown()
+
     def test_google_redirect_is_resolved(self):
         self.assertEqual(result_url("https://www.google.com/url?q=https%3A%2F%2Fexample.com%2Farticle"),
                          "https://example.com/article")
@@ -117,6 +143,8 @@ class RealChromiumFixture(unittest.IsolatedAsyncioTestCase):
         def fixture_route(_, route):
             if route.request.url.startswith("https://www.google.com/search?"):
                 page='<html><title>Search fixture</title><div id="search"><div class="MjjYud"><a href="'+target+'"><h3>Sample article</h3></a><p>Sample result</p></div></div>'+'<p>Google result list</p>'*100+'</html>'
+            elif route.request.url==ResearchView.YOUTUBE_DEMO_URL:
+                page='<html><title>YouTube fixture</title><ytd-video-renderer style="display:block;height:180px">Video result</ytd-video-renderer>'+'<p>Public listing fixture</p>'*160+'</html>'
             elif route.request.url==target:
                 page='<html><title>Article fixture</title><main><h1>Visible evidence</h1>'+'<p>Source content for browser testing.</p>'*160+'</main></html>'
             else:
@@ -135,6 +163,10 @@ class RealChromiumFixture(unittest.IsolatedAsyncioTestCase):
                 self.assertGreaterEqual(count,2)
                 self.assertGreater(y,0)
                 self.assertIn("click_link",[a["action"] for a in view.actions])
+                await view.browse_demo("youtube",lambda:None)
+                y=await view._call(lambda:view.search_tabs[-1].evaluate("window.scrollY"))
+                self.assertGreater(y,0)
+                self.assertIn("verified visible scroll",view.actions[-1]["detail"])
             finally:
                 await view.close()
 

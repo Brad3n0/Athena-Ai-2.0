@@ -32,6 +32,7 @@ class WatchChat(unittest.IsolatedAsyncioTestCase):
         view=self.browser.return_value
         view.start=AsyncMock()
         view.close=AsyncMock()
+        view.browse_demo=AsyncMock()
         view.actions=[]
         url="https://example.org/article"
         view.search=AsyncMock(return_value=[{"url":url,"title":"Article"}])
@@ -89,6 +90,63 @@ class WatchChat(unittest.IsolatedAsyncioTestCase):
         view.visit.assert_awaited_once()
         view.close.assert_awaited_once()
         self.web.assert_not_awaited()
+
+    async def test_youtube_watch_requests_route_without_model_or_hidden_web(self):
+        for question in ("i want to watch you browse youtube", "watch you scroll through YouTube", "let me see you browse youtube"):
+            view=self.browser.return_value
+            view.browse_demo.reset_mock()
+            async def demo(site, guard):
+                self.assertEqual(site,"youtube")
+                guard()
+                view.on_action({"seq":1,"action":"scroll","detail":"https://www.youtube.com/"})
+                view.on_frame({"url":"https://www.youtube.com/","image":"/9j/AA=="})
+            view.browse_demo.side_effect=demo
+            answer=await self.chat([user(question)])
+            self.assertIn("scrolled the actual page",answer)
+            view.browse_demo.assert_awaited_once()
+            self.assertTrue(any(e.get("step")=="browser_frame" for e in self.events))
+            self.assertTrue(any(e.get("step")=="browser_action" for e in self.events))
+        self.assertFalse(self.requests)
+        self.web.assert_not_awaited()
+
+    async def test_agent_youtube_watch_uses_actual_lead_browser(self):
+        with patch.object(server,"_agent_protected",new=AsyncMock(return_value=False)),patch.object(server,"make_room",new=AsyncMock()):
+            reply=await self.chat([user("/agents 2 i want to watch you scroll through youtube")])
+        self.assertIn("scrolled the actual page",reply)
+        self.browser.return_value.browse_demo.assert_awaited_once()
+        self.assertTrue(any(e.get("type")=="agent_team" for e in self.events))
+        self.assertTrue(any(e.get("type")=="agent_update" and e.get("id")=="lead" and e.get("status")=="complete" for e in self.events))
+        self.web.assert_not_awaited()
+
+    async def test_watch_capability_does_not_launch_browser(self):
+        self.assertIn("gold pointer",await self.chat([user("can i watch you work?")]))
+        self.browser.assert_not_called()
+        self.assertFalse(self.requests)
+
+    async def test_youtube_demo_failure_never_claims_completion(self):
+        self.browser.return_value.browse_demo.side_effect=RuntimeError("page did not scroll")
+        self.assertIn("page did not scroll",await self.chat([user("I want to watch you browse YouTube")]))
+        self.assertTrue(any(e.get("stopped") for e in self.events))
+        self.browser.return_value.close.assert_awaited_once()
+        self.web.assert_not_awaited()
+
+    async def test_youtube_demo_obeys_settings_and_changes(self):
+        view=self.browser.return_value
+        with patch.dict(self.settings,{"offline_mode":True}):
+            self.assertIn("Offline mode",await self.chat([user("browse YouTube")]))
+        self.browser.assert_not_called()
+        async def demo(site,guard):
+            with patch.dict(self.settings,{"research_browser_mode":"background"}):
+                guard()
+        view.browse_demo.side_effect=demo
+        self.assertIn("setting changed",await self.chat([user("browse YouTube")]))
+        view.close.assert_awaited_once()
+        self.web.assert_not_awaited()
+
+    def test_demo_intent_does_not_capture_other_tasks(self):
+        for text in ("watch a YouTube video","browse YouTube for a particular video","browse YouTube and open a link","browse https://example.org","explain YouTube","browse YouTube\nand do something else"):
+            self.assertFalse(research_intent.browser_demo(text))
+        self.assertEqual(research_intent.parse("I want to watch you browse YouTube").demo,"youtube")
 
     async def test_topic_prompt_and_next_reply(self):
         history=[user("My password is secret"),assistant("OK"),user(SCREENSHOT)]

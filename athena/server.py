@@ -825,8 +825,11 @@ async def _agent_team_stream(request, body, team, settings):
             iterator = response.body_iterator
             async for chunk in iterator:
                 event = json.loads(chunk)
-                if event.get("type") == "error":
+                if event.get("type") == "error" or (event.get("type") == "research" and event.get("stopped")):
                     failed = True
+                if event.get("type") == "research" and event.get("step") == "browser":
+                    yield _event("agent_update", id="lead", status="running",
+                                 note=str(event.get("message") or "Using the visible research browser.")[:250])
                 if event.get("type") == "tool_start":
                     yield _event("agent_update", id="lead", status="running",
                                  note="Using " + str(event.get("name") or "a tool").replace("_", " ") + " (normal permissions apply).")
@@ -926,10 +929,20 @@ async def _chat_body(request: Request, body: dict, agent_notes: str = ""):
             media_type="application/x-ndjson")
     # Route explicit watch requests before the language model, direct app launch
     # commands, or background lookups. Only the topic is sent to search.
-    if mode=="assistant" and not no_tools and not last_raw.get("images"):
+    if not no_tools and not last_raw.get("images"):
         from . import research_intent
+        if research_intent.watch_capability(request_text):
+            async def watch_help():
+                reason = research_intent.blocked_reason(settings, _from_this_pc(request))
+                answer = reason or ("Yes. Say **watch you browse YouTube** or **show me how you research a topic**. "
+                    "I'll open an isolated browser, move the gold pointer, scroll real pages and stream what the browser actually shows. "
+                    "You can also use the Agent team workspace to watch the lead's browser and specialist activity. "
+                    "The browser preview is a live sequence of viewport captures, not a desktop video.")
+                yield _event("token",content=answer)
+                yield _event("done",stats={},direct=True)
+            return StreamingResponse(watch_help(),media_type="application/x-ndjson")
         watch_request = research_intent.resolve(request_text, raw_history)
-        if watch_request and not v2_doc_requests.research_document(request_text):
+        if watch_request and (mode=="assistant" or watch_request.demo) and not v2_doc_requests.research_document(request_text):
             reason = research_intent.blocked_reason(settings,_from_this_pc(request))
             if reason or not watch_request.topic:
                 async def watch_message():
@@ -2139,6 +2152,10 @@ async def _research_stream_impl(model: str, mode: str, settings: dict[str, Any],
                     or current.get("offline_mode") or not current.get("web_enabled", True)
                     or current.get("research_mode") == "offline")
 
+    def ensure_demo_allowed():
+        if not research.online_allowed(store.get_settings()) or browsing_blocked() or store.get_settings().get("research_browser_mode") == "background":
+            raise WatchStopped("A privacy or performance setting changed. Visible browsing stopped.")
+
     def capture_actions():
         nonlocal browser_actions
         if view is not None and isinstance(getattr(view, "actions", None), list):
@@ -2230,16 +2247,27 @@ async def _research_stream_impl(model: str, mode: str, settings: dict[str, Any],
                 browser_status = f"Opening {browser_name}…"
             if strict_watch and view is None:
                 raise WatchStopped(browser_status)
-            yield _event("research", step="browser", message=browser_status)
+            yield _event("research", step="browser", message=browser_status, demo=bool(strict_watch and watch_request.demo))
             last_browser_status = browser_status
             if view:
                 try:
                     await view.start()
+                    if strict_watch and watch_request.demo:
+                        yield _event("research",step="browser",message="Browsing public YouTube results in the visible browser…",demo=True)
+                        await view.browse_demo(watch_request.demo, ensure_demo_allowed)
+                        capture_actions()
+                        await close_view("Browser demonstration complete.")
+                        yield _event("research",step="browser",message=browser_status,actions=browser_actions,demo=True,demo_complete=True)
+                        yield _event("token",content="I opened YouTube's public PC gaming results, moved the gold pointer and scrolled the actual page. The browser session has finished. No video was played.")
+                        yield _event("done",stats={},direct=True)
+                        return
                     browser_status = ("Microsoft Edge is open." if edge else "Research browser open.") + " Searching for " + question[:200]
                     yield _event("research", step="browser", message=browser_status)
                     ensure_live_allowed()
                     first_browser_results = await view.search(question[:200])
                     capture_actions()
+                except WatchStopped:
+                    raise
                 except Exception as exc:
                     if strict_watch:
                         raise WatchStopped(browser_error(exc)) from exc

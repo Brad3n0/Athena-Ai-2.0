@@ -2330,7 +2330,7 @@ function summaryFor(chat) {
 function researchEvent(r, ev) {
   if (!r) return;
   if (ev.step === 'mode') { r.mode=ev.mode; r.reason=ev.reason||''; r.quick=!!ev.quick; }
-  else if (ev.step === 'browser') {r.browser=ev.message; r.stopped=!!ev.stopped; if(Array.isArray(ev.actions))r.browserActions=ev.actions;}
+  else if (ev.step === 'browser') {r.browser=ev.message; r.stopped=!!ev.stopped; if(ev.demo)r.demo=true; if(ev.demo_complete)r.demoComplete=true; if(Array.isArray(ev.actions))r.browserActions=ev.actions;}
   else if (ev.step === 'browser_action' && ev.action) {
     r.browserActions ||= [];
     if(!r.browserActions.some(a=>a.seq===ev.action.seq))r.browserActions.push(ev.action);
@@ -2357,7 +2357,7 @@ function researchHtml(m, el) {
   // Open while she works; folds away once the report is done (click to look again).
   const box = el.querySelector('.research-box');
   const open = box ? box.open : true;
-  const label = r.stopped ? 'Visible research stopped' : r.quick ? (r.mode==='offline' ? 'Web lookup · local fallback' : m.streaming ? 'Checking the web…' : `Web lookup · ${used} source${used===1?'':'s'}`) : r.mode === 'offline' ? (live ? 'Offline research · checking local knowledge…' : used ? `Offline research · ${used} local source${used === 1 ? '' : 's'}` : 'Offline research · local model knowledge') : live ? `Online research… ${reads.length ? `${used} source${used === 1 ? '' : 's'} so far` : 'planning'}`
+  const label = r.stopped ? 'Visible research stopped' : r.demo ? (m.streaming ? 'Watching the browser…' : r.demoComplete ? 'Browser session complete' : 'Browser session ended') : r.quick ? (r.mode==='offline' ? 'Web lookup · local fallback' : m.streaming ? 'Checking the web…' : `Web lookup · ${used} source${used===1?'':'s'}`) : r.mode === 'offline' ? (live ? 'Offline research · checking local knowledge…' : used ? `Offline research · ${used} local source${used === 1 ? '' : 's'}` : 'Offline research · local model knowledge') : live ? `Online research… ${reads.length ? `${used} source${used === 1 ? '' : 's'} so far` : 'planning'}`
     : m.streaming ? `Writing the report from ${used} source${used === 1 ? '' : 's'}…`
     : `${r.mode==='online'?'Online research ·':'Researched'} ${used} source${used === 1 ? '' : 's'}${r.secs ? ` in ${r.secs >= 60 ? `${Math.floor(r.secs / 60)}m ${r.secs % 60}s` : `${r.secs}s`}` : ''}`;
   const icon = (st) => (st === 'running' || st === 'reading' ? '<span class="spin"></span>' : st === 'done' ? '<span class="ok">✓</span>' : '<span class="skip">–</span>');

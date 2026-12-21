@@ -9,6 +9,7 @@ from . import learning, research
 class Watch:
     topic: str
     edge: bool = False
+    demo: str = ""
 
     @property
     def prompt(self):
@@ -33,9 +34,35 @@ def steam_game_browse(text):
         text.strip(), re.I) and re.search(r"\b(?:game|games|gaming)\b", text, re.I))
 
 
+def browser_demo(text):
+    """A supported, explicit request to demonstrate a public browser session.
+    Full-match only: never reinterpret a topic, URL, or additional instruction.
+    """
+    if not isinstance(text, str) or len(text) > 200 or "\n" in text:
+        return ""
+    value = re.sub(_PREFIX, "", " ".join(text.split()), flags=re.I).strip(" .?!")
+    watch = re.match(_WATCH, value, re.I)
+    if watch:
+        value = value[watch.end():]
+    else:
+        value = re.sub(r"^(?:watch|see) you ", "", value, flags=re.I)
+    if re.fullmatch(r"(?:browse|scroll(?: through)?|explore|look through) (?:the )?youtube(?: (?:website|homepage))?", value, re.I):
+        return "youtube"
+    return ""
+
+
+def watch_capability(text):
+    if not isinstance(text, str) or len(text) > 150 or "\n" in text:
+        return False
+    value = re.sub(_PREFIX, "", " ".join(text.split()), flags=re.I).strip(" .?!")
+    return bool(re.fullmatch(r"(?:can i|could i|may i|let me|i want to|i wanna) (?:watch|see) you work(?: live| in real time)?", value, re.I))
+
+
 def parse(text):
     if not isinstance(text,str) or not text or len(text)>400 or "\n" in text:
         return None
+    if demo := browser_demo(text):
+        return Watch(text.strip(), demo=demo)
     if steam_game_browse(text):
         return Watch(text.strip())
     value = re.sub(_PREFIX,""," ".join(text.split()),flags=re.I).strip(" .?!")
@@ -93,7 +120,7 @@ def resolve(text, history):
         return current
     prior = parse(last)
     if prior:
-        return Watch(prior.topic,current.edge or prior.edge)
+        return Watch(prior.topic,current.edge or prior.edge,prior.demo)
     if research.should_lookup(last) or answer.get("was_research") is True:
         return Watch(last.strip(),current.edge)
     explicit = re.match(_PREFIX+r"(?:research|look up|search for) (.+)",last,re.I)
