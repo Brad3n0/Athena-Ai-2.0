@@ -68,3 +68,13 @@ for(const c of cases)test(c.name,async()=>{
   if(c.rebuild)assert.ok(r.paints.some(x=>x.rebound));
   if(!c.switch)assert.equal(r.paints.at(-1).streaming,false);
 });
+
+
+test('a completed large answer does not wait for seconds of cosmetic typing',async()=>{
+  const large='Complete answer. '.repeat(1000);
+  const r=await harness({chunks:[token(large)+'\n'+done]});
+  assert.equal(r.reply,large);
+  assert.equal(r.paints.at(-1).text,large);
+  assert.ok(r.paints.at(-1).clock-r.paints[0].clock<300);
+  assert.ok(r.paints.some(p=>p.streaming&&p.text.length<large.length));
+});

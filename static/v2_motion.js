@@ -43,3 +43,20 @@ export async function* readChatEvents(body) {
     reader.releaseLock?.();
   }
 }
+
+
+// A burst of independent updates shares a single paint, without dropping
+// observations stored by callers. Cancellation prevents late detached UI writes.
+export function coalesceUpdates(paint, delay, schedule=setTimeout, cancel=clearTimeout) {
+  let pending=null;
+  return {
+    schedule(){
+      if(pending!==null)return;
+      pending=schedule(()=>{pending=null;paint();},delay());
+    },
+    cancel(){
+      if(pending!==null)cancel(pending);
+      pending=null;
+    }
+  };
+}

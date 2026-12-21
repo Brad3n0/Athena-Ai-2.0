@@ -2,7 +2,7 @@
 import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=research6';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
-import { nextReveal, readChatEvents } from './v2_motion.js?v=2';
+import { nextReveal, readChatEvents, coalesceUpdates } from './v2_motion.js?v=3';
 import { validBrowserFrame, validBrowserPointer, setBrowserPreview, setBrowserCursor, setAgentBrowserGrid } from './browser_preview.mjs?v=8';
 import { installSidebarPins } from './sidebar_pins.mjs?v=2';
 import { installAthenaHub } from './athena_hub.mjs?v=1';
@@ -218,7 +218,13 @@ $('#sidebarPerfMode').addEventListener('change',async e=>{
   }catch(err){toast(err.message,'error');}
   finally{sidebarPerfSaving=false;select.disabled=false;renderSidebarPerformance(state.status.gameguard);}
 });
-async function refreshStatus() {
+// Scheduled status checks may overlap with engine progress or a reconnect.
+let statusFlight = null;
+function refreshStatus() {
+  if (!statusFlight) statusFlight = refreshStatusNow().finally(() => { statusFlight = null; });
+  return statusFlight;
+}
+async function refreshStatusNow() {
   const wasAvailable = !!state.status.ollama;
   try { state.status = await api('/api/status'); state.pcReachable = true; } catch (e) {
     // fetch itself failing (not an error reply) means this device can't reach the PC at all, e.g. a phone that left
@@ -227,6 +233,7 @@ async function refreshStatus() {
     state.status = { ollama: false };
   }
   if (!state.pcReachable) { showUnreachable(); return; }
+  clearTimeout(reconnectTimer); reconnectTimer = null;
   document.documentElement.dataset.gameguard = state.status.gameguard?.protected ? 'on' : 'off';
   document.documentElement.dataset.adaptive = state.status.gameguard?.profile || 'assistant';
   renderSidebarPerformance(state.status.gameguard);
@@ -1274,7 +1281,8 @@ function renderMessages(freshIndex = -1) {
 }
 
 function markLast() {
-  $$('.followups', messagesEl).forEach((f) => f !== $$('.followups', messagesEl).at(-1) && f.remove());
+  const followups = $$('.followups', messagesEl);
+  followups.slice(0, -1).forEach(f => f.remove());
   $$('.msg', messagesEl).forEach((el, i, all) => el.classList.toggle('last', i === all.length - 1));
 }
 
@@ -1447,7 +1455,13 @@ function updateAssistantEl(el, m, displayParts = null) {
     const now = stillThinking && !open && !polished ? thinkingNow(thinking) : '';
     if (now) add('thinking-live', `<div class="think-live" aria-live="polite">${escapeHtml(now)}</div>`);
   }
-  const answerHtml = content ? (polished?renderAnswer(content,renderMarkdown,!!m.streaming):renderMarkdown(content)) : '';
+  // Agent activity and thinking can repaint without changing the visible answer.
+  // Cache only this mounted message's last render; final widgets still hydrate normally.
+  const cached = el._answerRender;
+  const streaming = !!m.streaming;
+  const answerHtml = cached?.content === content && cached.polished === polished && cached.streaming === streaming
+    ? cached.html : content ? (polished?renderAnswer(content,renderMarkdown,streaming):renderMarkdown(content)) : '';
+  el._answerRender = {content, polished, streaming, html:answerHtml};
   if (answerHtml) add('answer', '<div class="md">'+answerHtml+'</div>');
   const sources=!m.voice?sourcesFromTools(m.tools,m.research):[];
   paintSourceHeader(el,m,sources);
@@ -2146,7 +2160,19 @@ async function generateReply({ voice = false, model = null, route = null, think 
   let paintTimer = null, shown = 0, lastPaint = 0;
   const immediate = () => voice || motionOff() || document.hidden || chat !== state.chat;
   const interval = () => state.status.gameguard?.protected ? 65 : 32;
-  const targetParts = () => splitThinking(reply);
+  let parsedContent, parsedThinking, parsedStreaming, parsedParts;
+  const targetParts = () => {
+    if(!parsedParts || parsedContent!==reply.content || parsedThinking!==reply.thinking || parsedStreaming!==reply.streaming){
+      parsedContent=reply.content; parsedThinking=reply.thinking; parsedStreaming=reply.streaming;
+      parsedParts=splitThinking(reply);
+    }
+    return parsedParts;
+  };
+  // Browser pixels/cursors are independent of markdown and agent progress.
+  // Keep the latest observation per browser; paint at most once per UI interval.
+  const previewUpdates = coalesceUpdates(() => {
+    if(!abort.signal.aborted && !document.hidden) updateResearchPreviews(reply,liveElement());
+  }, interval, setTimeout, clearTimeout);
   const cancelPaint = () => { if(paintTimer !== null) clearTimeout(paintTimer); paintTimer=null; };
   const frame = () => {
     paintTimer=null;
@@ -2192,7 +2218,8 @@ async function generateReply({ voice = false, model = null, route = null, think 
         if (abort.signal.aborted) break;
         if (reply.warming) delete reply.warming;
         reply.receivedEvent=true;
-        if (ev.type !== 'token' || Math.random() < 0.3) brainSignal(ev.type === 'tool_start' ? 'tool' : ev.type, ev.type === 'token' ? splitThinking(reply).content + ev.content : undefined);
+        const previewEvent=ev.type==='research'&&(ev.step==='browser_pointer'||ev.step==='browser_frame');
+        if (!previewEvent && (ev.type !== 'token' || Math.random() < 0.3)) brainSignal(ev.type === 'tool_start' ? 'tool' : ev.type, ev.type === 'token' ? splitThinking(reply).content + ev.content : undefined);
         if (ev.type === 'token') {
           if (thinkStart && !reply.thinkSecs) reply.thinkSecs = Math.max(1, Math.round((Date.now() - thinkStart) / 1000));
           reply.content += ev.content;
@@ -2242,7 +2269,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
                 let pointers=activeAgentPointers.get(reply);
                 if(!pointers){pointers=new Map();activeAgentPointers.set(reply,pointers);}
                 pointers.set(id,{url:ev.url.slice(0,400),x:ev.x,y:ev.y});
-                updateResearchPreviews(reply,liveElement());
+                if(!document.hidden)previewUpdates.schedule();
               }
             }
           }else if(ev.step==='browser_frame'){
@@ -2256,7 +2283,7 @@ async function generateReply({ voice = false, model = null, route = null, think 
                 if(!frames){frames=new Map();activeAgentFrames.set(reply,frames);}
                 frames.set(id,frame);
               }
-              updateResearchPreviews(reply,liveElement());
+              if(!document.hidden)previewUpdates.schedule();
             }
           }else{
             reply.research ||= { steps: [], started: Date.now() };
@@ -2302,16 +2329,18 @@ async function generateReply({ voice = false, model = null, route = null, think 
           reply.stats = ev.stats;
           brainSignal('token', splitThinking(reply).content);
         }
-        paint();
+        if(!previewEvent)paint();
     }
     if (!receivedDone && !abort.signal.aborted && !reply.error) reply.error = 'Connection ended before Athena finished. Check any tool results before retrying.';
   } catch (err) {
     if (err.name !== 'AbortError') reply.error = err.message;
   } finally {
-    // Drain the visual queue even when the model sends the whole response in one chunk.
-    // Stop, navigation, errors and reduced motion can bypass the animation.
+    // Keep a brief finishing animation, but never hold a completed answer
+    // behind seconds of purely cosmetic typing.
+    previewUpdates.cancel();
     cancelPaint();
-    while (!abort.signal.aborted && !reply.error && !immediate() && liveElement() && shown < targetParts().content.length) {
+    const revealDeadline=performance.now()+180;
+    while (!abort.signal.aborted && !reply.error && !immediate() && liveElement() && shown < targetParts().content.length && performance.now()<revealDeadline) {
       frame();
       cancelPaint();
       if (shown < targetParts().content.length) await new Promise(resolve => setTimeout(resolve, interval()));

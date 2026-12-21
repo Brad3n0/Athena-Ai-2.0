@@ -502,3 +502,49 @@
 :root[data-native-voice-popup="true"] #lockScreen .lock-title{font-size:15px}
 :root[data-native-voice-popup="true"] #lockScreen .lock-form{max-width:100%;gap:5px}
 :root[data-native-voice-popup="true"] #unlockPin{min-width:0;width:125px}
+
+/* Flow: one restrained family of desktop surfaces and short, local feedback.
+   Keep theme ink, accent glows, the voice orb and browser lane colors intact. */
+.app :is(.sidebar-shortcuts,.sidebar-more-items) .side-link,
+.app .chat-item { border-radius: 9px; }
+.app .chat-item .chat-open { letter-spacing: -.07px; }
+.app .composer { border-color: var(--polish-rim); }
+.app .composer-row :is(.icon-btn,.ghost),
+.app .msg-actions button { border-radius: 8px; }
+.app .composer:focus-within { border-color: var(--polish-focus); }
+.app :is(.model-menu,.unified-menu),
+.settings .tabs { border-color: var(--polish-line); }
+.settings .tabs button { border-radius: 9px; }
+.settings .tabs button.active { font-weight: 600; }
+.app :is(.stats,.toolbar-performance), #agentMonitorDlg .agent-monitor-stats {
+  font-variant-numeric: tabular-nums;
+}
+.app .msg .md :is(h1,h2,h3) { letter-spacing: -.025em; }
+.app .msg .md :is(pre,blockquote) { border-radius: 10px; }
+.app .msg .md pre { border-color: var(--polish-line); }
+.app .msg .md table { border-color: var(--polish-line); }
+.app .chat-list, .app .messages, .settings {
+  scrollbar-color: var(--polish-rim) transparent;
+}
+@media (hover:hover) {
+  .app .msg-actions button:hover { background: var(--bg-hover); }
+}
+:root:not([data-motion="reduce"]):not([data-effects="minimal"]):not([data-gameguard="on"]) .app
+  :is(.chat-item,.side-link,.icon-btn,.msg-actions button) {
+  transition: background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out;
+}
+#messages.swap-right,#messages.swap-left,
+#messages.swap-right>*,#messages.swap-left>* { animation-duration: 200ms!important; }
+:root:is([data-motion="reduce"],[data-gameguard="on"],[data-effects="minimal"]) #modeSwitch::before,
+:root:is([data-motion="reduce"],[data-gameguard="on"],[data-effects="minimal"]) #unifiedWorkspace.sidebar-more-panel {
+  transition: none!important;
+  animation: none!important;
+}
+:root:is([data-motion="reduce"],[data-gameguard="on"],[data-effects="minimal"]) #messages:is(.swap-right,.swap-left),
+:root:is([data-motion="reduce"],[data-gameguard="on"],[data-effects="minimal"]) #messages:is(.swap-right,.swap-left)>* {
+  animation: none!important;
+}
+@media (prefers-reduced-motion:reduce) {
+  .app :is(.chat-item,.side-link,.icon-btn,.msg-actions button) { transition: none!important; }
+  #messages:is(.swap-right,.swap-left),#messages:is(.swap-right,.swap-left)>* { animation: none!important; }
+}
