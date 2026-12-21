@@ -143,6 +143,8 @@ class ResearchView:
         self.actions = []
         self.on_action = None
         self.on_frame = None
+        self.on_pointer = None
+        self.last_pointer_event = 0.0
         self.last_frame = 0.0
         self.sequence = 0
         self.steam = False
@@ -248,7 +250,7 @@ class ResearchView:
                 except Exception:
                     pass
 
-    def _preview(self, page):
+    def _preview(self, page, *, force=False):
         """Stream real viewport frames without blocking pointer/NOCA actions.
         If Chromium cannot stream, capture bounded JPEG viewport screenshots.
         """
@@ -263,14 +265,14 @@ class ResearchView:
                 if self.preview_page is not page:
                     self._start_screencast(page)
                     now = time.monotonic()
-                if self.preview_session and now - max(self.preview_started, self.preview_last_seen) < .65:
+                if not force and self.preview_session and now - max(self.preview_started, self.preview_last_seen) < .65:
                     return
-            if now - self.last_frame < self.frame_interval:
+            if not force and now - self.last_frame < self.frame_interval:
                 return
             self.last_frame = now
             image = page.screenshot(type="jpeg", quality=35, scale="css", timeout=2500)
             if isinstance(image, bytes) and 0 < len(image) <= 150000:
-                self.on_frame({"image": base64.b64encode(image).decode("ascii"), "url": url[:400], "agent_id": self.agent_id})
+                self.on_frame({"image": base64.b64encode(image).decode("ascii"), "url": url[:400], "agent_id": self.agent_id,"priority":force})
         except Exception:
             pass  # A missed preview must not stop the task.
 
@@ -367,7 +369,7 @@ class ResearchView:
         self.context.set_default_timeout(4500)
         self.context.set_default_navigation_timeout(12000)
         self.context.route("**/*", self._route)
-        if self.motion_visible:
+        if self.motion_visible and not self.watched:
             self.context.add_init_script(CURSOR_SCRIPT.replace("#f5c542",self.pointer_color))
         page = self.context.pages[0] if self.context.pages else self.context.new_page()
         self.search_tabs.append(page)
@@ -482,6 +484,33 @@ class ResearchView:
             self._preview(page)
             remaining -= tick
 
+    def _emit_pointer(self, page, x, y, *, final=False):
+        # Headless lanes stream actual mouse positions independently of JPEG
+        # frames. A cursor is shown only after a real Playwright input succeeds.
+        if not self.watched or not self.on_pointer or self.closed:
+            return
+        now = time.monotonic()
+        if not final and now - self.last_pointer_event < .035:
+            return
+        try:
+            url = page.url
+            if urlparse(url).scheme not in ("http","https"):
+                return
+            self.last_pointer_event = now
+            self.on_pointer({"pointer":True,"url":url[:400],"agent_id":self.agent_id,
+                             "x":max(0.,min(1.,x/960)),"y":max(0.,min(1.,y/640)),"priority":final})
+        except Exception:
+            pass
+
+    def _watch_page(self, page, guard):
+        # Publish each lane as soon as its page loads, even if an interstitial
+        # or an absent search result later prevents the requested click.
+        if not self.watched or not self.on_frame:
+            return
+        guard()
+        self._move_pointer(page, 30, 90, guard=guard)
+        self._preview(page, force=True)
+
     def _move_pointer(self, page, x, y, guard=None, steps=18):
         if self.closed:
             raise RuntimeError("Browser session stopped.")
@@ -489,6 +518,7 @@ class ResearchView:
             guard()
         if not self.on_frame or not self.motion_visible:
             page.mouse.move(x, y, steps=steps)
+            self._emit_pointer(page,x,y,final=True)
         else:
             # Start where the real pointer last was, including after tab switches.
             # Scale duration to travel distance and use real browser pointer events.
@@ -508,6 +538,7 @@ class ResearchView:
                 xx, yy = x0+(x-x0)*eased, y0+(y-y0)*eased
                 page.mouse.move(xx, yy)
                 self.last_pointer = (xx, yy)
+                self._emit_pointer(page, xx, yy, final=i==steps)
                 if i != steps:
                     page.wait_for_timeout(9)
                     self._preview(page)
@@ -705,6 +736,7 @@ class ResearchView:
             self._record("navigate", url)
             try:
                 self._navigate(page, url, guard=guard)
+                self._watch_page(page, guard)
                 visible_selector = ", ".join(part.strip()+":visible" for part in selector.split(","))
                 page.locator(visible_selector).first.wait_for(state="visible", timeout=6500)
             except Exception:
@@ -809,9 +841,12 @@ class ResearchView:
                         self.source_tabs.pop(0).close()
                     self._record("click_link", target)
                     self._record("read_page", detail.url)
+                    self._watch_page(detail, guard)
                     self._preview(detail)
                     self._scroll(detail, 1, guard=guard)
                     guard()
+                    if self.watched:
+                        self._preview(detail, force=True)
                     try:
                         description = detail.evaluate("() => (document.querySelector('meta[name=description]')?.content || (document.querySelector('article,main') || document.body)?.innerText || '').trim().replace(/\\s+/g, ' ').slice(0,260)")
                     except Exception:

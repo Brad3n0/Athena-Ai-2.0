@@ -3,11 +3,11 @@ import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=research6';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js?v=2';
-import { validBrowserFrame, setBrowserPreview, setAgentBrowserGrid } from './browser_preview.mjs?v=3';
+import { validBrowserFrame, validBrowserPointer, setBrowserPreview, setBrowserCursor, setAgentBrowserGrid } from './browser_preview.mjs?v=4';
 import { installSidebarPins } from './sidebar_pins.mjs?v=2';
 import { installAthenaHub } from './athena_hub.mjs?v=1';
 import { updateMessageParts, toolOutcome } from './v2_message_parts.mjs?v=1';
-import { startTeam, applyAgentEvent, applyAgentAction, finishTeam, agentTeamHtml, agentWorkspaceHtml, applyAgentBrowserEvent } from './agent_team.mjs?v=7';
+import { startTeam, applyAgentEvent, applyAgentAction, finishTeam, agentTeamHtml, agentWorkspaceHtml, applyAgentBrowserEvent } from './agent_team.mjs?v=8';
 import { installHelp } from './help_guide.mjs?v=15';
 import { installLearningPaths } from './learning_paths.js?v=1';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js?v=violet6';
@@ -1434,6 +1434,7 @@ function updateAssistantEl(el, m, displayParts = null) {
   const openAgents = new Set($$('.agent-worker[open]', el).map(d=>d.dataset.agentId));
   const parts = [];
   const add = (key, html) => { if (html) parts.push([key, html]); };
+  if (m.streaming&&m.agents?.parallelBrowsers) add('browser-grid','<div class="agent-browser-mosaic chat-browser-mosaic" data-chat-browser-grid aria-label="All active browser views"></div>');
   if (m.agents) add('agents', agentTeamHtml(m.agents, !!m.streaming, openAgents));
   if (steps) add('activity', `<div class="activity">${steps}</div>`);
   if (m.research) add('research', researchHtml(m, el));
@@ -1464,7 +1465,7 @@ function updateAssistantEl(el, m, displayParts = null) {
   contentEl._athenaHadAnswer=!!content;
   const streamingChanged=contentEl._athenaStreaming!==!!m.streaming;
   const changed=updateMessageParts(contentEl,parts);
-  if(m.research)updateResearchPreviews(m,el);
+  if(m.research||m.agents?.parallelBrowsers)updateResearchPreviews(m,el);
   contentEl._athenaStreaming=!!m.streaming;
   if(changed.has('answer')||streamingChanged){
     if (answerHtml.includes('study-widget')) hydrateStudy(el, !!m.streaming);
@@ -1680,20 +1681,30 @@ var agentMonitorMessage=null, agentMonitorRole='all';
 // A WeakMap keeps previews transient; never add a screenshot to saved conversations.
 const activeBrowserFrames=new WeakMap();
 const activeAgentFrames=new WeakMap();
+const activeAgentPointers=new WeakMap();
 function updateResearchPreviews(message,el=null){
   const frame=message.streaming?activeBrowserFrames.get(message):null;
-  if(el)setBrowserPreview(el.querySelector('.research-browser-preview'),frame);
+  const frames=activeAgentFrames.get(message), pointers=activeAgentPointers.get(message);
+  const parallel=!!message.agents?.parallelBrowsers;
+  if(el){
+    setBrowserPreview(el.querySelector('.research-browser-preview'),parallel?null:frame);
+    // Do not decode the same four streams twice while the modal covers the chat.
+    setAgentBrowserGrid(el.querySelector('[data-chat-browser-grid]'),message.agents,frames,!!(parallel&&message.streaming&&agentMonitorMessage!==message),pointers);
+  }
   if(agentMonitorMessage===message){
     const preview=$('#agentBrowserPreview');
-    const frames=activeAgentFrames.get(message);
-    const mosaic=!!(message.streaming&&message.agents?.parallelBrowsers&&agentMonitorRole==='all');
-    setAgentBrowserGrid($('#agentBrowserGrid'),message.agents,frames,mosaic);
+    const available=message.streaming||!!frames?.size;
+    const mosaic=!!(available&&parallel&&agentMonitorRole==='all');
+    setAgentBrowserGrid($('#agentBrowserGrid'),message.agents,frames,mosaic,pointers);
     const selected=agentMonitorRole==='all'?frame:(frames?.get(agentMonitorRole)||null);
-    const roleFrame=message.streaming&&!mosaic&&selected?selected:null;
-    const latest=frame&&roleFrame===frame;
+    const roleFrame=available&&!mosaic&&selected?selected:null;
+    const lane=message.agents?.workers.findIndex(w=>w.id===agentMonitorRole)??-1;
     setBrowserPreview(preview,roleFrame);
+    setBrowserCursor(preview,parallel?pointers?.get(agentMonitorRole):null,Math.max(0,lane));
     const caption=preview?.querySelector('figcaption span');
-    if(caption)caption.textContent=roleFrame?(latest?'Live browser preview':'Last observed browser frame'):'Live browser preview';
+    if(caption)caption.textContent=roleFrame?(message.streaming&&(parallel||roleFrame===frame)?'Live browser preview':'Last observed browser frame'):'Live browser preview';
+    const all=$('#agentMonitorAll');
+    if(all){all.hidden=!parallel;all.textContent='All '+message.agents.workers.length+' browsers';all.setAttribute('aria-pressed',String(agentMonitorRole==='all'));}
   }
 }
 function refreshAgentMonitor(){
@@ -1716,6 +1727,7 @@ function refreshAgentMonitor(){
 }
 function showAgentMonitor(message){
   if(!message?.agents)return;
+  if(agentMonitorMessage&&agentMonitorMessage!==message&&!agentMonitorMessage.streaming){activeAgentFrames.delete(agentMonitorMessage);activeAgentPointers.delete(agentMonitorMessage);}
   agentMonitorMessage=message;agentMonitorRole='all';
   const dlg=$('#agentMonitorDlg');
   if(!dlg.open)dlg.showModal();
@@ -1723,7 +1735,8 @@ function showAgentMonitor(message){
 }
 $('#agentMonitorClose').onclick=()=>$('#agentMonitorDlg').close();
 $('#agentMonitorStop').onclick=()=>{if(agentMonitorMessage?.streaming)stopGenerating();};
-$('#agentMonitorDlg').addEventListener('close',()=>{agentMonitorMessage=null;setBrowserPreview($('#agentBrowserPreview'),null);setAgentBrowserGrid($('#agentBrowserGrid'),null,null,false);});
+$('#agentMonitorAll').onclick=()=>{agentMonitorRole='all';refreshAgentMonitor();};
+$('#agentMonitorDlg').addEventListener('close',()=>{if(agentMonitorMessage&&!agentMonitorMessage.streaming){activeAgentFrames.delete(agentMonitorMessage);activeAgentPointers.delete(agentMonitorMessage);}agentMonitorMessage=null;setBrowserPreview($('#agentBrowserPreview'),null);setAgentBrowserGrid($('#agentBrowserGrid'),null,null,false);});
 $('#agentMonitorBody').addEventListener('click',e=>{
   const b=e.target.closest('[data-monitor-role]');
   if(b){agentMonitorRole=b.dataset.monitorRole;refreshAgentMonitor();}
@@ -2216,7 +2229,17 @@ async function generateReply({ voice = false, model = null, route = null, think 
         } else if (ev.type === 'agent_action') {
           applyAgentAction(reply.agents,ev);
         } else if (ev.type === 'research') {
-          if(ev.step==='browser_frame'){
+          if(ev.step==='browser_pointer'){
+            if(reply.agents?.parallelBrowsers&&validBrowserPointer(ev)){
+              const id=String(ev.agent_id||'');
+              if(reply.agents.workers.some(w=>w.id===id)){
+                let pointers=activeAgentPointers.get(reply);
+                if(!pointers){pointers=new Map();activeAgentPointers.set(reply,pointers);}
+                pointers.set(id,{url:ev.url.slice(0,400),x:ev.x,y:ev.y});
+                updateResearchPreviews(reply,liveElement());
+              }
+            }
+          }else if(ev.step==='browser_frame'){
             if(validBrowserFrame(ev)){
               const id=String(ev.agent_id||'lead');
               const actor=reply.agents&&[...reply.agents.workers,reply.agents.lead].find(w=>w.id===id);
@@ -2296,7 +2319,12 @@ async function generateReply({ voice = false, model = null, route = null, think 
     if(!receivedDone&&abort.signal.aborted&&reply.content)reply.stopped=true;
     if (!voice && completed && reply.content) sfx('done');
     reply.streaming = false;
-    activeBrowserFrames.delete(reply);activeAgentFrames.delete(reply);
+    activeBrowserFrames.delete(reply);
+    // Keep only the open workspace's last genuine captures for inspection;
+    // stop/error/close clears them, and they are never written to chat history.
+    if(!completed||!reply.agents?.parallelBrowsers||agentMonitorMessage!==reply){
+      activeAgentFrames.delete(reply);activeAgentPointers.delete(reply);
+    }
     delete reply.hint;
     if (!reply.thinking) delete reply.thinking;
     if (reply.research) reply.research.secs = Math.round((Date.now() - reply.research.started) / 1000);
@@ -2394,7 +2422,7 @@ function researchHtml(m, el) {
   }).join('');
   const pct = live ? Math.min(92, 8 + reads.filter((x) => x.status !== 'reading').length * 8) : 100;
   const localRows = r.mode==='offline' ? (r.reason ? `<li class="plan">${escapeHtml(r.reason)}</li>` : '') + (r.sources||[]).map(s=>`<li><span class="ok">✓</span><span>[${s.n}] ${escapeHtml(s.title)} <span class="muted small">· ${s.kind==='document'?'Indexed document':'Saved research'}${s.date?' · '+escapeHtml(s.date):''}</span></span></li>`).join('') : '';
-  return `<details class="research-box"${open ? ' open' : ''}${m.streaming ? '' : ' data-done="1"'}><summary>🔭 ${label}</summary>${m.streaming ? `<div class="rbar"><i style="width:${pct}%"></i></div><figure class="research-browser-preview" hidden><figcaption><span>Live browser preview</span><small data-preview-label></small></figcaption><img alt="Current public research browser viewport"></figure>` : ''}<ol class="rsteps">${r.browser?'<li class="plan">'+escapeHtml(r.browser)+(r.browserActions?.length?'<div class="muted small">'+r.browserActions.slice(-8).map(a=>escapeHtml(({browser_backend:'Browser controller',noca_scroll:'NOCA scroll',noca_navigate:'NOCA navigation',open_browser:'Opened browser',open_tab:'Opened tab',navigate:'Navigating',move_pointer:'Moved gold cursor',search:'Searched',click_link:'Clicked link',read_page:'Reading',scroll:'Scrolled',close_browser:'Closed browser'})[a.action]||a.action)+': '+escapeHtml(a.detail)).join('<div></div>')+'</div>':'')+'</li>':''}${rows}${localRows}</ol></details>`;
+  return `<details class="research-box"${open ? ' open' : ''}${m.streaming ? '' : ' data-done="1"'}><summary>🔭 ${label}</summary>${m.streaming ? `<div class="rbar"><i style="width:${pct}%"></i></div><figure class="research-browser-preview" hidden><figcaption><span>Live browser preview</span><small data-preview-label></small></figcaption><img alt="Current public research browser viewport"></figure>` : ''}<ol class="rsteps">${r.browser?'<li class="plan">'+escapeHtml(r.browser)+(r.browserActions?.length?'<div class="muted small">'+r.browserActions.slice(-8).map(a=>escapeHtml(({browser_backend:'Browser controller',noca_scroll:'NOCA scroll',noca_navigate:'NOCA navigation',open_browser:'Opened browser',open_tab:'Opened tab',navigate:'Navigating',move_pointer:'Moved browser cursor',search:'Searched',click_link:'Clicked link',read_page:'Reading',scroll:'Scrolled',close_browser:'Closed browser'})[a.action]||a.action)+': '+escapeHtml(a.detail)).join('<div></div>')+'</div>':'')+'</li>':''}${rows}${localRows}</ol></details>`;
 }
 
 function setResearch(on) {

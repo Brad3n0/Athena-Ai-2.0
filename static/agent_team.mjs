@@ -42,7 +42,7 @@ export function applyAgentAction(team, ev) {
   a.detail=String(ev.detail||'').slice(0,500);
   if(typeof ev.result==='string')a.result=ev.result.slice(0,1600);
 }
-const browserLabels={browser_backend:'Browser controller',noca_scroll:'NOCA scroll',noca_navigate:'NOCA navigation',open_browser:'Browser opened',open_tab:'Tab opened',navigate:'Navigating',search:'Searching',move_pointer:'Moving gold cursor',click_link:'Link clicked',scroll:'Scrolled page',read_page:'Reading page',close_browser:'Browser closed'};
+const browserLabels={browser_backend:'Browser controller',noca_scroll:'NOCA scroll',noca_navigate:'NOCA navigation',open_browser:'Browser opened',open_tab:'Tab opened',navigate:'Navigating',search:'Searching',move_pointer:'Moving browser cursor',click_link:'Link clicked',scroll:'Scrolled page',read_page:'Reading page',close_browser:'Browser closed'};
 export function applyAgentBrowserEvent(team,ev){
   if(!team||(!team.browser&&!['browser','browser_action'].includes(ev.step)))return;
   const activity=team.browser ||= {actions:[],message:'',stopped:false};

@@ -119,3 +119,12 @@
 .agent-live-placeholder{aspect-ratio:3/2;max-height:clamp(130px,20vh,300px);display:grid;place-items:center;padding:10px;text-align:center;color:var(--text-3);font-size:12px;overflow:auto}
 @media(min-width:1600px){.agent-browser-mosaic{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:650px){.agent-browser-mosaic{grid-template-columns:1fr;margin:8px 11px 0;max-height:45vh}}
+
+/* Show the actual normalized input position over its corresponding viewport. */
+.browser-viewport{position:relative;overflow:hidden;background:#15171c}
+.browser-cursor-layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;filter:drop-shadow(0 1px 2px #000)}
+.chat-browser-mosaic{margin:8px 0 12px;max-height:unset}
+#agentMonitorAll[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+#agentMonitorAll[hidden]{display:none!important}
+.agent-browser-mosaic{max-height:58vh}
+.agent-live-tile img,.agent-live-placeholder{max-height:clamp(140px,22vh,320px)}

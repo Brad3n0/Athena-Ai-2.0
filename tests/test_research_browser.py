@@ -156,15 +156,50 @@ class InteractionTests(unittest.TestCase):
         view=ResearchView(headless=True,watched=True,lane=2)
         view.on_frame=lambda frame:None
         view.last_pointer=(100,140)
-        page=MagicMock()
+        page=MagicMock(url="https://example.com/")
+        positions=[]
+        view.on_pointer=positions.append
+        view.agent_id="3"
         try:
             with patch.object(view,"_preview"):
                 view._move_pointer(page,700,140)
             self.assertTrue(view.motion_visible)
             self.assertEqual(view.pointer_color,"#ad91ff")
+            self.assertTrue(positions)
+            self.assertEqual(positions[-1]["agent_id"],"3")
+            self.assertAlmostEqual(positions[-1]["x"],700/960)
+            self.assertAlmostEqual(positions[-1]["y"],140/640)
+            self.assertTrue(positions[-1]["priority"])
             self.assertEqual(page.mouse.move.call_args.args,(700,140))
             self.assertLessEqual(page.mouse.move.call_count,22)
             self.assertTrue(all(c.args[0]==9 for c in page.wait_for_timeout.call_args_list))
+        finally:
+            view.executor.shutdown()
+
+    def test_watched_lane_publishes_initial_view_even_before_results(self):
+        view=ResearchView(headless=True,watched=True)
+        view.on_frame=lambda frame:None
+        view.on_pointer=MagicMock()
+        page=MagicMock(url="https://example.com/")
+        try:
+            with patch.object(view,"_preview") as preview:
+                view._watch_page(page,lambda:None)
+            preview.assert_called_with(page,force=True)
+            self.assertEqual(page.mouse.move.call_args.args,(30,90))
+            self.assertTrue(view.on_pointer.called)
+        finally:
+            view.executor.shutdown()
+
+    def test_failed_physical_mouse_move_does_not_invent_cursor_position(self):
+        view=ResearchView(headless=True,watched=True)
+        view.on_frame=lambda frame:None
+        view.on_pointer=MagicMock()
+        page=MagicMock(url="https://example.com/")
+        page.mouse.move.side_effect=RuntimeError("Browser closed")
+        try:
+            with patch.object(view,"_preview"),self.assertRaises(RuntimeError):
+                view._move_pointer(page,75,90)
+            view.on_pointer.assert_not_called()
         finally:
             view.executor.shutdown()
 
@@ -270,10 +305,12 @@ class RealChromiumFixture(unittest.IsolatedAsyncioTestCase):
             self.skipTest("No real Chromium binary in this environment")
         views=[ResearchView(headless=True,watched=True,lane=i,executable=binary) for i in range(2)]
         frames=[[],[]]
+        pointers=[[],[]]
         shared=set()
         lock=threading.Lock()
-        for view,own_frames in zip(views,frames):
+        for view,own_frames,own_pointers in zip(views,frames,pointers):
             view.on_frame=own_frames.append
+            view.on_pointer=own_pointers.append
             view.explored,view.explored_lock=shared,lock
         def fixture_route(_,route):
             if route.request.url.startswith("https://www.youtube.com/results?"):
@@ -291,6 +328,8 @@ class RealChromiumFixture(unittest.IsolatedAsyncioTestCase):
                 self.assertNotEqual(views[0].profile.name,views[1].profile.name)
                 for i,view in enumerate(views):
                     self.assertTrue(frames[i],"No real viewport frames observed")
+                    self.assertTrue(pointers[i],"No genuine pointer movements observed")
+                    self.assertTrue(all(row["agent_id"]==str(i+1) for row in pointers[i]))
                     self.assertTrue(all(row["agent_id"]==str(i+1) for row in frames[i]))
                     self.assertTrue(any(a["action"]=="move_pointer" for a in view.actions))
             finally:

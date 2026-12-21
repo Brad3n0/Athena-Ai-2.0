@@ -107,6 +107,7 @@ class WatchChat(unittest.IsolatedAsyncioTestCase):
                         # Sequence 1 can occur independently in every lane.
                         view.on_action({"seq":1,"action":"click_link","detail":url,"agent_id":actor})
                         view.on_frame({"url":url,"image":"/9j/AA==","agent_id":actor})
+                        view.on_pointer({"pointer":True,"url":url,"agent_id":actor,"x":.2,"y":.4,"priority":True})
                         return {"title":"Public listing "+actor,"url":url,"query":query,"scrolled":True,"clicked":True}
                     finally:
                         active-=1
@@ -127,7 +128,8 @@ class WatchChat(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(event["browser_slots"],min(count,4))
             self.assertTrue(event["parallel_browsers"])
             self.assertTrue(any(e.get("step")=="browser_action" and e.get("action",{}).get("agent_id")=="1" for e in self.events))
-            self.assertTrue(any(e.get("step")=="browser_frame" and e.get("agent_id")=="2" for e in self.events))
+            self.assertEqual({e.get("agent_id") for e in self.events if e.get("step")=="browser_pointer"},{str(i) for i in range(1,count+1)})
+            self.assertEqual({e.get("agent_id") for e in self.events if e.get("step")=="browser_frame"},{str(i) for i in range(1,count+1)})
         self.assertFalse(self.requests)
         self.web.assert_not_awaited()
 

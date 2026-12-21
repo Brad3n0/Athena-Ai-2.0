@@ -747,6 +747,7 @@ async def _browser_exploration_stream(plan, settings, local, team=None, mode="as
     active = True
     workers = v2_agents.roster(team, mode) if team else [{"id":"lead","name":"Athena","assignment":""} for _ in range(3)]
     parallel = bool(team and not os.environ.get("ATHENA_NOCA_BROWSER_URL","").strip())
+    first_frames = set()
     slots = min(4,len(workers)) if parallel else 1
     for i, worker in enumerate(workers):
         worker["assignment"] = "Explore public " + plan.label + " results: " + v2_agent_browser.query_for(plan,i)
@@ -754,9 +755,16 @@ async def _browser_exploration_stream(plan, settings, local, team=None, mode="as
     def emit(row):
         if not active:
             return
+        actor = row.get("agent_id","lead")
         if "image" in row:
-            if queue.qsize() < max(5,slots*3):
-                queue.put_nowait(_event("research",step="browser_frame",image=row["image"],url=row.get("url",""),agent_id=row.get("agent_id","lead")))
+            # Every lane gets an initial and priority viewport even under
+            # pressure from a faster lane. Drop only intermediate frames.
+            if not queue.full() and (actor not in first_frames or row.get("priority") or queue.qsize() < max(5,slots*3)):
+                first_frames.add(actor)
+                queue.put_nowait(_event("research",step="browser_frame",image=row["image"],url=row.get("url",""),agent_id=actor))
+        elif row.get("pointer"):
+            if not queue.full() and (row.get("priority") or queue.qsize() < max(8,slots*5)):
+                queue.put_nowait(_event("research",step="browser_pointer",url=row.get("url",""),agent_id=actor,x=row["x"],y=row["y"]))
         elif not queue.full():
             queue.put_nowait(_event("research",step="browser_action",action=row))
 
@@ -821,6 +829,7 @@ async def _browser_exploration_stream(plan, settings, local, team=None, mode="as
                         views.append(view)
                         view.on_action = activity
                         view.on_frame = activity
+                        view.on_pointer = activity
                         view.explored, view.explored_lock = claimed, claim_lock
                     def guard():
                         reason = research_intent.blocked_reason(store.get_settings(), local)
