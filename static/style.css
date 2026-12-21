@@ -1403,6 +1403,22 @@ dialog::backdrop { transition: background-color .22s ease, backdrop-filter .22s 
 .brain-hud { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .brain-view:not(.brain-3d) .brain-hud { display: none; }
 
+/* Athena's own neural map: calm graphite surfaces, crisp gold accents. */
+.brain-view[data-style="athena"] { text-shadow: none; }
+.brain-view[data-style="athena"] .brain-scan { opacity: .12; }
+.brain-view[data-style="athena"] .brain-title { animation: none; text-shadow: 0 0 14px rgba(var(--hud),.22); }
+.brain-view[data-style="athena"] .brain-sub { animation: none; }
+.brain-view[data-style="athena"] .brain-close,
+.brain-view[data-style="athena"] .brain-legend button,
+.brain-view[data-style="athena"] .brain-ask,
+.brain-view[data-style="athena"] .brain-stats { background: rgba(13,17,25,.88); }
+.brain-view[data-style="athena"] .brain-tip,
+.brain-view[data-style="athena"] .brain-card { background: linear-gradient(145deg,#161b26,#0b0f17); }
+.brain-view[data-style="athena"] .brain-stats { opacity: 1; }
+.brain-view[data-style="athena"] .brain-ask input::placeholder { color: #a4adbb; }
+.brain-view[data-style="athena"] .brain-close:hover { background: rgba(var(--hud),.16); }
+
+
 .brain-styles { display: none !important; } /* one look for her brain: the Athena style */
 
 /* ---- Top bar: labelled Write / PDF buttons, and New chat only when the sidebar (which has its own) is hidden */

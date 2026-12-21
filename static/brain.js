@@ -14,11 +14,13 @@ export const CLUSTERS = {
 // Looks to choose from (the switch at the top of the view). Hologram is Jarvis cyan; Constellation and Armillary use
 // Athena's own night-sky blue and gold.
 export const THEMES = {
-  athena: { name: 'Athena', jarvis: true, spiral: true, orange: [150, 190, 255], hud: [245, 197, 66], text: '#fff4d6', accent: '#f5c542',
-    wire: [245, 197, 66], link: [245, 205, 110], flow: [255, 226, 150], dust: [255, 238, 200],
-    core: [[240, 160, 40], [255, 205, 90], [255, 140, 90], [255, 250, 230]],
-    clusters: { about: [255, 200, 90], lessons: [255, 160, 130], library: [250, 228, 160], reflections: [235, 240, 255], skills: [150, 190, 255] },
-    globe: false, rings: 'none', stars: true, node: 'star', bg: 'radial-gradient(ellipse at 50% 42%, rgba(60,55,90,.45), rgba(11,14,26,.98) 60%), #0b0e1a' },
+  athena: { name: 'Athena', jarvis: true, spiral: true, orange: [101, 160, 255], hud: [255, 193, 38], text: '#fff4d6', accent: '#ffc126',
+    wire: [255, 193, 38], link: [223, 170, 56], flow: [255, 211, 86], dust: [255, 224, 143],
+    // Actual display-space (sRGB) colors, shared by the Canvas and WebGL renderers.
+    core: [[226, 115, 8], [255, 185, 18], [255, 139, 20], [255, 226, 102]],
+    clusters: { about: [255, 193, 48], lessons: [193, 128, 255], library: [76, 211, 255], reflections: [211, 231, 250], skills: [100, 151, 255] },
+    backdrop: [[24, 29, 44], [11, 16, 28], [4, 6, 12]],
+    globe: false, rings: 'none', stars: false, node: 'star', bg: 'radial-gradient(ellipse at 50% 46%, #181d2c 0%, #0b101c 43%, #04060c 100%)' },
   holo: { name: 'Jarvis', jarvis: true, orange: [255, 150, 50], hud: [70, 215, 255], text: '#e6fbff', accent: '#4fd8ff', wire: [80, 200, 255], link: [120, 230, 255],
     flow: [150, 240, 255], dust: [150, 230, 255], core: [[40, 160, 255], [60, 220, 255], [120, 90, 255], [235, 252, 255]],
     clusters: { about: [255, 160, 60], lessons: [130, 235, 255], library: [40, 200, 255], reflections: [235, 250, 255], skills: [70, 140, 255] },
@@ -471,7 +473,7 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle } = {})
       if (!visible(n)) continue;
       const p = P.get(n), h = map.hubs[n.cluster].p;
       ctx.beginPath(); ctx.moveTo(h.x, h.y); ctx.lineTo(p.x, p.y);
-      ctx.strokeStyle = rgba(n.color, 0.05 + 0.09 * (1 - (p.z + 1) / 2) + n.glow * 0.4); ctx.stroke();
+      ctx.strokeStyle = rgba(n.color, (theme.spiral ? 0.22 : 0.05) + 0.09 * (1 - (p.z + 1) / 2) + n.glow * 0.4); ctx.stroke();
     }
     for (const [a, b] of map.links) {
       if (!visible(a) || !visible(b)) continue;
@@ -502,7 +504,7 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle } = {})
         ctx.fillStyle = rgba(n.color, 0.85 * depth + n.glow);
         ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(1.2, r * 1.1), 0, Math.PI * 2); ctx.fill();
       }
-      ctx.fillStyle = `rgba(255,255,255,${0.45 * depth + n.glow})`;
+      ctx.fillStyle = theme.spiral ? rgba(n.color, Math.min(1, 0.8 * depth + n.glow)) : `rgba(255,255,255,${0.45 * depth + n.glow})`;
       ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(0.7, r * 0.5), 0, Math.PI * 2); ctx.fill();
       if (focus) { // a targeting reticle on the node you're looking at
         ctx.strokeStyle = rgba(n.color, 0.9); ctx.lineWidth = 1;
@@ -542,7 +544,7 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle } = {})
     const pulse = 1 + Math.sin(t * 3) * 0.04 * (1 + view.energy * 3);
     const cr = R * 0.16 * pulse * (0.3 + 0.7 * boot);
     const [cDeep, cMain, cAlt, cHot] = theme.core;
-    glowDot(c.x, c.y, cr * 3.2, cDeep, 0.5 + view.energy * 0.3);
+    glowDot(c.x, c.y, cr * (theme.spiral ? 2.7 : 3.2), cDeep, (theme.spiral ? 0.38 : 0.5) + view.energy * 0.3);
     if (theme.node === 'star') { // a little sun: slow rays
       ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(t * 0.08);
       for (let i = 0; i < 16; i++) {
@@ -558,6 +560,18 @@ export function openBrain({ api, onAsk, toast, style = 'athena', onStyle } = {})
       glowDot(c.x + Math.cos(a) * cr * 0.45, c.y + Math.sin(a * 1.3) * cr * 0.35, cr * 1.3, i % 2 ? cAlt : cMain, 0.45 + view.energy * 0.3);
     }
     glowDot(c.x, c.y, cr * 1.1, cHot, 0.95);
+    if (theme.spiral) {
+      // A bright colored nucleus, not just a white additive hotspot.
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-over';
+      const nucleus = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, cr * .56);
+      nucleus.addColorStop(0, rgba(cHot, 1));
+      nucleus.addColorStop(.52, rgba(cMain, .96));
+      nucleus.addColorStop(1, rgba(cAlt, 0));
+      ctx.fillStyle = nucleus;
+      ctx.beginPath(); ctx.arc(c.x, c.y, cr * .56, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
     ctx.save(); ctx.translate(c.x, c.y);
     for (let i = 0; i < 3; i++) {
       ctx.rotate(t * (0.6 + i * 0.35) * (i % 2 ? -1 : 1) * (1 + view.energy));
