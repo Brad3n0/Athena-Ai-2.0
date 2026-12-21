@@ -1,8 +1,9 @@
 """Exercise actual chat routing, with browser and network doubles."""
 import json
 import asyncio
+import os
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 from athena import research_intent, server, store, research_view
 from athena.research_view import ResearchView
@@ -82,29 +83,101 @@ class WatchChat(unittest.IsolatedAsyncioTestCase):
             ("/agents 4 browse roblox to find a game","roblox",4),
             ("Use 3 agents to explore Roblox and find a horror game","roblox",3),
         ]
-        view=self.browser.return_value
+        cases.append(("/agents 6 explore YouTube","youtube",6))
         for question,site,count in cases:
-            async def browse(actual, query, actor, guard):
-                self.assertEqual(actual,site)
-                guard()
-                await asyncio.sleep(.01)
-                url=f"https://example.org/{actor}"
-                view.on_action({"seq":int(actor),"action":"click_link","detail":url,"agent_id":actor})
-                view.on_frame({"url":url,"image":"/9j/AA==","agent_id":actor})
-                return {"title":"Public listing "+actor,"url":url,"query":query,"scrolled":True,"clicked":True}
-            view.explore_step=AsyncMock(side_effect=browse)
-            view.close.reset_mock()
-            with patch.object(server,"_agent_protected",new=AsyncMock(return_value=False)):
+            views=[]
+            active=0
+            peak=0
+            def factory(**kwargs):
+                self.assertTrue(kwargs["headless"] and kwargs["watched"])
+                view=MagicMock(closed=False)
+                views.append(view)
+                async def close():
+                    view.closed=True
+                view.close=AsyncMock(side_effect=close)
+                async def browse(actual, query, actor, guard):
+                    nonlocal active,peak
+                    self.assertEqual(actual,site)
+                    guard()
+                    active+=1
+                    peak=max(peak,active)
+                    try:
+                        await asyncio.sleep(.025)
+                        url=f"https://example.org/{actor}"
+                        # Sequence 1 can occur independently in every lane.
+                        view.on_action({"seq":1,"action":"click_link","detail":url,"agent_id":actor})
+                        view.on_frame({"url":url,"image":"/9j/AA==","agent_id":actor})
+                        return {"title":"Public listing "+actor,"url":url,"query":query,"scrolled":True,"clicked":True}
+                    finally:
+                        active-=1
+                view.explore_step=AsyncMock(side_effect=browse)
+                return view
+            self.browser.side_effect=factory
+            with patch.dict(os.environ,{"ATHENA_NOCA_BROWSER_URL":""}),patch.object(server,"_agent_protected",new=AsyncMock(return_value=False)):
                 answer=await self.chat([user(question)])
+            self.browser.side_effect=None
             self.assertIn(f"{count} distinct public listings",answer)
-            self.assertEqual(view.explore_step.await_count,count)
-            self.assertEqual({c.args[2] for c in view.explore_step.await_args_list},{str(i) for i in range(1,count+1)})
-            self.assertEqual(len({c.args[1] for c in view.explore_step.await_args_list}),count)
+            self.assertEqual(len(views),count)
+            self.assertEqual(peak,min(count,4))
+            self.assertEqual({v.explore_step.call_args.args[2] for v in views},{str(i) for i in range(1,count+1)})
+            for view in views:
+                view.explore_step.assert_awaited_once()
+                view.close.assert_awaited_once()
+            event=next(e for e in self.events if e["type"]=="agent_team")
+            self.assertEqual(event["browser_slots"],min(count,4))
+            self.assertTrue(event["parallel_browsers"])
             self.assertTrue(any(e.get("step")=="browser_action" and e.get("action",{}).get("agent_id")=="1" for e in self.events))
             self.assertTrue(any(e.get("step")=="browser_frame" and e.get("agent_id")=="2" for e in self.events))
-            view.close.assert_awaited_once()
         self.assertFalse(self.requests)
         self.web.assert_not_awaited()
+
+    async def test_external_controller_remains_serial(self):
+        view=self.browser.return_value
+        active=0
+        async def browse(site,query,actor,guard):
+            nonlocal active
+            active+=1
+            self.assertEqual(active,1)
+            try:
+                await asyncio.sleep(.005)
+                return {"title":"Listing "+actor,"url":"https://example.org/"+actor,"clicked":True,"scrolled":True}
+            finally:
+                active-=1
+        view.explore_step=AsyncMock(side_effect=browse)
+        with patch.dict(os.environ,{"ATHENA_NOCA_BROWSER_URL":"https://localhost:1234"}),patch.object(server,"_agent_protected",new=AsyncMock(return_value=False)):
+            answer=await self.chat([user("/agents 3 explore YouTube")])
+        self.browser.assert_called_once_with()
+        view.close.assert_awaited_once()
+        self.assertIn("3 distinct public listings",answer)
+        event=next(e for e in self.events if e["type"]=="agent_team")
+        self.assertEqual(event["browser_slots"],1)
+        self.assertFalse(event["parallel_browsers"])
+
+    async def test_stop_closes_all_running_browser_lanes(self):
+        from athena import v2_agent_browser, v2_agents
+        views=[]
+        async def wait(*args):
+            await asyncio.Future()
+        def factory(**kwargs):
+            view=MagicMock(closed=False)
+            views.append(view)
+            view.explore_step=AsyncMock(side_effect=wait)
+            async def close():
+                view.closed=True
+            view.close=AsyncMock(side_effect=close)
+            return view
+        self.browser.side_effect=factory
+        team=v2_agents.TeamRequest(6,"explore YouTube")
+        with patch.dict(os.environ,{"ATHENA_NOCA_BROWSER_URL":""}),patch.object(server,"_agent_protected",new=AsyncMock(return_value=False)):
+            stream=server._browser_exploration_stream(v2_agent_browser.parse(team.task,team=True),self.settings,True,team)
+            async for raw in stream:
+                ev=json.loads(raw)
+                if ev.get("type")=="agent_update" and ev.get("id")=="4" and ev.get("status")=="running":
+                    break
+            await stream.aclose()
+        self.assertEqual(len(views),4)
+        for view in views:
+            view.close.assert_awaited_once()
 
     async def test_just_explore_youtube_routes_real_observed_clicks(self):
         self.browser.return_value.explore_step=AsyncMock(return_value={"title":"Observed result","url":"https://www.youtube.com/watch?v=abcdefghijk","scrolled":True,"clicked":True})

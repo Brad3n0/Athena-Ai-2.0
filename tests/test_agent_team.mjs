@@ -65,3 +65,11 @@ assert.match(agentWorkspaceHtml(shared,true,'all'),/Planner · Link clicked/);
 assert.match(agentWorkspaceHtml(shared,true,'all'),/Research · Scrolled page/);
 assert.match(agentWorkspaceHtml(shared,true,'2'),/Second public page/);
 assert.doesNotMatch(agentWorkspaceHtml(shared,true,'2'),/First public page/);
+
+const parallel=startTeam({browser_team:true,parallel_browsers:true,browser_slots:3,workers:[{id:'1',name:'Planner'},{id:'2',name:'Research'},{id:'3',name:'Reviewer'}]});
+applyAgentBrowserEvent(parallel,{step:'browser_action',action:{seq:1,agent_id:'1',action:'scroll',detail:'Result one'}});
+applyAgentBrowserEvent(parallel,{step:'browser_action',action:{seq:1,agent_id:'2',action:'scroll',detail:'Result two'}});
+assert.equal(parallel.browser.actions.length,2);
+assert.match(agentTeamHtml(parallel,true),/3 concurrent browser slots/);
+assert.match(agentWorkspaceHtml(parallel,true),/Independent browsers/);
+assert.match(agentWorkspaceHtml(parallel,true),/Browser slots<\/span><strong>3/);

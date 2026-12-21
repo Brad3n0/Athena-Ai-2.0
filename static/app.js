@@ -3,11 +3,11 @@ import { renderMarkdown, toSpeech } from './markdown.js';
 import { assistantPresentation, sourcesFromTools, sourceIcon, uniqueSourceHosts, sourceKind } from './v2_chat.js?v=research6';
 import { renderAnswer,richCopy,updateCalculator } from './v2_rich.js';
 import { nextReveal, readChatEvents } from './v2_motion.js?v=2';
-import { validBrowserFrame, setBrowserPreview } from './browser_preview.mjs?v=2';
+import { validBrowserFrame, setBrowserPreview, setAgentBrowserGrid } from './browser_preview.mjs?v=3';
 import { installSidebarPins } from './sidebar_pins.mjs?v=2';
 import { installAthenaHub } from './athena_hub.mjs?v=1';
 import { updateMessageParts, toolOutcome } from './v2_message_parts.mjs?v=1';
-import { startTeam, applyAgentEvent, applyAgentAction, finishTeam, agentTeamHtml, agentWorkspaceHtml, applyAgentBrowserEvent } from './agent_team.mjs?v=6';
+import { startTeam, applyAgentEvent, applyAgentAction, finishTeam, agentTeamHtml, agentWorkspaceHtml, applyAgentBrowserEvent } from './agent_team.mjs?v=7';
 import { installHelp } from './help_guide.mjs?v=15';
 import { installLearningPaths } from './learning_paths.js?v=1';
 import { Mic, transcribe, browserRecognize, Speaker, voicesReady, listVoices, lastLanguage } from './voice.js?v=violet6';
@@ -1685,8 +1685,11 @@ function updateResearchPreviews(message,el=null){
   if(el)setBrowserPreview(el.querySelector('.research-browser-preview'),frame);
   if(agentMonitorMessage===message){
     const preview=$('#agentBrowserPreview');
-    const selected=agentMonitorRole==='all'?frame:(activeAgentFrames.get(message)?.get(agentMonitorRole)||null);
-    const roleFrame=message.streaming&&selected?selected:null;
+    const frames=activeAgentFrames.get(message);
+    const mosaic=!!(message.streaming&&message.agents?.parallelBrowsers&&agentMonitorRole==='all');
+    setAgentBrowserGrid($('#agentBrowserGrid'),message.agents,frames,mosaic);
+    const selected=agentMonitorRole==='all'?frame:(frames?.get(agentMonitorRole)||null);
+    const roleFrame=message.streaming&&!mosaic&&selected?selected:null;
     const latest=frame&&roleFrame===frame;
     setBrowserPreview(preview,roleFrame);
     const caption=preview?.querySelector('figcaption span');
@@ -1720,7 +1723,7 @@ function showAgentMonitor(message){
 }
 $('#agentMonitorClose').onclick=()=>$('#agentMonitorDlg').close();
 $('#agentMonitorStop').onclick=()=>{if(agentMonitorMessage?.streaming)stopGenerating();};
-$('#agentMonitorDlg').addEventListener('close',()=>{agentMonitorMessage=null;setBrowserPreview($('#agentBrowserPreview'),null);});
+$('#agentMonitorDlg').addEventListener('close',()=>{agentMonitorMessage=null;setBrowserPreview($('#agentBrowserPreview'),null);setAgentBrowserGrid($('#agentBrowserGrid'),null,null,false);});
 $('#agentMonitorBody').addEventListener('click',e=>{
   const b=e.target.closest('[data-monitor-role]');
   if(b){agentMonitorRole=b.dataset.monitorRole;refreshAgentMonitor();}
@@ -2231,7 +2234,10 @@ async function generateReply({ voice = false, model = null, route = null, think 
             researchEvent(reply.research, ev);
             if(reply.agents)applyAgentBrowserEvent(reply.agents,ev);
             if(ev.step==='browser_action'&&ev.action?.action==='close_browser'){
-              activeBrowserFrames.delete(reply);activeAgentFrames.delete(reply);updateResearchPreviews(reply,liveElement());
+              if(!reply.agents?.parallelBrowsers){
+                activeBrowserFrames.delete(reply);activeAgentFrames.delete(reply);
+              }
+              updateResearchPreviews(reply,liveElement());
             }
           }
         } else if (ev.type === 'thinking') {
@@ -2347,7 +2353,7 @@ function researchEvent(r, ev) {
   else if (ev.step === 'browser') {r.browser=ev.message; r.stopped=!!ev.stopped; if(ev.demo)r.demo=true; if(ev.demo_complete)r.demoComplete=true; if(Array.isArray(ev.actions))r.browserActions=ev.actions;}
   else if (ev.step === 'browser_action' && ev.action) {
     r.browserActions ||= [];
-    if(!r.browserActions.some(a=>a.seq===ev.action.seq))r.browserActions.push(ev.action);
+    if(!r.browserActions.some(a=>a.seq===ev.action.seq&&String(a.agent_id||'lead')===String(ev.action.agent_id||'lead')))r.browserActions.push(ev.action);
     r.browserActions=r.browserActions.slice(-40);
   }
   else if (ev.step === 'plan' || ev.step === 'gaps') r.steps.push({ kind: ev.step, queries: ev.queries });

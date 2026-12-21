@@ -14,6 +14,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 from .noca_browser import NocaBrowser, NocaConfig, NocaError
@@ -93,6 +94,32 @@ def free_port():
         return sock.getsockname()[1]
 
 
+# Reserve the chosen ports for the lifetime of each managed lane. Without
+# this, parallel startup could select a not-yet-bound peer's port.
+_port_lock = threading.Lock()
+_reserved_ports = set()
+
+
+def reserve_ports():
+    with _port_lock:
+        ports = []
+        # The OS has just checked availability; reservations prevent clashes
+        # between Athena's concurrent managed browser/controller pairs.
+        for _ in range(64):
+            port = free_port()
+            if port not in _reserved_ports and port not in ports:
+                ports.append(port)
+                if len(ports) == 2:
+                    _reserved_ports.update(ports)
+                    return tuple(ports)
+        raise NocaError("Could not reserve dedicated NOCA browser ports.")
+
+
+def release_ports(ports):
+    with _port_lock:
+        _reserved_ports.difference_update(ports)
+
+
 def credentials(directory):
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
@@ -118,9 +145,10 @@ def credentials(directory):
 
 
 class ManagedNoca(NocaBrowser):
-    def __init__(self, config, process, directory):
+    def __init__(self, config, process, directory, ports=()):
         self.process = process
         self.directory = directory
+        self.ports = ports
         super().__init__(config)
 
     def close(self):
@@ -139,7 +167,11 @@ class ManagedNoca(NocaBrowser):
                         self.process.kill()
                         self.process.wait(timeout=5)
             finally:
-                self.directory.cleanup()
+                try:
+                    self.directory.cleanup()
+                finally:
+                    release_ports(self.ports)
+                    self.ports=()
 
 
 def start_managed():
@@ -151,11 +183,10 @@ def start_managed():
     directory = tempfile.TemporaryDirectory(prefix="athena-noca-")
     process = None
     controller = None
+    ports = ()
     try:
         cert, key, token_path, token = credentials(Path(directory.name))
-        port, cdp = free_port(), free_port()
-        while port == cdp:
-            cdp = free_port()
+        port, cdp = ports = reserve_ports()
         config = NocaConfig(f"https://127.0.0.1:{port}", token, str(cert), cdp)
         config.check_port()
         # Keep unrelated Athena API keys and user-defined browser/LLM settings
@@ -184,7 +215,7 @@ def start_managed():
             cwd=controllers / "browser_controller", env=env,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        controller = ManagedNoca(config, process, directory)
+        controller = ManagedNoca(config, process, directory, ports)
         deadline = time.monotonic() + 18
         while process.poll() is None and time.monotonic() < deadline:
             try:
@@ -197,8 +228,13 @@ def start_managed():
         if controller:
             controller.close()
         else:
-            if process and process.poll() is None:
-                process.kill()
-                process.wait(timeout=5)
-            directory.cleanup()
+            try:
+                if process and process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=5)
+            finally:
+                try:
+                    directory.cleanup()
+                finally:
+                    release_ports(ports)
         raise

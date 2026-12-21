@@ -103,3 +103,19 @@
 .agent-browser-preview{flex:none;margin:8px 18px;max-height:60vh}
 .agent-browser-preview img{max-height:49vh}
 .agent-browser-preview p{margin:6px 12px;font-size:11px}
+
+/* Independent, stable viewport tiles. All pictures come from live browser actions. */
+.agent-browser-mosaic{flex:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:8px 18px 0;max-height:54vh;overflow:auto;overscroll-behavior:contain}
+.agent-browser-mosaic[hidden]{display:none!important}
+.agent-live-tile{--lane:#f5c542;min-width:0;border:1px solid color-mix(in srgb,var(--lane) 50%,var(--border));background:var(--bg-elev);border-radius:10px;overflow:hidden}
+.agent-live-tile[data-lane="1"]{--lane:#70c9ff}.agent-live-tile[data-lane="2"]{--lane:#ad91ff}.agent-live-tile[data-lane="3"]{--lane:#64dfaa}.agent-live-tile[data-lane="4"]{--lane:#ff9c78}.agent-live-tile[data-lane="5"]{--lane:#f18ed7}
+.agent-live-tile>header{display:flex;align-items:center;justify-content:space-between;gap:9px;padding:7px 10px;border-bottom:1px solid var(--border);font-size:12px}
+.agent-live-tile>header strong{color:var(--lane);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agent-live-tile>header small{color:var(--text-2);white-space:nowrap}
+.agent-live-tile[data-agent-status=running]>header small{color:var(--lane)}
+.agent-live-tile figure{margin:0}.agent-live-tile figure[hidden],.agent-live-placeholder[hidden]{display:none!important}
+.agent-live-tile figcaption{padding:4px 8px;font-size:10px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agent-live-tile img{display:block;width:100%;aspect-ratio:3/2;max-height:clamp(130px,20vh,300px);object-fit:contain;background:#15171c}
+.agent-live-placeholder{aspect-ratio:3/2;max-height:clamp(130px,20vh,300px);display:grid;place-items:center;padding:10px;text-align:center;color:var(--text-3);font-size:12px;overflow:auto}
+@media(min-width:1600px){.agent-browser-mosaic{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){.agent-browser-mosaic{grid-template-columns:1fr;margin:8px 11px 0;max-height:45vh}}

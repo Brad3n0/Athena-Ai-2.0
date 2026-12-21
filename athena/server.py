@@ -735,8 +735,9 @@ async def _agent_protected():
 
 
 async def _browser_exploration_stream(plan, settings, local, team=None, mode="assistant"):
-    """Real shared-browser assignments, multiplexed with viewport frames.
-    The browser is isolated and read-only; no hidden provider or model fallback.
+    """Multiplex real, independently isolated browser lanes (one per active agent).
+    A user-owned external NOCA endpoint stays serial. Managed controllers get
+    distinct profiles and ports, never competing over one browser's focus.
     """
     from . import v2_agent_browser, v2_agents, research_intent
     from .research_view import ResearchView
@@ -745,17 +746,20 @@ async def _browser_exploration_stream(plan, settings, local, team=None, mode="as
     sentinel = object()
     active = True
     workers = v2_agents.roster(team, mode) if team else [{"id":"lead","name":"Athena","assignment":""} for _ in range(3)]
+    parallel = bool(team and not os.environ.get("ATHENA_NOCA_BROWSER_URL","").strip())
+    slots = min(4,len(workers)) if parallel else 1
     for i, worker in enumerate(workers):
-        worker["assignment"] = ("Explore public " + plan.label + " results: " + v2_agent_browser.query_for(plan,i) if i < 6
-                                else "Not needed for this bounded browsing run.")
+        worker["assignment"] = "Explore public " + plan.label + " results: " + v2_agent_browser.query_for(plan,i)
+
     def emit(row):
         if not active:
             return
         if "image" in row:
-            if queue.qsize() < 5:
+            if queue.qsize() < max(5,slots*3):
                 queue.put_nowait(_event("research",step="browser_frame",image=row["image"],url=row.get("url",""),agent_id=row.get("agent_id","lead")))
         elif not queue.full():
             queue.put_nowait(_event("research",step="browser_action",action=row))
+
     def activity(row):
         if not active:
             return
@@ -766,15 +770,25 @@ async def _browser_exploration_stream(plan, settings, local, team=None, mode="as
         if current is loop:
             emit(row)
         else:
-            loop.call_soon_threadsafe(emit,row)
+            try:
+                loop.call_soon_threadsafe(emit,row)
+            except RuntimeError:
+                pass
+
     async def send(kind, **kwargs):
         await queue.put(_event(kind,**kwargs))
+
     async def run():
-        view = None
-        results = []
+        shared_view = None
+        tasks = []
+        views = []
+        claimed = set()
+        claim_lock = threading.Lock()
+        semaphore = asyncio.Semaphore(slots)
         try:
             if team:
-                await send("agent_team",workers=workers,inference_slots=1,task=team.task[:500],browser_team=True)
+                await send("agent_team",workers=workers,inference_slots=1,task=team.task[:500],
+                           browser_team=True,browser_slots=slots,parallel_browsers=parallel)
             reason = research_intent.blocked_reason(settings,local)
             if reason:
                 await send("token",content=reason)
@@ -784,56 +798,81 @@ async def _browser_exploration_stream(plan, settings, local, team=None, mode="as
                 await send("token",content="Browser exploration is paused by resource protection. Switch to Productivity first.")
                 await send("done",stats={},direct=True)
                 return
-            view = ResearchView()
-            view.on_action = activity
-            view.on_frame = activity
-            def guard():
-                reason = research_intent.blocked_reason(store.get_settings(), local)
-                if reason or view.closed:
-                    raise RuntimeError(reason or "Browser session stopped.")
-            await send("research",step="browser",message="Opening shared public browser…",demo=True)
-            for i, worker in enumerate(workers):
+            if not parallel:
+                shared_view = ResearchView()
+                shared_view.on_action = activity
+                shared_view.on_frame = activity
+                views.append(shared_view)
+            await send("research",step="browser",
+                       message=f"Opening {slots} independent live browser lanes…" if parallel else "Opening shared public browser…",demo=True)
+
+            async def lane(i, worker):
                 ident = worker["id"]
-                if i >= 6:
-                    if team: await send("agent_update",id=ident,status="skipped",note="Six browser lanes is the resource limit for one run.")
-                    continue
-                guard()
-                if await _agent_protected():
-                    raise RuntimeError("Resource protection stopped browser exploration.")
                 query = v2_agent_browser.query_for(plan,i)
-                started = time.monotonic()
-                if team:
-                    await send("agent_update",id=ident,status="running",note="Exploring in a separate tab: "+query)
-                    await send("agent_action",id=ident,action_id=ident+"-browse",tool="browse_public_tab",status="running",detail=query)
-                await send("research",step="browser",message=worker["name"]+" · "+query,demo=True)
-                try:
-                    row = await v2_agents.guarded_operation(
-                        lambda: view.explore_step(v2_agent_browser.site_for(plan,i),query,ident,guard),
-                        _agent_protected)
-                except v2_agents.Protected:
-                    if team:
-                        await send("agent_action",id=ident,action_id=ident+"-browse",tool="browse_public_tab",status="blocked",detail="Resource protection stopped this action.")
-                        await send("agent_update",id=ident,status="blocked",note="Resource protection stopped browsing.")
-                    raise RuntimeError("Resource protection stopped browser exploration.")
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    guard()
-                    note = "Browser could not retrieve usable results: " + str(exc).splitlines()[0][:175]
-                    if team:
-                        await send("agent_action",id=ident,action_id=ident+"-browse",tool="browse_public_tab",status="failed",detail=note)
-                        await send("agent_update",id=ident,status="failed",note=note)
-                    else:
-                        await send("research",step="browser",message=note,stopped=True,demo=True)
-                    continue
-                results.append(row)
-                note = ("Clicked and inspected " if row.get("clicked") else "Found listing; click could not be verified: ") + str(row["title"])[:150]
-                if not row.get("scrolled"):
-                    note += " (results page did not scroll)"
-                if team:
-                    await send("agent_action",id=ident,action_id=ident+"-browse",tool="browse_public_tab",status="complete",detail=note,result=row["url"])
-                    await send("agent_update",id=ident,status="complete",note=note,elapsed_ms=round((time.monotonic()-started)*1000))
-            guard()
+                async with semaphore:
+                    if await _agent_protected():
+                        raise RuntimeError("Resource protection stopped browser exploration.")
+                    reason = research_intent.blocked_reason(store.get_settings(),local)
+                    if reason:
+                        raise RuntimeError(reason)
+                    view = shared_view
+                    if parallel:
+                        view = ResearchView(headless=True,watched=True,lane=i)
+                        views.append(view)
+                        view.on_action = activity
+                        view.on_frame = activity
+                        view.explored, view.explored_lock = claimed, claim_lock
+                    def guard():
+                        reason = research_intent.blocked_reason(store.get_settings(), local)
+                        if reason or view.closed:
+                            raise RuntimeError(reason or "Browser session stopped.")
+                    started = time.monotonic()
+                    try:
+                        guard()
+                        if team:
+                            await send("agent_update",id=ident,status="running",
+                                       note=("Exploring in an independent browser: " if parallel else "Exploring in a separate tab: ")+query)
+                            await send("agent_action",id=ident,action_id=ident+"-browse",tool="browse_public_tab",status="running",detail=query)
+                        await send("research",step="browser",message=worker["name"]+" · "+query,demo=True)
+                        row = await v2_agents.guarded_operation(
+                            lambda: view.explore_step(v2_agent_browser.site_for(plan,i),query,ident,guard),
+                            _agent_protected)
+                        note = ("Clicked and inspected " if row.get("clicked") else "Found listing; click could not be verified: ") + str(row["title"])[:150]
+                        if not row.get("scrolled"):
+                            note += " (results page did not scroll)"
+                        if team:
+                            await send("agent_action",id=ident,action_id=ident+"-browse",tool="browse_public_tab",status="complete",detail=note,result=row["url"])
+                            await send("agent_update",id=ident,status="complete",note=note,elapsed_ms=round((time.monotonic()-started)*1000))
+                        return row
+                    except v2_agents.Protected:
+                        if team:
+                            await send("agent_action",id=ident,action_id=ident+"-browse",tool="browse_public_tab",status="blocked",detail="Resource protection stopped this action.")
+                            await send("agent_update",id=ident,status="blocked",note="Resource protection stopped browsing.")
+                        raise RuntimeError("Resource protection stopped browser exploration.")
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        guard()
+                        note = "Browser could not retrieve usable results: " + (str(exc).splitlines() or [type(exc).__name__])[0][:175]
+                        if team:
+                            await send("agent_action",id=ident,action_id=ident+"-browse",tool="browse_public_tab",status="failed",detail=note)
+                            await send("agent_update",id=ident,status="failed",note=note)
+                        else:
+                            await send("research",step="browser",message=note,stopped=True,demo=True)
+                        return None
+                    finally:
+                        if parallel:
+                            try:
+                                await view.close()
+                            except Exception:
+                                pass
+
+            tasks = [asyncio.create_task(lane(i,worker)) for i,worker in enumerate(workers)]
+            gathered = await asyncio.gather(*tasks)
+            results = list({row["url"]:row for row in gathered if row}.values())
+            reason=research_intent.blocked_reason(store.get_settings(),local)
+            if reason:
+                raise RuntimeError(reason)
             if team:
                 await send("agent_update",id="lead",status="running",note="Combining the actual browser findings.")
             if results:
@@ -860,10 +899,21 @@ async def _browser_exploration_stream(plan, settings, local, team=None, mode="as
             await send("research",step="browser",message=message,stopped=True,demo=True)
             await send("token",content=message)
         finally:
-            if view:
-                try: await view.close()
-                except Exception: pass
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            if tasks:
+                await asyncio.gather(*tasks,return_exceptions=True)
+            # Shared view belongs here. Parallel workers close before releasing
+            # their slot; on an interruption, also close any partially opened view.
+            for view in views:
+                if not view.closed:
+                    try:
+                        await view.close()
+                    except Exception:
+                        pass
         await send("done",stats={},direct=True)
+
     async def produce():
         try:
             await run()
@@ -874,7 +924,8 @@ async def _browser_exploration_stream(plan, settings, local, team=None, mode="as
     try:
         while True:
             item = await queue.get()
-            if item is sentinel: break
+            if item is sentinel:
+                break
             yield item
     finally:
         active = False

@@ -56,3 +56,48 @@ export function setBrowserPreview(root,frame){
   };
   decodeNext();
 }
+
+// Independent agent viewports; these are actual browser frames, never simulated
+// mouse paths. Keep tile DOM stable while frames and observed stages change.
+export function setAgentBrowserGrid(root,team,frames,show){
+  if(!root)return;
+  root.hidden=!show;
+  if(!show){
+    for(const tile of root._athenaTiles?.values()||[])setBrowserPreview(tile.figure,null);
+    if(root._athenaTiles)root.replaceChildren();
+    root._athenaTiles=null;
+    return;
+  }
+  const workers=team.workers||[];
+  const tiles=root._athenaTiles|| (root._athenaTiles=new Map());
+  const owner=root.ownerDocument;
+  const wanted=new Set(workers.map(w=>String(w.id)));
+  for(const [id,tile] of tiles)if(!wanted.has(id)){
+    setBrowserPreview(tile.figure,null);tile.element.remove();tiles.delete(id);
+  }
+  for(const [i,w] of workers.entries()){
+    const id=String(w.id);
+    let tile=tiles.get(id);
+    if(!tile){
+      const element=owner.createElement('section'),header=owner.createElement('header');
+      const name=owner.createElement('strong'),status=owner.createElement('small');
+      const figure=owner.createElement('figure'),label=owner.createElement('figcaption'),image=owner.createElement('img');
+      const placeholder=owner.createElement('div');
+      element.className='agent-live-tile';element.dataset.lane=String(i%6);
+      header.append(name,status);label.dataset.previewLabel='';image.alt='Live browser viewport for '+w.name;
+      figure.append(label,image);placeholder.className='agent-live-placeholder';
+      element.append(header,figure,placeholder);
+      root.append(element);
+      tile={element,name,status,figure,placeholder};tiles.set(id,tile);
+    }
+    tile.name.textContent=w.name;
+    const statuses={queued:'Queued',running:'Browsing',complete:'Returned',failed:'Failed',blocked:'Protected',stopped:'Stopped',skipped:'Not run'};
+    tile.status.textContent=statuses[w.status]||'Queued';
+    tile.element.dataset.agentStatus=w.status||'queued';
+    tile.element.style.order=String(workers.length>4&&w.status!=='running'?workers.length+i:i);
+    const frame=frames?.get(id)||null;
+    setBrowserPreview(tile.figure,frame);
+    tile.placeholder.hidden=!!frame;
+    tile.placeholder.textContent=w.status==='running'?'Opening browser…':w.status==='queued'?'Waiting for a browser slot':w.note||'No browser frame';
+  }
+}

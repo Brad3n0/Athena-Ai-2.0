@@ -152,6 +152,22 @@ class InteractionTests(unittest.TestCase):
         finally:
             view.executor.shutdown()
 
+    def test_watched_lane_is_real_fast_colored_pointer(self):
+        view=ResearchView(headless=True,watched=True,lane=2)
+        view.on_frame=lambda frame:None
+        view.last_pointer=(100,140)
+        page=MagicMock()
+        try:
+            with patch.object(view,"_preview"):
+                view._move_pointer(page,700,140)
+            self.assertTrue(view.motion_visible)
+            self.assertEqual(view.pointer_color,"#ad91ff")
+            self.assertEqual(page.mouse.move.call_args.args,(700,140))
+            self.assertLessEqual(page.mouse.move.call_count,22)
+            self.assertTrue(all(c.args[0]==9 for c in page.wait_for_timeout.call_args_list))
+        finally:
+            view.executor.shutdown()
+
     def test_youtube_demo_uses_real_pointer_and_wheel_and_checks_scroll(self):
         view=ResearchView()
         page=MagicMock()
@@ -211,7 +227,7 @@ class InteractionTests(unittest.TestCase):
                 found=view._explore_step("roblox","Roblox popular games","1",lambda:None)
             page.goto.assert_called_once()
             self.assertIn("roblox.com/discover/",page.goto.call_args.args[0])
-            anchor.click.assert_called_once_with(modifiers=["ControlOrMeta"],delay=150,timeout=3500)
+            anchor.click.assert_called_once_with(modifiers=["ControlOrMeta"],delay=65,timeout=3500)
             self.assertEqual(scroll.call_count,2)
             self.assertEqual(found["url"],target)
             self.assertTrue(found["clicked"])
@@ -242,6 +258,43 @@ class RealChromiumFixture(unittest.IsolatedAsyncioTestCase):
                 self.fail("No Chromium-based browser was installed")
             self.skipTest("No real Chromium binary in this environment")
         await self.exercise_browser(ResearchView(headless=True,executable=binary))
+
+    async def test_independent_watched_lanes_use_separate_real_viewports(self):
+        from playwright.async_api import async_playwright
+        import threading
+        async with async_playwright() as p:
+            binary=browser_executable(p)
+        if not binary or not Path(binary).is_file():
+            if os.environ.get("ATHENA_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("No Chromium-based browser was installed")
+            self.skipTest("No real Chromium binary in this environment")
+        views=[ResearchView(headless=True,watched=True,lane=i,executable=binary) for i in range(2)]
+        frames=[[],[]]
+        shared=set()
+        lock=threading.Lock()
+        for view,own_frames in zip(views,frames):
+            view.on_frame=own_frames.append
+            view.explored,view.explored_lock=shared,lock
+        def fixture_route(_,route):
+            if route.request.url.startswith("https://www.youtube.com/results?"):
+                page='<html><title>Public video results</title><a id="video-title" href="https://www.youtube.com/watch?v=abcdefghijk">Sample video one</a><p>Listing</p><a id="video-title-link" href="https://www.youtube.com/watch?v=12345678901">Sample video two</a>'+'<p>Public listing</p>'*180+'</html>'
+            elif route.request.url.startswith("https://www.youtube.com/watch?v="):
+                page='<html><title>Public video details</title>'+'<p>Observed detail page</p>'*180+'</html>'
+            else:
+                route.abort();return
+            route.fulfill(status=200,content_type="text/html",body=page)
+        with patch.object(ResearchView,"_route",fixture_route),patch("athena.research_view._public_url",return_value=True):
+            try:
+                rows=await asyncio.gather(*(v.explore_step("youtube","Sample videos",str(i+1),lambda:None) for i,v in enumerate(views)))
+                self.assertTrue(all(row["clicked"] for row in rows))
+                self.assertNotEqual(rows[0]["url"],rows[1]["url"])
+                self.assertNotEqual(views[0].profile.name,views[1].profile.name)
+                for i,view in enumerate(views):
+                    self.assertTrue(frames[i],"No real viewport frames observed")
+                    self.assertTrue(all(row["agent_id"]==str(i+1) for row in frames[i]))
+                    self.assertTrue(any(a["action"]=="move_pointer" for a in view.actions))
+            finally:
+                await asyncio.gather(*(v.close() for v in views))
 
     async def exercise_browser(self, view):
         target="https://example.com/article"

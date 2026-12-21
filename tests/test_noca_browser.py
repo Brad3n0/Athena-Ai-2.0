@@ -221,6 +221,18 @@ class NocaResearchTests(unittest.TestCase):
 
 
 class NocaRuntimeTests(unittest.TestCase):
+    def test_parallel_controller_ports_are_reserved_independently(self):
+        with patch.object(noca_runtime,"free_port",side_effect=[12001,12002,12001,12003,12002,12004]):
+            first=noca_runtime.reserve_ports()
+            second=noca_runtime.reserve_ports()
+        try:
+            self.assertEqual(first,(12001,12002))
+            self.assertEqual(second,(12003,12004))
+            self.assertFalse(set(first)&set(second))
+        finally:
+            noca_runtime.release_ports(first)
+            noca_runtime.release_ports(second)
+
     def test_ephemeral_credentials_are_private_and_tls_valid(self):
         with tempfile.TemporaryDirectory() as directory:
             cert, key, tokenfile, token = noca_runtime.credentials(Path(directory))

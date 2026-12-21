@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 import time
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -121,9 +122,15 @@ class ResearchView:
     SEARCH_HOSTS = {"www.google.com", "www.bing.com", "duckduckgo.com"}
     RESULT_LINKS = "#search a:has(h3), li.b_algo h2 a, a[data-testid='result-title-a'], #search_resultsRows a.search_result_row"
 
-    def __init__(self, *, headless=False, executable=None, edge=False):
+    def __init__(self, *, headless=False, executable=None, edge=False, watched=False, lane=0):
         self.edge = edge
         self.headless = headless
+        # Parallel watched lanes are real isolated headless Chromium viewports.
+        # Their actual input cursor is shown in the workspace, not on the desktop.
+        self.watched = bool(watched)
+        self.motion_visible = not headless or self.watched
+        self.pointer_color = ("#f5c542","#70c9ff","#ad91ff","#64dfaa","#ff9c78","#f18ed7")[lane % 6]
+        self.frame_interval = 1/10 if self.watched else self.PREVIEW_INTERVAL
         self.executable = executable
         self.executor = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="athena-research-browser")
         self.driver = None
@@ -144,6 +151,7 @@ class ResearchView:
         self.team_target_host = ""
         self.agent_id = ""
         self.explored = set()
+        self.explored_lock = threading.Lock()
         self.noca = None
         self.noca_retired = None
         self.noca_executor = None
@@ -219,7 +227,7 @@ class ResearchView:
                             or len(data) > 200000 or urlparse(url).scheme not in ("http", "https")):
                         return
                     self.preview_last_seen = now
-                    if now - self.last_frame < self.PREVIEW_INTERVAL:
+                    if now - self.last_frame < self.frame_interval:
                         return
                     self.last_frame = now
                     self.on_frame({"image":data,"url":url[:400],"agent_id":actor})
@@ -228,7 +236,8 @@ class ResearchView:
 
             session.on("Page.screencastFrame", frame_received)
             session.send("Page.startScreencast", {"format":"jpeg","quality":42,
-                "maxWidth":1100,"maxHeight":720,"everyNthFrame":2})
+                "maxWidth":840 if self.watched else 1100,
+                "maxHeight":560 if self.watched else 720,"everyNthFrame":2})
         except Exception:
             # Browsers without screencast support use the existing viewport
             # screenshot path. Never fabricate or interpolate page content.
@@ -250,13 +259,13 @@ class ResearchView:
             if urlparse(url).scheme not in ("http", "https"):
                 return
             now = time.monotonic()
-            if not self.headless:
+            if self.motion_visible:
                 if self.preview_page is not page:
                     self._start_screencast(page)
                     now = time.monotonic()
                 if self.preview_session and now - max(self.preview_started, self.preview_last_seen) < .65:
                     return
-            if now - self.last_frame < self.PREVIEW_INTERVAL:
+            if now - self.last_frame < self.frame_interval:
                 return
             self.last_frame = now
             image = page.screenshot(type="jpeg", quality=35, scale="css", timeout=2500)
@@ -342,7 +351,8 @@ class ResearchView:
         try:
             self.context = self.driver.chromium.launch_persistent_context(
                 self.profile.name, **browser_options, headless=self.headless,
-                no_viewport=True, accept_downloads=False, service_workers="block",
+                **({"viewport":{"width":960,"height":640}} if self.watched else {"no_viewport":True}),
+                accept_downloads=False, service_workers="block",
                 timeout=20000, args=["--no-first-run", "--no-default-browser-check", "--disable-sync",
                                      "--disable-extensions", "--disable-background-networking",
                                      "--window-size=1150,800", "--window-position=60,60", *debug_args],
@@ -357,8 +367,8 @@ class ResearchView:
         self.context.set_default_timeout(4500)
         self.context.set_default_navigation_timeout(12000)
         self.context.route("**/*", self._route)
-        if not self.headless:
-            self.context.add_init_script(CURSOR_SCRIPT)
+        if self.motion_visible:
+            self.context.add_init_script(CURSOR_SCRIPT.replace("#f5c542",self.pointer_color))
         page = self.context.pages[0] if self.context.pages else self.context.new_page()
         self.search_tabs.append(page)
         page.bring_to_front()
@@ -477,7 +487,7 @@ class ResearchView:
             raise RuntimeError("Browser session stopped.")
         if guard:
             guard()
-        if not self.on_frame or self.headless:
+        if not self.on_frame or not self.motion_visible:
             page.mouse.move(x, y, steps=steps)
         else:
             # Start where the real pointer last was, including after tab switches.
@@ -485,7 +495,7 @@ class ResearchView:
             self._preview(page)
             x0, y0 = self.last_pointer or self.pointer_positions.get(page, (10, 10))
             travel = math.hypot(x-x0, y-y0)
-            steps = max(5, min(27, round(travel / 24)))
+            steps = max(4, min(22, round(travel / 32)))
             if travel < 2:
                 steps = 1
             for i in range(1, steps+1):
@@ -499,7 +509,7 @@ class ResearchView:
                 page.mouse.move(xx, yy)
                 self.last_pointer = (xx, yy)
                 if i != steps:
-                    page.wait_for_timeout(16)
+                    page.wait_for_timeout(9)
                     self._preview(page)
             self._preview(page)
         self.last_pointer = self.pointer_positions[page] = (x, y)
@@ -507,7 +517,7 @@ class ResearchView:
     def _reveal_link(self, page, anchor, guard=None):
         if guard:
             guard()
-        if not self.headless and self.on_frame:
+        if self.motion_visible and self.on_frame:
             # The link is already grounded to a real observed result. Let Chromium
             # smoothly align it rather than instantly jumping to its bounding box.
             try:
@@ -551,7 +561,7 @@ class ResearchView:
                         # Two smaller verified controller gestures during active
                         # watching; keep the same distance and avoid excess state
                         # requests in unattended or headless work.
-                        watching = bool(self.on_frame and not self.headless)
+                        watching = bool(self.on_frame and self.motion_visible)
                         if watching and self.noca_scroll_seconds > .65:
                             # A slow controller should not multiply its state
                             # checks. Use one shorter gesture on the next pass.
@@ -566,7 +576,7 @@ class ResearchView:
                             self.noca_scroll_seconds = time.monotonic()-started
                             if len(parts) > 1:
                                 self._settle(page, 45, guard)
-                        if self.on_frame and not self.headless:
+                        if self.on_frame and self.motion_visible:
                             self._settle(page, 170, guard)
                         else:
                             page.wait_for_timeout(250)
@@ -580,7 +590,7 @@ class ResearchView:
                         if guard:
                             guard()
                         raise RuntimeError("NOCA scroll could not be verified. Try a fresh browsing run.")
-            if self.headless:
+            if not self.motion_visible:
                 page.mouse.wheel(0, distance)
             else:
                 if self.on_frame:
@@ -601,7 +611,7 @@ class ResearchView:
                     page.wait_for_timeout(delay)
                     self._preview(page)
             self._record("scroll", page.url)
-            if self.on_frame and not self.headless:
+            if self.on_frame and self.motion_visible:
                 self._settle(page, 230, guard)
             else:
                 page.wait_for_timeout(420 if self.headless else 540)
@@ -735,14 +745,20 @@ class ResearchView:
                     else:
                         identity=target_parsed.path
                         target=target_parsed._replace(query="",fragment="").geturl()
-                    if identity in self.explored:
-                        continue
+                    with self.explored_lock:
+                        if identity in self.explored:
+                            continue
                     candidates.append((anchor, target, title, identity))
                 except Exception:
                     continue
             for anchor, target, title, identity in candidates:
                 guard()
+                with self.explored_lock:
+                    if identity in self.explored:
+                        continue
+                    self.explored.add(identity)
                 detail = None
+                accepted = False
                 try:
                     if site == "public":
                         self.team_target_host = urlparse(target).hostname
@@ -752,14 +768,14 @@ class ResearchView:
                         continue
                     self._move_pointer(page, box["x"]+box["width"]/2, box["y"]+box["height"]/2, guard=guard)
                     self._record("move_pointer", title)
-                    page.wait_for_timeout(180)
+                    page.wait_for_timeout(95)
                     self._preview(page)
                     guard()
                     # Capture the genuine pointer-down ring before releasing
                     # the gold cursor on the grounded visible link.
                     with self.context.expect_page(timeout=5500) as popup:
                         if self.headless:
-                            anchor.click(modifiers=["ControlOrMeta"], delay=150, timeout=3500)
+                            anchor.click(modifiers=["ControlOrMeta"], delay=65, timeout=3500)
                         else:
                             hit = anchor.evaluate("(el) => { const r=el.getBoundingClientRect(); const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2); return !!hit && (el===hit || el.contains(hit)); }")
                             if not hit:
@@ -769,7 +785,7 @@ class ResearchView:
                             try:
                                 page.mouse.down()
                                 try:
-                                    page.wait_for_timeout(90)
+                                    page.wait_for_timeout(65)
                                     self.last_frame=0
                                     self._preview(page)
                                 finally:
@@ -791,7 +807,6 @@ class ResearchView:
                     self.source_tabs.append(detail)
                     while len(self.source_tabs) > self.MAX_SOURCE_TABS:
                         self.source_tabs.pop(0).close()
-                    self.explored.add(identity)
                     self._record("click_link", target)
                     self._record("read_page", detail.url)
                     self._preview(detail)
@@ -801,6 +816,7 @@ class ResearchView:
                         description = detail.evaluate("() => (document.querySelector('meta[name=description]')?.content || (document.querySelector('article,main') || document.body)?.innerText || '').trim().replace(/\\s+/g, ' ').slice(0,260)")
                     except Exception:
                         description = ""
+                    accepted = True
                     return {"title": title, "url": detail.url, "query": query, "scrolled": scrolled, "clicked": True, "description": str(description)[:260]}
                 except Exception:
                     if detail is not None and detail not in self.source_tabs:
@@ -808,10 +824,16 @@ class ResearchView:
                         except Exception: pass
                     guard()  # Never suppress a privacy or cancellation stop.
                     continue
-            if candidates:
-                # Real listings were seen but navigation failed. Never claim a click.
-                _, target, title, identity = candidates[0]
-                self.explored.add(identity)
+                finally:
+                    if not accepted:
+                        with self.explored_lock:
+                            self.explored.discard(identity)
+            # Real listings were seen but navigation failed. Never claim a click.
+            for _, target, title, identity in candidates:
+                with self.explored_lock:
+                    if identity in self.explored:
+                        continue
+                    self.explored.add(identity)
                 return {"title":title,"url":target,"query":query,"scrolled":scrolled,"clicked":False}
         raise RuntimeError("No usable public results appeared in the browser.")
 
