@@ -41,6 +41,14 @@ if WIN:
     user32.GetWindow.restype = H
     user32.GetForegroundWindow.argtypes = []
     user32.GetForegroundWindow.restype = H
+    user32.WindowFromPoint.argtypes = [wintypes.POINT]
+    user32.WindowFromPoint.restype = H
+    user32.GetAncestor.argtypes = [H, wintypes.UINT]
+    user32.GetAncestor.restype = H
+    user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
+    user32.SetCursorPos.restype = wintypes.BOOL
+    user32.IsWindow.argtypes = [H]
+    user32.IsWindow.restype = wintypes.BOOL
     try:  # real pixel coordinates on high-DPI screens (so clicks land where the screenshot says)
         ctypes.WinDLL("shcore").SetProcessDpiAwareness(2)
     except Exception:
@@ -164,13 +172,79 @@ def type_text(text: str, newline: str = "shift+enter", *, expected_hwnd=None) ->
     return {"typed_characters": len(text)}
 
 
-def click(x: int, y: int, button: str = "left", double: bool = False) -> dict[str, Any]:
-    """Click at real screen coordinates."""
+def foreground_window() -> dict[str, Any]:
+    """The currently active window, without activating or reading its contents."""
     _need_windows()
-    down, upf = {"left": (0x0002, 0x0004), "right": (0x0008, 0x0010), "middle": (0x0020, 0x0040)}.get(button, (0x0002, 0x0004))
-    user32.SetCursorPos(int(x), int(y))
+    hwnd = int(user32.GetForegroundWindow() or 0)
+    if not hwnd:
+        raise ControlError("No active window was found. Bring the intended app to the front.")
+    return window_identity(hwnd)
+
+
+def window_identity(hwnd: int) -> dict[str, Any]:
+    _need_windows()
+    if not hwnd or not user32.IsWindow(hwnd):
+        raise ControlError("The observed window no longer exists.")
+    size = user32.GetWindowTextLengthW(hwnd)
+    buf = ctypes.create_unicode_buffer(max(1, size + 1))
+    user32.GetWindowTextW(hwnd, buf, len(buf))
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return {"hwnd": int(hwnd), "title": buf.value[:200], "pid": pid.value}
+
+
+def is_athena_window(title: str) -> bool:
+    return bool(re.match(r"^Athena(?:\s+(?:AI|Voice))?(?:\s*[-–|].*)?$", title or "", re.I))
+
+
+def restore_approved_window(observed: dict[str, Any]) -> dict[str, Any]:
+    """After an explicit click approval in Athena, restore only the previously observed
+    exact foreground window. Never switch away from another app the user selected.
+    """
+    current = foreground_window()
+    expected = window_identity(observed["hwnd"])
+    if expected != observed or not expected["pid"] or is_athena_window(expected["title"]):
+        raise ControlError("The approved window changed. Nothing was clicked.")
+    if current == expected:
+        return current
+    if not is_athena_window(current["title"]):
+        raise ControlError("You switched to another app. Nothing was clicked.")
+    _focus(expected["hwnd"])
+    actual = foreground_window()
+    if actual != expected:
+        raise ControlError("The approved window could not be restored. Nothing was clicked.")
+    return actual
+
+
+def _require_point_owner(x: int, y: int, hwnd: int | None) -> None:
+    if hwnd is None:
+        return
+    _require_foreground(hwnd)
+    hit = user32.WindowFromPoint(wintypes.POINT(int(x), int(y)))
+    root = user32.GetAncestor(hit, 2) if hit else None  # GA_ROOT: child controls belong to this window
+    if int(root or hit or 0) != hwnd:
+        raise ControlError("The target is covered or is outside the active window. Nothing was clicked.")
+
+
+def click(x: int, y: int, button: str = "left", double: bool = False, *, expected_hwnd=None) -> dict[str, Any]:
+    """Click a point; when a window was observed, fail closed if focus or point ownership changes."""
+    _need_windows()
+    if button not in ("left", "right", "middle"):
+        raise ControlError("Unknown mouse button.")
+    down, upf = {"left": (0x0002, 0x0004), "right": (0x0008, 0x0010), "middle": (0x0020, 0x0040)}[button]
+    _require_point_owner(x, y, expected_hwnd)
+    if not user32.SetCursorPos(int(x), int(y)):
+        raise ControlError("Windows could not move the cursor to the target.")
     time.sleep(0.05)
-    for _ in range(2 if double else 1):
+    for index in range(2 if double else 1):
+        try:
+            _require_point_owner(x, y, expected_hwnd)
+        except ControlError:
+            if index:
+                # First input may already have changed the page; never send a blind second click.
+                return {"clicked": [int(x), int(y)], "button": button, "double": False,
+                        "partial": True, "message": "First click sent; the window changed before the requested second click."}
+            raise
         _send([INPUT(type=INPUT_MOUSE, u=_INPUTUNION(mi=MOUSEINPUT(dx=0, dy=0, mouseData=0, dwFlags=f, time=0, dwExtraInfo=0)))
                for f in (down, upf)])
         time.sleep(0.08)
@@ -385,7 +459,7 @@ _CLICKABLE = {"HyperlinkControl": 0.06, "ButtonControl": 0.06, "ListItemControl"
               "CheckBoxControl": 0.04, "RadioButtonControl": 0.04, "EditControl": 0.03, "DataItemControl": 0.03}
 
 
-def find_by_text(text: str, timeout: float = 5.0) -> dict[str, Any] | None:
+def find_by_text(text: str, timeout: float = 5.0, *, visible_only=False, expected_hwnd=None) -> dict[str, Any] | None:
     """Find something in the window you're looking at by the words on it ("the video that says …").
 
     Uses Windows UI Automation, the same thing screen readers use, so it reads the real text of buttons,
@@ -400,6 +474,7 @@ def find_by_text(text: str, timeout: float = 5.0) -> dict[str, Any] | None:
     except ImportError:
         return None
     want = norm(text)
+    _require_foreground(expected_hwnd)
     if len(want) < 2:
         return None
     best: tuple[float, Any] | None = None
@@ -419,6 +494,16 @@ def find_by_text(text: str, timeout: float = 5.0) -> dict[str, Any] | None:
                         continue
                     if not name or len(name) > 400:
                         continue
+                    if visible_only:
+                        # Exact words, on a real visible actionable control. Fuzzy matches
+                        # might click an unrelated video/button or the text of Athena's chat.
+                        try:
+                            if control.IsOffscreen or control.ControlTypeName not in _CLICKABLE or control.ControlTypeName == "TextControl":
+                                continue
+                            if want not in norm(name):
+                                continue
+                        except Exception:
+                            continue
                     s = score(text, name)
                     if want in norm(name):  # all the words the user said are in it
                         s = max(s, 0.88)
@@ -435,6 +520,8 @@ def find_by_text(text: str, timeout: float = 5.0) -> dict[str, Any] | None:
             control = best[1]
             try:
                 if control.IsOffscreen:  # further down the page: scroll it into view first
+                    if visible_only:
+                        return None
                     pattern = control.GetScrollItemPattern()
                     if pattern:
                         pattern.ScrollIntoView()
@@ -444,6 +531,7 @@ def find_by_text(text: str, timeout: float = 5.0) -> dict[str, Any] | None:
             rect = control.BoundingRectangle
             if rect.width() <= 0 or rect.height() <= 0:
                 return None
+            _require_point_owner(rect.xcenter(), rect.ycenter(), expected_hwnd)
             return {"x": rect.xcenter(), "y": rect.ycenter(), "name": control.Name[:120],
                     "kind": control.ControlTypeName.replace("Control", "").lower(), "score": round(best[0], 2)}
     except Exception:

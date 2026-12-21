@@ -618,34 +618,98 @@ def _words_to_find(a) -> str:
     return m.group(1).strip(" .") if m else ""
 
 
-async def _click(a, ctx):
-    from starlette.concurrency import run_in_threadpool
+def _screen_click_enabled():
+    settings = store.get_settings()
+    return bool(settings.get("pc_enabled") and settings.get("screen_enabled"))
 
+
+async def _click(a, ctx):
+    """Find a real visible target before sending input. Retry observation, never repeat uncertain input."""
+    import asyncio
+    from starlette.concurrency import run_in_threadpool
     from . import automation
-    target = str(a.get("target", "")).strip()
-    words = _words_to_find(a)
+    from .locate import norm
+
+    target = str(a.get("target", "")).strip()[:500]
+    words = _words_to_find(a)[:200]
     if not target and not words:
         return {"error": "What should I click?"}
+    if not _screen_click_enabled():
+        return {"error": "Screen clicks require both Computer control and Screen vision in Settings → Capabilities."}
     button, double = str(a.get("button") or "left"), bool(a.get("double"))
-    if a.get("wait"):  # e.g. give a page that's just opening a few seconds to load
-        import asyncio
-
+    if button not in ("left", "right"):
+        return {"error": "Unknown mouse button."}
+    if a.get("wait"):
         await asyncio.sleep(min(10.0, max(0.0, float(a.get("wait") or 0))))
     try:
-        # 1) By its words, straight from Windows (exact, and scrolls down the page to it if needed)
-        if words:
-            hit = await run_in_threadpool(automation.find_by_text, words)
-            if hit:
-                done = await run_in_threadpool(automation.click, hit["x"], hit["y"], button, double)
-                return {**done, "target": target or words, "clicked": hit["name"], "found_by": "text"}
-        # 2) By looking at a screenshot with the vision model
-        spot = await ctx["locate_on_screen"](target + (f" (it shows the words '{words}')" if words and words not in target else ""))
-        if spot.get("error"):
-            return spot
-        done = await run_in_threadpool(automation.click, spot["x"], spot["y"], button, double)
+        # The server supplies this only after the user approved this exact
+        # observed window; it cannot be set by a model tool argument.
+        approved = ctx.get("approved_click_window")
+        before = await run_in_threadpool(automation.restore_approved_window, approved) if approved else await run_in_threadpool(automation.foreground_window)
+        hwnd = before["hwnd"]
+        # A chat title containing the requested video name is not the video itself.
+        if automation.is_athena_window(before.get("title", "")):
+            return {"error": "Athena's chat is in front, not the target app. Bring the intended app or browser to the front and try again. No click was sent."}
+        hit = None
+        found_by = "screenshot"
+        for attempt in range(2):
+            if not _screen_click_enabled():
+                return {"error": "Computer control or screen vision was disabled. No click was sent."}
+            if (await run_in_threadpool(automation.foreground_window))["hwnd"] != hwnd:
+                return {"error": "The active window changed while locating the target. No click was sent."}
+            if words:
+                hit = await run_in_threadpool(automation.find_by_text, words, visible_only=True, expected_hwnd=hwnd)
+                if hit and norm(words) and norm(words) in norm(hit.get("name", "")):
+                    found_by = "visible text"
+                    break
+                hit = None
+            spot = await ctx["locate_on_screen"](target + (f" (exact visible words: '{words}')" if words else ""))
+            if not spot.get("error"):
+                label = str(spot.get("label", ""))
+                if label and (not words or (norm(words) and norm(words) in norm(label))):
+                    hit = {**spot, "name": label}
+                    break
+                spot = {"error": "The observed label did not match the requested visible words.", "reason": "not_visible"}
+            if spot.get("reason") != "not_visible":
+                return {**spot, "input_sent": False}
+            if attempt == 0:
+                await asyncio.sleep(.6)  # One bounded re-observation for a loading page.
+        if not hit:
+            return {"error": "The requested target was not visible after two checks. Inspect the actual screen and choose a matching item, or ask the user. No click was sent.",
+                    "input_sent": False}
+        if not _screen_click_enabled():
+            return {"error": "Computer control or screen vision was disabled before input. No click was sent."}
+        if await run_in_threadpool(automation.foreground_window) != before:
+            return {"error": "The window or page changed after locating the target. No click was sent."}
+        done = await run_in_threadpool(automation.click, hit["x"], hit["y"], button, double, expected_hwnd=hwnd)
     except automation.ControlError as exc:
         return {"error": str(exc)}
-    return {**done, "target": target, "found_by": "screenshot"}
+    # Windows accepting input does not establish that a page/video opened.
+    result = {**done, "target": target or words, "observed_label": str(hit["name"])[:200], "found_by": found_by,
+              "input_sent": True, "verification": "unconfirmed",
+              "instruction": "A real click was sent. Do not claim the requested outcome happened or repeat the click until the outcome is checked."}
+    verify = str(a.get("verify") or "").strip()[:300]
+    if verify and not done.get("partial") and _screen_click_enabled():
+        await asyncio.sleep(.8)
+        try:
+            after = await run_in_threadpool(automation.foreground_window)
+            if after["hwnd"] == hwnd:
+                result["window_after"] = after.get("title", "")
+                observed = await ctx["look_at_screen"](
+                    f"After the click, inspect the visible outcome only: {verify}. State what is actually visible, "
+                    "including whether this outcome is evident, absent, or cannot be verified. Do not assume that playback or another action succeeded.")
+                if observed.get("screen"):
+                    result["verification"] = "observed"
+                    result["screen_evidence"] = str(observed["screen"])[:1000]
+                    result["instruction"] = "Report the observed outcome, not a guess. If it is inconclusive, say so. Do not blindly repeat input."
+                elif observed.get("error"):
+                    result["verification_note"] = str(observed["error"])[:300]
+            else:
+                result["verification_note"] = "The active window changed after the click; the new window was not inspected automatically."
+        except Exception:
+            result["verification_note"] = "The post-click observation was unavailable."
+    return result
+
 
 
 def _github_folder(folder: str) -> Path:
@@ -832,15 +896,18 @@ TOOLS += [
          "f5, space. Several: 'ctrl+a, delete'.",
          {"keys": S("Keys, e.g. ctrl+shift+t"), "app": S("Optional app to send them to"), "times": {"type": "integer", "description": "Repeat count"}},
          ["keys"], run=_ctl(_keys), approve=_safe(lambda a: f"Press {a.get('keys')}" + (f" in {a.get('app')}" if a.get("app") else ""))),
-    Tool("click_on_screen", "screen", "Click something on screen: a video, link, button, song, chat, menu item... Describe it, and "
-         "put the words shown on it in 'text' when there are any (e.g. a video's title). Finds it by its words first "
-         "(scrolling down to it if needed), then by looking at the screen. For typing afterwards use type_text.",
-         {"target": S("What to click, described clearly (e.g. 'the video about the Crimson Desert trailer')"),
-          "text": S("Words shown on it, if any, e.g. the video title or button label (partial is fine)"),
+    Tool("click_on_screen", "screen", "Click a verified visible item in the foreground app. First inspect the screen when "
+         "asked to choose an item; use its actual displayed label, not an invented title. Exact visible words are checked "
+         "via Windows UI Automation and the local vision model. It retries observation once but never repeats uncertain input. "
+         "Computer control and Screen vision must both be enabled. For a page/video opening, set verify to the expected visible result. "
+         "An input sent is not proof the requested outcome occurred.",
+         {"target": S("What to click, described using the actual visible item"),
+          "text": S("Exact visible words on the item, if present"),
+          "verify": S("Expected visible outcome to inspect after clicking, e.g. the selected video player is open"),
           "double": {"type": "boolean", "description": "Double-click"},
           "wait": {"type": "number", "description": "Seconds to wait first, e.g. for a page that just opened (max 10)"},
           "button": S("left or right", enum=["left", "right"])}, ["target"], arun=_click,
-         approve=_safe(lambda a: f"Click \"{a.get('target')}\" on your screen")),
+         approve=_safe(lambda a: f"Click \"{a.get('target')}\" in the foreground app (keep that app visible)")),
     Tool("send_message", "pc", "Send a message to a person or group chat on any app or website: Discord (default), WhatsApp, "
          "Instagram, Messenger, Telegram, texts (Phone Link), email, or any other app or site (Snapchat, Slack, Teams, X, "
          "Reddit…). Athena opens it and sends it like the user would; the user approves first. Texts and emails open as a "
@@ -944,6 +1011,8 @@ def enabled_tools(settings: dict[str, Any]) -> list[Tool]:
     if settings.get("ha_url") and settings.get("ha_token"):
         groups.add("home")
     excluded=set()
+    if not settings.get("pc_enabled") or not settings.get("screen_enabled"):
+        excluded.add("click_on_screen")
     if not settings.get("studio_enabled",True):
         excluded.add("queue_studio_document")
     if not settings.get("routines_enabled",True):

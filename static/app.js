@@ -1533,7 +1533,7 @@ const STEP_TEXT = {
   window_control: [(a) => `${a.action === 'list' ? 'Looking at open windows' : `${a.action} ${a.app || ''}`.trim()}`, (a, r) => r.closed ? `Closed ${r.closed.length} window${r.closed.length === 1 ? '' : 's'}` : r.minimized_all ? 'Minimized everything' : r.windows ? `${r.windows.length} windows open` : `${a.action}: ${r.app || a.app || ''}`],
   type_text: [(a) => `Typing${a.app ? ` in ${a.app}` : ''}`, (a, r) => `Typed ${r.typed_characters ?? ''} characters${a.app ? ` in ${a.app}` : ''}`],
   press_keys: [(a) => `Pressing ${a.keys}`, (a) => `Pressed ${a.keys}`],
-  click_on_screen: [(a) => `Finding ${q(a.target)} on screen`, (a) => `Clicked ${q(a.target)}`],
+  click_on_screen: [(a) => `Finding ${q(a.target)} on screen`, (a,r) => `Click sent · ${q(r.observed_label || a.target)}${r.verification==='observed'?' · screen checked':' · outcome unconfirmed'}`],
   send_message: [(a) => `Messaging ${a.to} on ${a.app || 'Discord'}`, (a, r) => r.draft_opened ? `Draft ready for ${r.to}. Press Send` : `Sent to ${r.to} on ${r.app === 'sms' ? 'text' : r.app}`],
   open_website: [(a) => `Opening ${a.site}${a.search ? `: ${a.search}` : ''}`, (a, r) => `Opened ${host(r.opened || a.site)}${a.search ? ` · ${a.search}` : ''}`],
   find_installed: [(a) => `Looking for where ${a.name} is installed`, (a, r) => (r.best ? `Found ${r.best.name}${r.opened ? ' and opened its folder' : ''}` : `Couldn't find ${a.name} installed`)],
