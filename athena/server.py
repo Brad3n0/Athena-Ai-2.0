@@ -807,7 +807,7 @@ async def _browser_exploration_stream(plan, settings, local, team=None, mode="as
                     await send("agent_action",id=ident,action_id=ident+"-browse",tool="browse_public_tab",status="running",detail=query)
                 await send("research",step="browser",message=worker["name"]+" · "+query,demo=True)
                 try:
-                    row = await view.explore_step(plan.site,query,ident,guard)
+                    row = await view.explore_step(v2_agent_browser.site_for(plan,i),query,ident,guard)
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:

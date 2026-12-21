@@ -14,6 +14,7 @@ class Explore:
     site: str
     queries: tuple[str, ...]
     label: str
+    lane_sites: tuple[str, ...] = ()
 
 
 def parse(text, *, team=False):
@@ -27,8 +28,10 @@ def parse(text, *, team=False):
     clean = re.sub(r" (?:so i can watch|and let me watch)$", "", clean, flags=re.I)
     if research_intent.browser_demo(text) or re.fullmatch(r"(?:explore|browse|scroll(?: through)?|look around(?: on)?|look through) (?:the )?youtube(?: (?:site|website|homepage))?", clean, re.I):
         return Explore("youtube", ("PC gaming tips", "science space exploration", "technology explained", "wildlife nature documentary", "woodworking projects", "history educational documentary"), "YouTube")
-    if re.fullmatch(r"(?:explore|browse|scroll(?: through)?|look around(?: on)?|look through) (?:the )?(?:internet|web)", clean, re.I):
-        return Explore("web", ("space exploration", "computer graphics", "marine biology", "architecture", "renewable energy", "photography"), "public web")
+    # A natural curiosity request stays bounded to a few independent public lanes.
+    if re.fullmatch(r"(?:explore|browse|scroll(?: through)?|look around(?: on)?|look through) (?:the )?(?:internet|web)(?: for (?:a (?:couple of |few )?minutes?|a couple minutes|[1-3] minutes?))?(?: and (?:tell me what you found|give me (?:a |a little |a quick )?(?:rundown|summary)(?: of what you (?:saw|found))?))?", clean, re.I):
+        return Explore("web", ("space exploration", "technology explained", "indie", "Roblox action games", "marine biology", "science documentary"), "public web",
+                       ("web", "youtube", "steam", "roblox", "web", "youtube"))
     # Strict action/genre patterns only. No arbitrary destinations or additional instructions.
     m = re.fullmatch(r"(?:find(?: me)?|recommend|look for|search(?: for)?|show me) (?:some |a few |a |the )?(?:good |best |fun |new |popular )?(?:roblox )?(?:(action|adventure|puzzle|racing|roleplay|rpg|strategy|simulation|simulator|survival|sports|platformer|horror) )?(?:roblox )?games(?: (?:on|in) roblox)?(?: to (?:play|check out|try))?", clean, re.I)
     if m and re.search(r"\broblox\b", clean, re.I):
@@ -43,6 +46,10 @@ def parse(text, *, team=False):
 
 def query_for(plan, index):
     return plan.queries[index % len(plan.queries)]
+
+
+def site_for(plan, index):
+    return plan.lane_sites[index % len(plan.lane_sites)] if plan.lane_sites else plan.site
 
 
 def markdown_title(title):

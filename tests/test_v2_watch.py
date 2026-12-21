@@ -125,6 +125,13 @@ class WatchChat(unittest.IsolatedAsyncioTestCase):
         for text in ("explore youtube and open arbitrary links","browse http://localhost","find me some roblox games and buy one","please open my account"):
             self.assertIsNone(b.parse(text))
 
+    def test_curiosity_explores_multiple_public_sites(self):
+        from athena import v2_agent_browser as b
+        plan = b.parse("explore the internet for a couple minutes and give me a little rundown of what you saw")
+        self.assertIsNotNone(plan)
+        self.assertEqual([b.site_for(plan, i) for i in range(4)], ["web", "youtube", "steam", "roblox"])
+        self.assertIsNone(b.parse("explore the internet and sign in to my account"))
+
     async def test_youtube_watch_requests_route_without_model_or_hidden_web(self):
         for question in ("i want to watch you browse youtube", "watch you scroll through YouTube", "let me see you browse youtube"):
             view=self.browser.return_value

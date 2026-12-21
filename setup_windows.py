@@ -59,6 +59,9 @@ def install(voice_only=False):
         # Check both voice imports and assets before marking installation complete.
         run("-c", "from athena import speech, tts, wake; assert speech.available() and tts.available() and wake.available()")
         stamp(voice_stamp, voice)
+    # Independent controller environment; no second model or always-on service.
+    from athena import noca_runtime
+    noca_runtime.install(repair="--repair-noca" in sys.argv)
     print("Athena setup is ready.", flush=True)
 
 if __name__ == "__main__":

@@ -111,7 +111,7 @@ class ResearchView:
     Playwright runs on its own single worker thread so Windows ASGI event loops
     don't need to support subprocesses. Browser input belongs only to this context.
     """
-    PREVIEW_INTERVAL = .25  # Up to four fresh viewport frames per second, only during active watch.
+    PREVIEW_INTERVAL = .12  # Up to eight fresh viewport frames per second, only during active watch.
     YOUTUBE_DEMO_URL = "https://www.youtube.com/results?search_query=pc+gaming"
     MAX_RESULTS_TABS = 3
     MAX_SOURCE_TABS = 3
@@ -139,6 +139,10 @@ class ResearchView:
         self.team_site = ""
         self.agent_id = ""
         self.explored = set()
+        self.noca = None
+        self.noca_retired = None
+        self.noca_executor = None
+        self.pointer_positions = {}
 
     async def _call(self, func, *args):
         if self.closed:
@@ -221,6 +225,31 @@ class ResearchView:
         executable = self.executable or (None if self.edge else browser_executable(self.driver))
         browser_options = {"channel":"msedge"} if self.edge and not executable else {"executable_path":executable}
         self.profile = tempfile.TemporaryDirectory(prefix="athena-research-")
+        # Managed NOCA is the default on Windows and starts no extra model.
+        # Only this disposable profile exposes a loopback CDP endpoint.
+        from .noca_browser import NocaConfig, NocaBrowser
+        debug_args = []
+        try:
+            config = NocaConfig.from_env()
+            if config:
+                config.check_port()
+                self.noca = NocaBrowser(config)
+                self.noca.health()
+            elif sys.platform == "win32":
+                from .noca_runtime import start_managed
+                self.noca = start_managed()
+            if self.noca:
+                debug_args = ["--remote-debugging-address=127.0.0.1",
+                              f"--remote-debugging-port={self.noca.config.cdp_port}"]
+                self._record("browser_backend", "NOCA controller reachable; awaiting tab verification")
+            elif sys.platform == "win32":
+                self._record("browser_backend", "NOCA setup incomplete; using recovery browser")
+        except Exception:
+            if self.noca:
+                self.noca.close()
+                self.noca = None
+            self._record("browser_backend", "NOCA unavailable; using Athena's isolated browser")
+
         # Let Playwright try its default runtime if no system browser exists.
         # This also supports installations with only the headless shell for diagnostics.
         try:
@@ -229,7 +258,7 @@ class ResearchView:
                 no_viewport=True, accept_downloads=False, service_workers="block",
                 timeout=20000, args=["--no-first-run", "--no-default-browser-check", "--disable-sync",
                                      "--disable-extensions", "--disable-background-networking",
-                                     "--window-size=1150,800", "--window-position=60,60"],
+                                     "--window-size=1150,800", "--window-position=60,60", *debug_args],
             )
         except Exception as exc:
             if self.edge:
@@ -263,27 +292,135 @@ class ResearchView:
         self._record("open_tab", "Search results")
         return page
 
+    def _noca_call(self, page, operation, *args, guard=None):
+        """Pump the Playwright dispatcher while NOCA drives the same browser.
+
+        Otherwise a synchronous controller request can deadlock against an
+        intercepted navigation or lazy-load request waiting on Playwright.
+        """
+        if self.noca_executor is None:
+            self.noca_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1,
+                thread_name_prefix="athena-noca-http")
+        if self.closed:
+            raise RuntimeError("Browser session stopped.")
+        if guard:
+            guard()
+        future = self.noca_executor.submit(operation, *args)
+        stopped = None
+        while not future.done():
+            try:
+                if guard:
+                    guard()
+                if self.closed:
+                    raise RuntimeError("Browser session stopped.")
+            except Exception as exc:
+                stopped = exc
+            # Finish the in-flight call without issuing another action. When
+            # stopped, route policy blocks fresh requests and we suppress frames.
+            try:
+                page.wait_for_timeout(55)
+                if not stopped:
+                    self._preview(page)
+            except Exception:
+                time.sleep(.05)
+        value = future.result()
+        if stopped:
+            raise stopped
+        if guard:
+            guard()
+        return value
+
+    def _noca_bind(self, page, guard=None):
+        if not self.noca:
+            return None
+        try:
+            if guard:
+                guard()
+            ident = self.noca.target_id(page)
+            self._noca_call(page, self.noca.verify_debugger, ident, guard=guard)
+            return self._noca_call(page, self.noca.bind_target, ident, page.url, guard=guard)
+        except Exception:
+            self.noca_retired, self.noca = self.noca, None
+            self._record("browser_backend", "NOCA tab verification failed; using recovery browser")
+            if guard:
+                guard()
+            if self.closed:
+                raise RuntimeError("Browser session stopped.")
+            return None
+
+    def _navigate(self, page, url, *, guard=None):
+        if self.noca:
+            # The existing route handler still validates all requests and redirects.
+            if not _public_url(url):
+                raise RuntimeError("Navigation target is not public.")
+            ident = self._noca_bind(page, guard)
+            if ident:
+                try:
+                    observed = self._noca_call(page, self.noca.navigate_bound, ident, url, guard=guard)
+                    page.wait_for_load_state("domcontentloaded", timeout=12000)
+                    if page.url != observed or not _public_url(page.url):
+                        raise RuntimeError("Destination could not be verified.")
+                    self._record("noca_navigate", page.url)
+                    self._preview(page)
+                    return
+                except Exception:
+                    self.noca_retired, self.noca = self.noca, None
+                    self._record("browser_backend", "NOCA navigation interrupted; not replaying the action")
+                    if guard:
+                        guard()
+                    raise RuntimeError("NOCA navigation could not be verified.")
+        page.goto(url, wait_until="domcontentloaded")
+
+    def _move_pointer(self, page, x, y, guard=None, steps=18):
+        if not self.on_frame or self.headless:
+            page.mouse.move(x, y, steps=steps)
+        else:
+            # Track the actual pointer position per tab; don't jump back to an
+            # artificial origin on every scroll. Ease real pointer events.
+            x0, y0 = self.pointer_positions.get(page, (10, 10))
+            for i in range(1, 13):
+                if guard:
+                    guard()
+                if self.closed:
+                    return
+                f = i / 12
+                eased = f*f*(3-2*f)
+                page.mouse.move(x0+(x-x0)*eased, y0+(y-y0)*eased)
+                page.wait_for_timeout(24)
+                self._preview(page)
+        self.pointer_positions[page] = (x, y)
+
     def _scroll(self, page, count=2, guard=None):
         size = page.evaluate("({w:innerWidth,h:innerHeight})")
         if guard:
             guard()
         # Follow actual cursor movement in the preview as well as in the browser.
         x, y = max(10, size["w"]//2), max(10, size["h"]//2)
-        if self.on_frame and not self.headless:
-            for fraction in (.25, .5, 1):
-                if guard:
-                    guard()
-                page.mouse.move(max(10, int(x*fraction)), max(10, int(y*fraction)), steps=6)
-                page.wait_for_timeout(80)
-                self._preview(page)
-        else:
-            page.mouse.move(x, y, steps=18)
+        self._move_pointer(page, x, y, guard=guard)
         for _ in range(count):
             if self.closed:
                 return
             # The marker moves with actual input; three smaller wheels give a
             # readable scroll instead of jumping straight to the bottom.
             distance = max(350, int(size["h"]*.65))
+            if self.noca:
+                noca_target = self._noca_bind(page, guard)
+                if noca_target:
+                    before = page.evaluate("window.scrollY")
+                    try:
+                        self._noca_call(page, self.noca.scroll_bound, noca_target, page.url,
+                                        min(distance, 1600), guard=guard)
+                        page.wait_for_timeout(250)
+                        after = page.evaluate("window.scrollY")
+                        self._record("noca_scroll", "Verified viewport movement" if after > before else "Scroll returned; viewport position unchanged")
+                        self._preview(page)
+                        continue
+                    except Exception:
+                        self.noca_retired, self.noca = self.noca, None
+                        self._record("browser_backend", "NOCA scroll interrupted; not replaying the action")
+                        if guard:
+                            guard()
+                        raise RuntimeError("NOCA scroll could not be verified. Try a fresh browsing run.")
             if self.headless:
                 page.mouse.wheel(0, distance)
             else:
@@ -310,7 +447,7 @@ class ResearchView:
         page = self._new_search_tab()
         page.bring_to_front()
         self._record("navigate", self.YOUTUBE_DEMO_URL)
-        page.goto(self.YOUTUBE_DEMO_URL, wait_until="domcontentloaded")
+        self._navigate(page, self.YOUTUBE_DEMO_URL, guard=guard)
         guard()
         if urlparse(page.url).hostname not in ("www.youtube.com", "youtube.com"):
             raise RuntimeError("YouTube redirected away from the public results page.")
@@ -374,7 +511,7 @@ class ResearchView:
             guard()
             self._record("navigate", url)
             try:
-                page.goto(url, wait_until="domcontentloaded")
+                self._navigate(page, url, guard=guard)
                 page.locator(selector).first.wait_for(state="visible", timeout=6500)
             except Exception:
                 continue
@@ -418,7 +555,7 @@ class ResearchView:
                     box = anchor.bounding_box()
                     if not box:
                         continue
-                    page.mouse.move(box["x"]+box["width"]/2, box["y"]+box["height"]/2, steps=18)
+                    self._move_pointer(page, box["x"]+box["width"]/2, box["y"]+box["height"]/2, guard=guard)
                     self._record("move_pointer", title)
                     page.wait_for_timeout(180)
                     self._preview(page)
@@ -488,7 +625,7 @@ class ResearchView:
         page.bring_to_front()
         url = "https://store.steampowered.com/search/?filter=topsellers"
         self._record("navigate", url)
-        page.goto(url, wait_until="domcontentloaded")
+        self._navigate(page, url)
         self._record("search", "Steam Store · top sellers")
         page.wait_for_timeout(450)
         self._scroll(page, 3)
@@ -532,7 +669,7 @@ class ResearchView:
             url = base + "?" + urlencode({"q": query})
             self._record("navigate", url)
             try:
-                page.goto(url, wait_until="domcontentloaded")
+                self._navigate(page, url)
             except Exception:
                 if page.url == "about:blank":
                     continue
@@ -584,15 +721,33 @@ class ResearchView:
                         if actual != href or result_url(actual) != target:
                             continue
                         a.scroll_into_view_if_needed(timeout=3000)
+                        box = None
                         if not self.headless:
                             box = a.bounding_box()
                             if box:
-                                results.mouse.move(box["x"]+box["width"]/2, box["y"]+box["height"]/2, steps=20)
+                                self._move_pointer(results, box["x"]+box["width"]/2, box["y"]+box["height"]/2, steps=20)
                                 self._record("move_pointer", target)
                         results.wait_for_timeout(300)
                         self._preview(results)
                         with self.context.expect_page(timeout=5500) as popup:
-                            a.click(modifiers=["ControlOrMeta"], timeout=3500)
+                            if self.on_frame and not self.headless and box:
+                                hit = a.evaluate("(el) => {const r=el.getBoundingClientRect();const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return !!hit&&(el===hit||el.contains(hit));}")
+                                if not hit:
+                                    raise RuntimeError("Result covered by another element.")
+                                modifier = "Meta" if sys.platform == "darwin" else "Control"
+                                results.keyboard.down(modifier)
+                                try:
+                                    results.mouse.down()
+                                    try:
+                                        results.wait_for_timeout(90)
+                                        self.last_frame = 0
+                                        self._preview(results)
+                                    finally:
+                                        results.mouse.up()
+                                finally:
+                                    results.keyboard.up(modifier)
+                            else:
+                                a.click(modifiers=["ControlOrMeta"], timeout=3500)
                         page = popup.value
                         self._record("click_link", target)
                         break
@@ -603,7 +758,7 @@ class ResearchView:
             self._record("open_tab", target)
             page.bring_to_front()
             try:
-                page.goto(target, wait_until="domcontentloaded")
+                self._navigate(page, target)
             except Exception:
                 if page.url == "about:blank":
                     page.close()
@@ -645,7 +800,15 @@ class ResearchView:
                 self.context.close()
                 self._record("close_browser", "Research browser closed")
         finally:
+            if self.noca_executor:
+                self.noca_executor.shutdown(wait=True, cancel_futures=True)
+                self.noca_executor = None
+            for controller in (self.noca, self.noca_retired):
+                if controller:
+                    controller.close()
+            self.noca = self.noca_retired = None
             self.context = None
+            self.pointer_positions.clear()
             try:
                 if self.driver:
                     self.driver.stop()
