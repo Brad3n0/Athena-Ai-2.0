@@ -16,3 +16,16 @@ NOCA uses a short-lived loopback HTTPS controller, encrypted transport with a lo
 The protocol/lifecycle tests and a Windows Chromium integration test are in `tests/test_noca_browser.py`. The Windows GitHub workflow installs the actual pinned controller and checks real navigation and scroll, not just the recovery path.
 
 Upstream: [NVIDIA NOCA](https://github.com/NVIDIA/NOCA) · [browser controller documentation](https://docs.nvidia.com/noca/docs/how-it-works/controllers/browser).
+
+## Agent browser tools
+
+Try `/agents 4 browse Roblox to find a game`, `/agents 3 search YouTube for PC building tutorials`, or `/agents 3 browse the web for graphics card reviews`. Explicit browsing tasks open the real shared browser directly, without asking the language model to decide whether it can browse. Public research specialists can also request the scoped `browse_public_tab` tool when Watch Browser and online access are enabled. Results include observed titles, source URLs and page descriptions, with honest reporting when a result could not be opened.
+
+To verify the actual NOCA controller on Windows (not just the fallback), quit Athena and open Command Prompt in its folder:
+
+```bat
+set ATHENA_REQUIRE_NOCA_TEST=1
+.venv\Scripts\python.exe -m unittest discover -s tests -p "test_noca_browser.py" -v
+```
+
+Look for `test_managed_controller_drives_real_browser ... ok`. That test uses a real isolated browser and deterministic page fixture, verifies NOCA navigation and viewport movement, then confirms controller shutdown. A skipped integration test is not a pass.

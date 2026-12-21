@@ -76,6 +76,25 @@ class ToolTests(unittest.IsolatedAsyncioTestCase):
             self.settings["offline_mode"]=True
             with self.assertRaises(ValueError): await box.run("Research","search_public",{})
 
+    async def test_browser_tool_scoped_to_original_public_topic(self):
+        browser=AsyncMock(return_value={"title":"Real article","url":"https://example.com/article",
+                                        "description":"Observed source description","clicked":True,"scrolled":True})
+        box=tools.Toolbox(None,"research online Python syntax",lambda:self.settings,None,browse=browser)
+        self.assertIn("browse_public_tab",box.allowed("Research"))
+        self.assertNotIn("calculate",box.allowed("Research"))
+        self.assertNotIn("browse_public_tab",box.allowed("Planner"))
+        with self.assertRaises(ValueError):
+            await box.run("Research","browse_public_tab",{"url":"http://localhost"})
+        result=await box.run("Research","browse_public_tab",{})
+        browser.assert_awaited_once_with("Python syntax","Research")
+        self.assertIn("https://example.com/article",result["result"])
+        self.assertIn("Observed source description",result["result"])
+        self.settings["research_browser_mode"]="background"
+        self.assertNotIn("browse_public_tab",box.allowed("Research"))
+        self.settings["research_browser_mode"]="visible"
+        self.settings["offline_mode"]=True
+        self.assertNotIn("browse_public_tab",box.allowed("Research"))
+
     async def test_actual_tool_event_then_model_receives_result(self):
         calls=[]
         async def call(system,user,tokens):

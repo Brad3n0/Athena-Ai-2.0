@@ -7,7 +7,7 @@ import json
 import re
 from pathlib import Path
 
-from . import calculator, learning, research, v2_agent_evidence as evidence, web, workspace
+from . import calculator, learning, research, research_intent, v2_agent_evidence as evidence, web, workspace
 
 MAX_ACTIONS = 24
 MAX_FILE = 128 * 1024
@@ -18,6 +18,7 @@ DESCRIPTIONS = {
     "search_project": 'search_project {"query":"literal text"} — bounded literal search',
     "check_project": 'check_project {"path":"relative/path.py"} — parse Python or JSON syntax, not execution',
     "calculate": 'calculate {"expression":"12*34"} — verified numeric arithmetic',
+    "browse_public_tab": 'browse_public_tab {} — actually open a browser tab, search the original public topic, scroll, click a grounded result and read the listing or page',
     "search_public": 'search_public {} — search the public topic explicitly supplied by the user; returns snippets and URLs, not opened pages',
 }
 
@@ -56,10 +57,11 @@ def parse_action(answer):
 
 
 class Toolbox:
-    def __init__(self, project, task, settings, client):
+    def __init__(self, project, task, settings, client, *, browse=None):
         self.settings = settings
         self.client = client
         self.topic = public_topic(task)
+        self.browse = browse
         self.remaining = MAX_ACTIONS
         self._search_result = None
         try:
@@ -73,7 +75,8 @@ class Toolbox:
         return bool(self.root and s.get("code_enabled", True) and s.get("files_enabled", True))
 
     def allowed(self, role):
-        tools = {"calculate"}
+        # The generic calculator was distracting small models from web work.
+        tools = set() if self.topic else {"calculate"}
         if self._project_allowed():
             tools.add("list_project")
             if role != "Planner":
@@ -82,6 +85,10 @@ class Toolbox:
                 tools.add("check_project")
         if self.topic and research.online_allowed(self.settings()) and role in {"Research", "Documentation", "Reviewer"}:
             tools.add("search_public")
+            if self.browse and not research_intent.blocked_reason(self.settings(), True):
+                from .v2_agent_browser import _safe_search_topic
+                if _safe_search_topic(self.topic):
+                    tools.add("browse_public_tab")
         return sorted(tools)
 
     def prompt(self, role):
@@ -176,6 +183,15 @@ class Toolbox:
             if set(args) != {"expression"}: raise ValueError("Provide a numeric expression.")
             result = calculator.calculate(args["expression"])
             return {"summary": f"Calculated {result['expression']} = {result['result']}", "result": str(result["result"])}
+        if name == "browse_public_tab":
+            if args:
+                raise ValueError("Only the original public topic can be browsed.")
+            row = await self.browse(self.topic, role)
+            summary = ("Opened and inspected a public result." if row.get("clicked")
+                       else "Observed a search listing; opening it could not be verified.")
+            if not row.get("scrolled"):
+                summary += " Results viewport movement was not verified."
+            return {"summary": summary, "result": f"{row['title']} — {row['url']}\n{row.get('description', '')}"[:2400]}
         if name == "search_public":
             if args: raise ValueError("Only the original public topic can be sent to search.")
             if self._search_result is not None:

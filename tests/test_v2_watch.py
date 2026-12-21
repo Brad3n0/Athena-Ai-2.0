@@ -79,6 +79,8 @@ class WatchChat(unittest.IsolatedAsyncioTestCase):
             ("/agents 3 scroll through steam and find a good game to check out","steam",3),
             ("/agents 2 i want to watch you scroll through youtube","youtube",2),
             ("/agents 4 find me some good roblox action games","roblox",4),
+            ("/agents 4 browse roblox to find a game","roblox",4),
+            ("Use 3 agents to explore Roblox and find a horror game","roblox",3),
         ]
         view=self.browser.return_value
         for question,site,count in cases:
@@ -118,11 +120,69 @@ class WatchChat(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Offline mode",answer)
         self.browser.assert_not_called()
 
+    async def test_generic_public_specialist_browses_with_real_tool_events(self):
+        from athena import v2_agents, v2_agent_tools
+        team=v2_agents.TeamRequest(3,"research online graphics card reviews")
+        box=v2_agent_tools.Toolbox(None,team.task,lambda:self.settings,None)
+        view=self.browser.return_value
+        async def browse(site, query, actor, guard):
+            guard()
+            self.assertEqual(site,"public")
+            self.assertEqual(query,"graphics card reviews")
+            view.on_action({"seq":1,"action":"click_link","detail":"https://example.org/article","agent_id":actor})
+            view.on_frame({"url":"https://example.org/article","image":"/9j/AA==","agent_id":actor})
+            await asyncio.sleep(.01)
+            return {"title":"Observed article","url":"https://example.org/article","description":"Observed evidence",
+                    "clicked":True,"scrolled":True}
+        view.explore_step=AsyncMock(side_effect=browse)
+        async def model(system,user,tokens):
+            if "Research specialist" in system and "Observed action result" not in user:
+                self.assertIn("browse_public_tab",system)
+                self.assertNotIn("calculate",system)
+                return '{"tool":"browse_public_tab","args":{}}'
+            if "Research specialist" in system:
+                self.assertIn("Observed evidence",user)
+            return "Specialist returned a useful deliverable."
+        with patch.object(server,"_agent_protected",new=AsyncMock(return_value=False)):
+            events=[e async for e in server._specialist_events(team,"assistant",model,box,v2_agents.roster(team))]
+        tool_events=[e for e in events if e.get("tool")=="browse_public_tab"]
+        self.assertEqual([e["status"] for e in tool_events],["running","complete"])
+        self.assertIn("https://example.org/article",tool_events[-1]["result"])
+        browser_events=[json.loads(e["payload"]) for e in events if e.get("kind")=="browser_event"]
+        self.assertTrue(any(e.get("step")=="browser_action" and e["action"]["agent_id"]=="2" for e in browser_events))
+        self.assertTrue(any(e.get("step")=="browser_frame" and e["agent_id"]=="2" for e in browser_events))
+        view.close.assert_awaited_once()
+
+    async def test_screenshot_task_respects_disabled_tools(self):
+        with patch.dict(self.settings,{"tools_enabled":False}):
+            answer=await self.chat([user("/agents 4 browse roblox to find a game")])
+        self.assertIn("Tools are off",answer)
+        self.browser.assert_not_called()
+        self.assertFalse(self.requests)
+
+    async def test_public_browser_search_keeps_original_topic(self):
+        view=self.browser.return_value
+        async def browse(site, query, actor, guard):
+            guard()
+            self.assertEqual(site, "public")
+            self.assertEqual(query, "graphics card reviews")
+            return {"title":"Observed article "+actor,"url":"https://example.org/"+actor,"clicked":True,"scrolled":True}
+        view.explore_step=AsyncMock(side_effect=browse)
+        with patch.object(server,"_agent_protected",new=AsyncMock(return_value=False)):
+            answer=await self.chat([user("/agents 2 browse the web for graphics card reviews")])
+        self.assertIn("2 distinct public listings",answer)
+        self.assertEqual(view.explore_step.await_count,2)
+        self.assertFalse(self.requests)
+
     def test_exploration_parser_is_bounded(self):
         from athena import v2_agent_browser as b
-        for text in ("explore the internet","find me some good roblox action games","i want to watch you just explore youtube"):
+        for text in ("explore the internet","find me some good roblox action games","i want to watch you just explore youtube",
+                     "browse roblox to find a game","browse Steam for adventure games",
+                     "search YouTube for PC building tutorials","find a game on Roblox"):
             self.assertIsNotNone(b.parse(text))
-        for text in ("explore youtube and open arbitrary links","browse http://localhost","find me some roblox games and buy one","please open my account"):
+        for text in ("explore youtube and open arbitrary links","browse http://localhost","find me some roblox games and buy one","please open my account",
+                     "browse Roblox to find a game and buy one", "browse YouTube for my account",
+                     "browse Roblox to sign in", "browse the web for http://localhost"):
             self.assertIsNone(b.parse(text))
 
     def test_curiosity_explores_multiple_public_sites(self):
@@ -131,6 +191,10 @@ class WatchChat(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(plan)
         self.assertEqual([b.site_for(plan, i) for i in range(4)], ["web", "youtube", "steam", "roblox"])
         self.assertIsNone(b.parse("explore the internet and sign in to my account"))
+        self.assertEqual(b.parse("browse the web for graphics card reviews", team=True).site, "public")
+        self.assertEqual(b.parse("search YouTube for PC building tutorials", team=True).queries, ("PC building tutorials",))
+        self.assertIsNone(b.parse("browse the web for my personal email", team=True))
+        self.assertIsNone(b.parse("browse the web for http://localhost", team=True))
 
     async def test_youtube_watch_requests_route_without_model_or_hidden_web(self):
         for question in ("i want to watch you browse youtube", "watch you scroll through YouTube", "let me see you browse youtube"):

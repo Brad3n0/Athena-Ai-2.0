@@ -807,7 +807,14 @@ async def _browser_exploration_stream(plan, settings, local, team=None, mode="as
                     await send("agent_action",id=ident,action_id=ident+"-browse",tool="browse_public_tab",status="running",detail=query)
                 await send("research",step="browser",message=worker["name"]+" · "+query,demo=True)
                 try:
-                    row = await view.explore_step(v2_agent_browser.site_for(plan,i),query,ident,guard)
+                    row = await v2_agents.guarded_operation(
+                        lambda: view.explore_step(v2_agent_browser.site_for(plan,i),query,ident,guard),
+                        _agent_protected)
+                except v2_agents.Protected:
+                    if team:
+                        await send("agent_action",id=ident,action_id=ident+"-browse",tool="browse_public_tab",status="blocked",detail="Resource protection stopped this action.")
+                        await send("agent_update",id=ident,status="blocked",note="Resource protection stopped browsing.")
+                    raise RuntimeError("Resource protection stopped browser exploration.")
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
@@ -876,6 +883,90 @@ async def _browser_exploration_stream(plan, settings, local, team=None, mode="as
         await asyncio.gather(task,return_exceptions=True)
 
 
+async def _specialist_events(team, mode, call, toolbox, workers, *, context="", project_evidence=""):
+    """Multiplex real browser events with specialist results. A single disposable
+    browser is opened lazily, only when a scoped public-research tool is invoked.
+    """
+    from . import v2_agents, research_intent, v2_agent_browser
+    from .research_view import ResearchView
+    if not toolbox.topic or not v2_agent_browser._safe_search_topic(toolbox.topic):
+        async for event in v2_agents.run_specialists(team, mode, call, _agent_protected,
+                context=context, project_evidence=project_evidence, toolbox=toolbox):
+            yield event
+        return
+    queue = asyncio.Queue(maxsize=128)
+    loop = asyncio.get_running_loop()
+    sentinel = object()
+    roles = {w["name"]: w["id"] for w in workers}
+    view = None
+    active = True
+    browser_attempts = 0
+
+    def emit(row):
+        if not active:
+            return
+        if "image" in row:
+            if queue.qsize() < 5:
+                queue.put_nowait({"kind":"browser_event","payload":_event("research",step="browser_frame",
+                    image=row["image"],url=row.get("url",""),agent_id=row.get("agent_id","lead"))})
+        elif not queue.full():
+            queue.put_nowait({"kind":"browser_event","payload":_event("research",step="browser_action",action=row)})
+
+    def activity(row):
+        if active:
+            try:
+                loop.call_soon_threadsafe(emit, row)
+            except RuntimeError:
+                pass
+
+    async def browse(topic, role):
+        nonlocal view, browser_attempts
+        if browser_attempts >= 6:
+            raise ValueError("Shared browser lane limit reached.")
+        browser_attempts += 1
+        def guard():
+            reason = research_intent.blocked_reason(store.get_settings(), True)
+            if reason or (view and view.closed):
+                raise RuntimeError(reason or "Browser session stopped.")
+        guard()
+        if view is None:
+            view = ResearchView()
+            view.on_action = activity
+            view.on_frame = activity
+        await queue.put({"kind":"browser_event","payload":_event("research",step="browser",
+            message=role+" · Opening public search results…",demo=True)})
+        return await view.explore_step("public",topic,roles[role],guard)
+
+    toolbox.browse = browse
+
+    async def produce():
+        try:
+            async for event in v2_agents.run_specialists(team, mode, call, _agent_protected,
+                    context=context, project_evidence=project_evidence, toolbox=toolbox):
+                await queue.put(event)
+        finally:
+            try:
+                if view:
+                    await view.close()
+            finally:
+                if active:
+                    await queue.put(sentinel)
+
+    task = asyncio.create_task(produce())
+    try:
+        while True:
+            event = await queue.get()
+            if event is sentinel:
+                break
+            yield event
+        await task
+    finally:
+        active = False
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
 async def _agent_team_stream(request, body, team, settings):
     from . import v2_agents, v2_policy, v2_agent_tools
     model = str(body.get("model") or "")
@@ -891,7 +982,11 @@ async def _agent_team_stream(request, body, team, settings):
                 yield event
         return
     workers = v2_agents.roster(team, mode)
-    yield _event("agent_team", workers=workers, inference_slots=1, task=team.task[:500])
+    from . import research_intent
+    public_topic = v2_agent_tools.public_topic(team.task)
+    browser_capable = bool(public_topic and v2_agent_browser._safe_search_topic(public_topic)
+                           and not research_intent.blocked_reason(settings, _from_this_pc(request)))
+    yield _event("agent_team", workers=workers, inference_slots=1, task=team.task[:500], browser_team=browser_capable)
     if _agent_team_lock.locked():
         yield _event("error", message="Another agent team is already working. Wait or stop that request first.")
         return
@@ -948,18 +1043,24 @@ async def _agent_team_stream(request, body, team, settings):
         notes, observed = [], []
         toolbox = v2_agent_tools.Toolbox(body.get("workspace"), team.task, store.get_settings, client)
         roles = {w["id"]: w["name"] for w in workers}
-        async for event in v2_agents.run_specialists(team, mode, call, _agent_protected, context=context, project_evidence=project_evidence, toolbox=toolbox):
-            if event.get("kind") == "action":
-                yield _event("agent_action", **{k: v for k, v in event.items() if k != "kind"})
+        from contextlib import aclosing
+        async with aclosing(_specialist_events(team, mode, call, toolbox, workers,
+                context=context, project_evidence=project_evidence)) as events:
+            async for event in events:
+                if event.get("kind") == "browser_event":
+                    yield event["payload"]
+                    continue
+                if event.get("kind") == "action":
+                    yield _event("agent_action", **{k: v for k, v in event.items() if k != "kind"})
+                    if event["status"] == "complete":
+                        observed.append(f"[{roles[event['id']]}/{event['tool']}] {event['detail']} {event.get('result', '')[:400]}")
+                    continue
+                yield _event("agent_update", **event)
                 if event["status"] == "complete":
-                    observed.append(f"[{roles[event['id']]}/{event['tool']}] {event['detail']} {event.get('result', '')[:400]}")
-                continue
-            yield _event("agent_update", **event)
-            if event["status"] == "complete":
-                notes.append((roles[event["id"]], event["note"]))
-            elif event["status"] == "blocked":
-                yield _event("error", message="Agent team stopped because resource protection became active. Start a new team when ready.")
-                return
+                    notes.append((roles[event["id"]], event["note"]))
+                elif event["status"] == "blocked":
+                    yield _event("error", message="Agent team stopped because resource protection became active. Start a new team when ready.")
+                    return
         if await _agent_protected():
             yield _event("error", message="GameGuard or Idle/voice protection stopped the team before Athena's final pass.")
             return

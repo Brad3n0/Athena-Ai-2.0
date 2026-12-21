@@ -46,6 +46,8 @@ def result_url(url: str) -> str:
     if parsed.hostname in ("www.google.com", "google.com") and parsed.path == "/url":
         query = parse_qs(parsed.query)
         return (query.get("q") or query.get("url") or [url])[0]
+    if parsed.hostname in ("duckduckgo.com", "www.duckduckgo.com") and parsed.path.rstrip("/") == "/l":
+        return (parse_qs(parsed.query).get("uddg") or [url])[0]
     if parsed.hostname in ("www.bing.com", "bing.com") and parsed.path.startswith("/ck/a"):
         value = (parse_qs(parsed.query).get("u") or [""])[0]
         if value.startswith("a1"):
@@ -115,6 +117,7 @@ class ResearchView:
     YOUTUBE_DEMO_URL = "https://www.youtube.com/results?search_query=pc+gaming"
     MAX_RESULTS_TABS = 3
     MAX_SOURCE_TABS = 3
+    SEARCH_HOSTS = {"www.google.com", "www.bing.com", "duckduckgo.com"}
     RESULT_LINKS = "#search a:has(h3), li.b_algo h2 a, a[data-testid='result-title-a'], #search_resultsRows a.search_result_row"
 
     def __init__(self, *, headless=False, executable=None, edge=False):
@@ -137,6 +140,7 @@ class ResearchView:
         self.steam = False
         self.closed = False
         self.team_site = ""
+        self.team_target_host = ""
         self.agent_id = ""
         self.explored = set()
         self.noca = None
@@ -199,8 +203,9 @@ class ResearchView:
                     domains = {"youtube": {"www.youtube.com", "youtube.com"},
                                "roblox": {"www.roblox.com", "roblox.com"},
                                "steam": {"store.steampowered.com"},
-                               "web": {"en.wikipedia.org"}}[self.team_site]
-                    if host not in domains | {"www.google.com", "www.bing.com", "duckduckgo.com"}:
+                               "web": {"en.wikipedia.org"},
+                               "public": {self.team_target_host} if self.team_target_host else set()}[self.team_site]
+                    if host not in domains | self.SEARCH_HOSTS:
                         route.abort()
                         return
             if host not in self.host_cache:
@@ -476,11 +481,20 @@ class ResearchView:
         host, path = parsed.hostname, parsed.path
         if parsed.scheme != "https" or parsed.username or parsed.password or parsed.port not in (None, 443):
             return False
+        if site == "public":
+            # Only actual public search-result anchors can become navigation
+            # targets; never local addresses, account/payment pages or search
+            # engine redirects. _route also checks DNS before any request.
+            return (host not in ResearchView.SEARCH_HOSTS
+                    and not re.search(r"/(?:login|signin|sign-in|signup|account|checkout|cart|download)(?:/|$)", path, re.I)
+                    and _public_url(url))
         if site == "youtube":
             return host in ("www.youtube.com", "youtube.com") and path == "/watch" and bool(re.fullmatch(r"[A-Za-z0-9_-]{11}", (parse_qs(parsed.query).get("v") or [""])[0]))
         patterns = {"roblox": ({"www.roblox.com", "roblox.com"}, r"^/games/\d+(?:/|$)"),
                     "steam": ({"store.steampowered.com"}, r"^/app/\d+(?:/|$)"),
                     "web": ({"en.wikipedia.org"}, r"^/wiki/[^:/]+$")}
+        if site not in patterns:
+            return False
         hosts, pattern = patterns[site]
         return host in hosts and bool(re.match(pattern, path))
 
@@ -490,6 +504,7 @@ class ResearchView:
         """
         guard()
         self.team_site, self.agent_id = site, agent_id
+        self.team_target_host = ""
         self._start()
         page = self._new_search_tab()
         page.bring_to_front()
@@ -499,7 +514,7 @@ class ResearchView:
             searches = ["https://www.youtube.com/results?" + urlencode({"search_query": query})]
             selector = "a#video-title, a#video-title-link"
         else:
-            q = "site:" + domains[site] + " " + query
+            q = query if site == "public" else "site:" + domains[site] + " " + query
             searches = [base + "?" + urlencode({"q": q}) for base in ("https://www.google.com/search", "https://www.bing.com/search", "https://duckduckgo.com/")]
             selector = self.RESULT_LINKS
             if site == "roblox":
@@ -512,9 +527,12 @@ class ResearchView:
             self._record("navigate", url)
             try:
                 self._navigate(page, url, guard=guard)
-                page.locator(selector).first.wait_for(state="visible", timeout=6500)
+                visible_selector = ", ".join(part.strip()+":visible" for part in selector.split(","))
+                page.locator(visible_selector).first.wait_for(state="visible", timeout=6500)
             except Exception:
+                guard()
                 continue
+            guard()
             self._record("search", query)
             self._preview(page)
             before = page.evaluate("window.scrollY")
@@ -528,8 +546,12 @@ class ResearchView:
                 try:
                     href = anchor.get_attribute("href") or ""
                     target = result_url(page.evaluate("(href) => new URL(href, location.href).href", href))
-                    title = (anchor.get_attribute("title") or anchor.inner_text()).strip()[:150]
-                    if not title or not self._explore_target(site, target):
+                    if not self._explore_target(site, target):
+                        continue
+                    title = (anchor.get_attribute("title") or anchor.get_attribute("aria-label") or anchor.inner_text()).strip()[:150]
+                    if not title:
+                        title = (anchor.locator("img[alt]").first.get_attribute("alt",timeout=300) or "").strip()[:150]
+                    if not title:
                         continue
                     target_parsed=urlparse(target)
                     # Deduplicate by content identity, not tracking parameters.
@@ -539,6 +561,9 @@ class ResearchView:
                     elif site in ("roblox","steam"):
                         identity=site+":"+target_parsed.path.split("/")[2]
                         target=target_parsed._replace(query="",fragment="").geturl()
+                    elif site == "public":
+                        target = target_parsed._replace(fragment="").geturl()
+                        identity = target
                     else:
                         identity=target_parsed.path
                         target=target_parsed._replace(query="",fragment="").geturl()
@@ -551,6 +576,8 @@ class ResearchView:
                 guard()
                 detail = None
                 try:
+                    if site == "public":
+                        self.team_target_host = urlparse(target).hostname
                     anchor.scroll_into_view_if_needed(timeout=3000)
                     box = anchor.bounding_box()
                     if not box:
@@ -589,6 +616,9 @@ class ResearchView:
                     if not self._explore_target(site, detail.url):
                         detail.close()
                         continue
+                    if site == "public" and urlparse(detail.url).hostname != self.team_target_host:
+                        detail.close()
+                        continue
                     self.source_tabs.append(detail)
                     while len(self.source_tabs) > self.MAX_SOURCE_TABS:
                         self.source_tabs.pop(0).close()
@@ -599,10 +629,10 @@ class ResearchView:
                     self._scroll(detail, 1, guard=guard)
                     guard()
                     try:
-                        description = detail.evaluate("() => (document.querySelector('meta[name=description]')?.content || '').slice(0,260)")
+                        description = detail.evaluate("() => (document.querySelector('meta[name=description]')?.content || (document.querySelector('article,main') || document.body)?.innerText || '').trim().replace(/\\s+/g, ' ').slice(0,260)")
                     except Exception:
                         description = ""
-                    return {"title": title, "url": target, "query": query, "scrolled": scrolled, "clicked": True, "description": str(description)[:260]}
+                    return {"title": title, "url": detail.url, "query": query, "scrolled": scrolled, "clicked": True, "description": str(description)[:260]}
                 except Exception:
                     if detail is not None and detail not in self.source_tabs:
                         try: detail.close()

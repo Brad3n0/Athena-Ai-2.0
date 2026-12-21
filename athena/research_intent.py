@@ -134,6 +134,8 @@ def blocked_reason(settings,local):
         return "Open Athena on the PC running it to watch the browser. Remote chat cannot open a window on that PC."
     if settings.get("offline_mode"):
         return "Offline mode is on. Turn it off in Settings → Capabilities to watch live research."
+    if not settings.get("tools_enabled",True):
+        return "Tools are off. Enable them in Settings → Capabilities to use the browser."
     if not settings.get("web_enabled",True):
         return "Web access is off. Enable it in Settings → Capabilities to watch live research."
     if settings.get("research_mode")=="offline":
